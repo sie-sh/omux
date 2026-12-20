@@ -1,0 +1,21 @@
+# vscode
+.vscode
+
+# Intellij
+*.iml
+.idea
+
+# npm
+node_modules/
+
+# Generated plugin bundle
+main.js
+*.map
+
+# Obsidian local state
+data.json
+.DS_Store
+
+# Local test output
+artifacts/
+.test-profile/

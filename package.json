@@ -1,0 +1,26 @@
+{
+  "name": "omux",
+  "version": "0.1.0",
+  "description": "Tmux-like Obsidian session and sidebar-preset multiplexer",
+  "main": "main.js",
+  "type": "module",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+    "typecheck": "tsc --noEmit",
+    "test": "node test/plugin-mock.test.mjs",
+    "install:vault": "bash scripts/install-to-vault.sh",
+    "test:e2e": "node scripts/e2e.mjs",
+    "test:e2e:visible": "E2E_LAUNCH=visible node scripts/e2e.mjs",
+    "verify": "npm run build && npm test && npm run test:e2e",
+    "verify:fast": "npm run build && npm test"
+  },
+  "keywords": [],
+  "license": "0BSD",
+  "devDependencies": {
+    "@types/node": "^22.15.17",
+    "esbuild": "^0.28.2",
+    "obsidian": "^1.16.0",
+    "typescript": "^5.9.3"
+  }
+}
