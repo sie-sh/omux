@@ -1,41 +1,55 @@
-import { App, Notice, Plugin } from "obsidian";
+import { Plugin } from "obsidian";
 import type { OmuxData } from "./types";
-import { nextSessionName } from "./utils";
-import { SessionManager } from "./sessions/session-manager";
+import { nextWorkspaceName } from "./utils";
+import { WorkspaceManager } from "./workspaces/workspace-manager";
 import { SidebarManager } from "./sidebars/sidebar-manager";
 import { registerCommands } from "./commands";
 import { OmuxSettingTab } from "./settings";
 import { NameModal } from "./ui/name-modal";
-import { SessionPickerModal } from "./ui/session-picker";
-import { SidebarPresetPickerModal } from "./ui/sidebar-preset-picker";
-import { PanePickerModal } from "./ui/pane-pickers";
+import { UnifiedPickerModal } from "./ui/unified-picker";
 import { StatusBarController } from "./ui/status-bar";
+import { NavigationHud } from "./ui/navigation-hud";
+import { ObsidianHost } from "./host/obsidian-host";
 
 export default class OmuxPlugin extends Plugin {
   state: OmuxData = {};
   initialized = false;
-  sessions!: SessionManager;
+  workspaces!: WorkspaceManager;
   sidebars!: SidebarManager;
   private statusBar!: StatusBarController;
+  private navigationHud!: NavigationHud;
   private dataSaveChain: Promise<void> = Promise.resolve();
 
   onload(): void {
-    this.sessions = new SessionManager(this.app, () => this.updateStatusBar());
+    this.navigationHud = new NavigationHud(this.app);
+    const host = new ObsidianHost(this.app);
+    this.workspaces = new WorkspaceManager(
+      host,
+      () => this.state,
+      () => this.persistData(),
+      () => this.updateStatusBar(),
+    );
     this.sidebars = new SidebarManager(
-      this.app,
+      host,
       () => this.state,
       () => this.persistData(),
       () => this.updateStatusBar(),
     );
     this.statusBar = new StatusBarController(this, {
-      openSessionPicker: () => this.openSessionPicker(),
-      newSession: () => this.newSession(),
-      renameSession: () => this.openRenameSessionModal(),
-      moveTabToSession: () => this.moveCurrentTabToSession(),
-      closeSession: () => void this.sessions.closeCurrent(),
+      openWorkspacePicker: () => this.openWorkspacePicker(),
+      newWorkspace: () => this.newWorkspace(),
+      selectWorkspace: (name) => this.workspaces.load(name).catch((err) => console.error("omux: failed to switch workspace", err)),
+      renameWorkspace: (name) => this.openRenameWorkspaceModal(name),
+      deleteWorkspace: (name) => this.workspaces.delete(name).catch((err) => console.error("omux: failed to delete workspace", err)),
+      workspaceNames: () => this.workspaces.names,
+      activeWorkspaceName: () => this.workspaces.activeName,
       openSidebarPresetPicker: () => this.openSidebarPresetPicker(),
       newSidebarPreset: () => this.openNewSidebarPresetModal(),
-      openPanePicker: () => this.openAddPaneFlow(),
+      selectSidebarPreset: (name) => this.sidebars.select(name).catch((err) => console.error("omux: failed to switch sidebar preset", err)),
+      renameSidebarPreset: (name) => this.openRenameSidebarPresetModal(name),
+      deleteSidebarPreset: (name) => this.sidebars.delete(name).catch((err) => console.error("omux: failed to delete sidebar preset", err)),
+      sidebarPresetNames: () => this.sidebars.presetNames,
+      activeSidebarPresetName: () => this.sidebars.activePresetName,
     });
     registerCommands(this);
     this.addSettingTab(new OmuxSettingTab(this.app, this));
@@ -47,9 +61,10 @@ export default class OmuxPlugin extends Plugin {
   }
 
   onunload(): void {
-    this.sessions.onUnload();
+    this.workspaces.onUnload();
     this.sidebars.onUnload();
     this.statusBar.remove();
+    this.navigationHud.destroy();
   }
 
   private async initialize(): Promise<void> {
@@ -61,9 +76,9 @@ export default class OmuxPlugin extends Plugin {
     }
     this.state = loaded && typeof loaded === "object" && !Array.isArray(loaded) ? loaded : {};
     try {
-      await this.sessions.initialize();
+      await this.workspaces.initialize();
     } catch (err) {
-      console.error("omux: failed to initialize sessions", err);
+      console.error("omux: failed to initialize workspaces", err);
     }
     try {
       await this.sidebars.initialize();
@@ -77,8 +92,8 @@ export default class OmuxPlugin extends Plugin {
 
   private handleLayoutChange(): void {
     if (!this.initialized) return;
-    if (this.sessions.isLoading || this.sidebars.isApplying) return;
-    this.sessions.onLayoutChange();
+    if (this.workspaces.isLoading || this.sidebars.isApplying) return;
+    this.workspaces.onLayoutChange();
     this.sidebars.onLayoutChange();
   }
 
@@ -92,35 +107,46 @@ export default class OmuxPlugin extends Plugin {
   }
 
   private updateStatusBar(): void {
-    this.statusBar.update(this.sessions.activeName, this.sidebars.activePresetName);
+    this.statusBar.update(this.workspaces.activeName, this.sidebars.activePresetName);
   }
 
-  openSessionPicker(): void {
-    new SessionPickerModal(this).open();
+  openWorkspacePicker(): void {
+    new UnifiedPickerModal(this, { initialModes: ["workspaceOnly"] }).open();
   }
 
-  newSession(): void {
-    void this.sessions.create(nextSessionName(this.sessions.names));
+  newWorkspace(): void {
+    void this.workspaces.create(nextWorkspaceName(this.workspaces.names));
   }
 
-  moveCurrentTabToSession(): void {
-    new SessionPickerModal(this, "move-tab").open();
+  moveCurrentTabToWorkspace(): void {
+    new UnifiedPickerModal(this, { initialModes: ["workspaceOnly"], moveTab: true }).open();
   }
 
-  openRenameSessionModal(): void {
-    const current = this.sessions.activeName;
+  openRenameWorkspaceModal(targetName?: string): void {
+    const current = targetName ?? this.workspaces.activeName;
     if (!current) return;
     new NameModal(this.app, {
-      title: "Rename session",
-      placeholder: "Session name",
+      title: "Rename workspace",
+      placeholder: "Workspace name",
       initial: current,
       submitLabel: "Rename",
-      onSubmit: async (name) => this.sessions.rename(name),
+      onSubmit: async (name) => this.workspaces.rename(name, current),
+    }).open();
+  }
+
+  openRenameSidebarPresetModal(name: string): void {
+    if (!name) return;
+    new NameModal(this.app, {
+      title: "Rename sidebar preset",
+      placeholder: "Sidebar preset name",
+      initial: name,
+      submitLabel: "Rename",
+      onSubmit: async (newName) => this.sidebars.renamePreset(name, newName),
     }).open();
   }
 
   openSidebarPresetPicker(): void {
-    new SidebarPresetPickerModal(this).open();
+    new UnifiedPickerModal(this, { initialModes: ["sidebarOnly"] }).open();
   }
 
   openNewSidebarPresetModal(): void {
@@ -133,11 +159,55 @@ export default class OmuxPlugin extends Plugin {
   }
 
   openAddPaneFlow(): void {
-    new PanePickerModal(this).open();
+    new UnifiedPickerModal(this, { initialModes: ["panePicker"] }).open();
+  }
+
+  openGoAnywherePicker(): void {
+    new UnifiedPickerModal(this).open();
+  }
+
+  openCommandsPicker(): void {
+    new UnifiedPickerModal(this, { initialModes: ["actions"] }).open();
+  }
+
+  getNavigationHudEnabled(): boolean {
+    return this.state.settings?.showNavigationHud !== false;
+  }
+
+  async setNavigationHudEnabled(value: boolean): Promise<void> {
+    this.state.settings = { ...(this.state.settings ?? {}), showNavigationHud: value };
+    if (!value) this.navigationHud.hide();
+    await this.persistData();
+  }
+
+  async cycleWorkspace(delta: number): Promise<void> {
+    await this.workspaces.cycle(delta, ({ target, exited }) => {
+      if (this.getNavigationHudEnabled()) {
+        this.showNavigationHud("workspace", target, exited, this.workspaces.names);
+      }
+    });
+  }
+
+  async cycleSidebar(delta: number): Promise<void> {
+    await this.sidebars.cycle(delta, ({ target, exited }) => {
+      if (this.getNavigationHudEnabled()) {
+        this.showNavigationHud("sidebar", target, exited, this.sidebars.presetNames);
+      }
+    });
+  }
+
+  private showNavigationHud(
+    kind: "workspace" | "sidebar",
+    current: string,
+    exited: string,
+    names?: string[],
+  ): void {
+    if (!this.getNavigationHudEnabled()) return;
+    const list = names ?? (kind === "workspace" ? this.workspaces.names : this.sidebars.presetNames);
+    this.navigationHud.show({ kind, current, exited, names: list });
   }
 }
 
-export { cleanSidebarPreset, collectSidebarViewTypes, appendSidebarPane, buildSidebarLayout } from "./sidebars/model";
-export { collectSessionTabs, mergeSidebars, moveLeafBetweenLayouts } from "./sessions/layout";
-export { uniqueName, nextSessionName } from "./utils";
-export type { App };
+export { cleanSidebarPreset, appendSidebarPane, collectSidebarViewTypes, getAvailablePanes } from "./core/sidebars";
+export { normalizeWorkspaceTree, serializeWorkspaceTree, collectWorkspaceTabs, collectWorkspaceTabEntries, emptyWorkspaceTree, moveLeafBetweenTrees } from "./core/workspaces";
+export { swapRecordKeys, uniqueName, nextWorkspaceName } from "./utils";

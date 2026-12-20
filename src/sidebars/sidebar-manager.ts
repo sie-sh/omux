@@ -1,27 +1,31 @@
-import { App, Notice, WorkspaceLeaf } from "obsidian";
+import { Notice, Platform } from "obsidian";
 import type {
   OmuxData,
   PaneOption,
-  SerializedLayout,
-  SidebarNode,
   SidebarPreset,
-  ViewRegistryLike,
+  TreeNode,
 } from "../types";
-import { deepClone, hasOwn, uniqueName } from "../utils";
+import { hasOwn, swapRecordKeys, uniqueName } from "../utils";
 import {
   appendSidebarPane,
-  buildSidebarLayout,
   cleanSidebarPreset,
   collectSidebarViewTypes,
-  getAvailablePanes,
-} from "./model";
+} from "../core/sidebars";
+import type { ObsidianHost } from "../host/obsidian-host";
+
+function samePreset(a: SidebarPreset, b: SidebarPreset): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
 
 export class SidebarManager {
   private dataSaveTimer: number | null = null;
   private applyingSidebar = false;
+  private pendingCycleDeltas: number[] = [];
+  private plannedCycleTarget: string | null = null;
+  private cyclingSidebar = false;
 
   constructor(
-    private app: App,
+    private host: ObsidianHost,
     private getState: () => OmuxData,
     private persist: () => Promise<void>,
     private onChange: () => void,
@@ -32,11 +36,36 @@ export class SidebarManager {
   }
 
   get activePresetName(): string {
+    if (Platform.isMobile) return "mobile";
     return this.getState().sidebars?.active ?? "";
+  }
+
+  private getMobilePreset(): SidebarPreset | undefined {
+    return this.getState().sidebars?.mobile;
   }
 
   get presetNames(): string[] {
     return Object.keys(this.getState().sidebars?.presets ?? {});
+  }
+
+  get recentPresetNames(): string[] {
+    const state = this.getState();
+    const names = this.presetNames;
+    const stored = Array.isArray(state.sidebarPresetRecency) ? state.sidebarPresetRecency : [];
+    const recent: string[] = [];
+    for (const name of stored) {
+      if (names.includes(name) && !recent.includes(name)) recent.push(name);
+    }
+    for (const name of names) {
+      if (!recent.includes(name)) recent.push(name);
+    }
+    return recent;
+  }
+
+  private touchPresetRecent(name: string): void {
+    const state = this.getState();
+    if (!state.sidebars || !hasOwn(state.sidebars.presets, name)) return;
+    state.sidebarPresetRecency = [name, ...this.recentPresetNames.filter((item) => item !== name)];
   }
 
   getPreset(name: string): SidebarPreset | undefined {
@@ -52,8 +81,52 @@ export class SidebarManager {
   }
 
   getAvailablePanes(): PaneOption[] {
-    const registry = (this.app as unknown as { viewRegistry?: ViewRegistryLike }).viewRegistry;
-    return getAvailablePanes(registry);
+    return this.host.getAvailablePanes();
+  }
+
+  private recentPaneTypes(): string[] {
+    const state = this.getState();
+    const available = this.host.getAvailablePanes().map((pane) => pane.type);
+    const stored = Array.isArray(state.paneRecency) ? state.paneRecency : [];
+    const ordered: string[] = [];
+    for (const type of stored) {
+      if (available.includes(type) && !ordered.includes(type)) ordered.push(type);
+    }
+    for (const type of available) {
+      if (!ordered.includes(type)) ordered.push(type);
+    }
+    return ordered;
+  }
+
+  getOrderedAvailablePanes(sortMode: "recent" | "alphabetical"): PaneOption[] {
+    const available = this.host.getAvailablePanes();
+    if (sortMode === "alphabetical") {
+      return [...available].sort((a, b) => a.label.localeCompare(b.label));
+    }
+    const byType = new Map(available.map((pane) => [pane.type, pane]));
+    return this.recentPaneTypes()
+      .map((type) => byType.get(type))
+      .filter((pane): pane is PaneOption => !!pane);
+  }
+
+  private touchPaneRecent(type: string): void {
+    if (!type) return;
+    const state = this.getState();
+    const ordered = this.recentPaneTypes();
+    if (!ordered.includes(type)) ordered.unshift(type);
+    state.paneRecency = [type, ...ordered.filter((item) => item !== type)];
+  }
+
+  async reorderPane(type: string, neighborType: string): Promise<void> {
+    if (type === neighborType) return;
+    const ordered = this.recentPaneTypes();
+    const first = ordered.indexOf(type);
+    const second = ordered.indexOf(neighborType);
+    if (first < 0 || second < 0 || !this.getState().sidebars) return;
+    [ordered[first], ordered[second]] = [ordered[second] as string, ordered[first] as string];
+    this.getState().paneRecency = ordered;
+    await this.persist();
+    this.onChange();
   }
 
   getOrderedSides(): Array<"left" | "right"> {
@@ -80,22 +153,27 @@ export class SidebarManager {
   }
 
   async pickOrFocusPane(type: string): Promise<boolean> {
+    const touched = async (): Promise<true> => {
+      this.touchPaneRecent(type);
+      await this.persist();
+      return true;
+    };
+    if (await this.host.revealSidebarPane(type, this.getOrderedSides())) return touched();
     if (!this.getUniqueSidebarPanes()) return false;
-    if (await this.focusLivePane(type)) return true;
     const active = this.activePresetName;
     const activePreset = this.getPreset(active);
     if (activePreset && this.presetHasType(activePreset, type)) {
       await this.apply(active);
-      await this.focusLivePane(type);
-      return true;
+      await this.host.revealSidebarPane(type, this.getOrderedSides());
+      return touched();
     }
     for (const name of this.presetNames) {
       if (name === active) continue;
       const preset = this.getPreset(name);
       if (!preset || !this.presetHasType(preset, type)) continue;
       await this.select(name);
-      await this.focusLivePane(type);
-      return true;
+      await this.host.revealSidebarPane(type, this.getOrderedSides());
+      return touched();
     }
     return false;
   }
@@ -104,32 +182,63 @@ export class SidebarManager {
     return collectSidebarViewTypes(preset.left).includes(type) || collectSidebarViewTypes(preset.right).includes(type);
   }
 
-  private async focusLivePane(type: string): Promise<boolean> {
-    const ws = this.app.workspace;
-    for (const side of this.getOrderedSides()) {
-      const split = side === "left" ? ws.leftSplit : ws.rightSplit;
-      const matches = ws.getLeavesOfType(type).filter((leaf) => (leaf.getRoot() as unknown) === split);
-      const target = matches[matches.length - 1];
-      if (target) {
-        await this.focusLeaf(target);
-        return true;
-      }
-    }
-    return false;
+  private captureCurrentSidebarPreset(): SidebarPreset {
+    return this.host.captureSidebarPreset();
   }
 
-  private async focusLeaf(leaf: WorkspaceLeaf): Promise<void> {
-    try {
-      await this.app.workspace.revealLeaf(leaf);
-    } catch (err) {
-      console.error("omux: failed to reveal sidebar pane", err);
+  private captureActiveSidebarPreset(): void {
+    const state = this.getState();
+    const active = state.sidebars?.active;
+    if (!state.sidebars || !active) return;
+    state.sidebars.presets[active] = this.captureCurrentSidebarPreset();
+  }
+
+  private captureMobilePreset(): void {
+    const state = this.getState();
+    if (!state.sidebars) return;
+    state.sidebars.mobile = this.captureCurrentSidebarPreset();
+  }
+
+  async openPaneInPreset(presetName: string, viewType: string): Promise<boolean> {
+    if (!this.getPreset(presetName)) return false;
+    if (presetName !== this.activePresetName) await this.select(presetName);
+    if (await this.host.revealSidebarPane(viewType, this.getOrderedSides())) {
+      this.touchPaneRecent(viewType);
+      await this.persist();
+      return true;
     }
-    this.app.workspace.setActiveLeaf(leaf, { focus: true });
+    const applied = await this.apply(presetName);
+    if (!applied) return false;
+    const revealed = await this.host.revealSidebarPane(viewType, this.getOrderedSides());
+    if (revealed) {
+      this.touchPaneRecent(viewType);
+      await this.persist();
+    }
+    return revealed;
   }
 
   async initialize(): Promise<void> {
     this.processLoadedState();
     const state = this.getState();
+    if (Platform.isMobile) {
+      const current = this.captureCurrentSidebarPreset();
+      const existing = this.getMobilePreset();
+      const existingEmpty = !!existing && !existing.left && !existing.right;
+      const currentHasPanes = !!(current.left || current.right);
+      const mobile = !existing || (existingEmpty && currentHasPanes) ? current : existing;
+      state.sidebars = {
+        active: state.sidebars?.active ?? "",
+        presets: state.sidebars?.presets ?? {},
+        mobile,
+      };
+      state.sidebarPresetRecency = this.recentPresetNames;
+      if (!samePreset(current, mobile)) {
+        await this.applyCandidate(mobile, "mobile");
+        this.onChange();
+      }
+      await this.persist();
+      return;
+    }
     if (!state.sidebars || !state.sidebars.active || Object.keys(state.sidebars.presets).length === 0) {
       const name = "default";
       state.sidebars = {
@@ -138,7 +247,9 @@ export class SidebarManager {
           ...(state.sidebars?.presets ?? {}),
           [name]: this.captureCurrentSidebarPreset(),
         },
+        ...(state.sidebars?.mobile ? { mobile: state.sidebars.mobile } : {}),
       };
+      state.sidebarPresetRecency = [name, ...this.recentPresetNames.filter((item) => item !== name)];
       await this.persist();
       return;
     }
@@ -146,10 +257,11 @@ export class SidebarManager {
     const target = this.getPreset(active);
     if (!target) return;
     const current = this.captureCurrentSidebarPreset();
-    if (JSON.stringify(current) !== JSON.stringify(target)) {
+    if (!samePreset(current, target)) {
       await this.apply(active);
       this.onChange();
     }
+    this.touchPresetRecent(active);
     await this.persist();
   }
 
@@ -162,12 +274,20 @@ export class SidebarManager {
       if (name) presets[name] = cleanSidebarPreset(preset);
     }
     const active = typeof sidebars.active === "string" ? sidebars.active : "";
+    const mobile = sidebars.mobile ? cleanSidebarPreset(sidebars.mobile) : undefined;
     state.sidebars = {
       active: active && presets[active] ? active : Object.keys(presets)[0] ?? "",
       presets,
+      ...(mobile ? { mobile } : {}),
     };
+    if (Array.isArray(state.paneRecency)) {
+      state.paneRecency = state.paneRecency.filter((item): item is string => typeof item === "string");
+    } else {
+      delete state.paneRecency;
+    }
     const legacy = state.settings?.autoSelectSidebarWithPane;
     state.settings = {
+      ...state.settings,
       uniqueSidebarPanes:
         typeof state.settings?.uniqueSidebarPanes === "boolean"
           ? state.settings.uniqueSidebarPanes
@@ -179,6 +299,11 @@ export class SidebarManager {
 
   onLayoutChange(): void {
     if (this.applyingSidebar) return;
+    if (Platform.isMobile) {
+      this.captureMobilePreset();
+      this.scheduleDataSave();
+      return;
+    }
     this.captureActiveSidebarPreset();
     this.scheduleDataSave();
   }
@@ -188,7 +313,8 @@ export class SidebarManager {
       window.clearTimeout(this.dataSaveTimer);
       this.dataSaveTimer = null;
     }
-    this.captureActiveSidebarPreset();
+    if (Platform.isMobile) this.captureMobilePreset();
+    else this.captureActiveSidebarPreset();
     void this.persist();
   }
 
@@ -200,19 +326,8 @@ export class SidebarManager {
     }, 150);
   }
 
-  private captureCurrentSidebarPreset(): SidebarPreset {
-    const layout = this.app.workspace.getLayout() as SerializedLayout;
-    return cleanSidebarPreset({ left: layout.left, right: layout.right });
-  }
-
-  private captureActiveSidebarPreset(): void {
-    const state = this.getState();
-    const active = state.sidebars?.active;
-    if (!state.sidebars || !active) return;
-    state.sidebars.presets[active] = this.captureCurrentSidebarPreset();
-  }
-
   async select(name: string): Promise<void> {
+    if (Platform.isMobile) return;
     const state = this.getState();
     const sidebars = state.sidebars;
     if (!sidebars || !hasOwn(sidebars.presets, name)) return;
@@ -222,11 +337,13 @@ export class SidebarManager {
     sidebars.active = name;
     const applied = await this.apply(name);
     if (!applied) sidebars.active = previous;
+    else this.touchPresetRecent(name);
     await this.persist();
     this.onChange();
   }
 
   async create(rawName: string): Promise<boolean> {
+    if (Platform.isMobile) return false;
     const state = this.getState();
     const name = rawName.trim();
     if (!name || !state.sidebars) return false;
@@ -246,9 +363,108 @@ export class SidebarManager {
       this.onChange();
       return false;
     }
+    this.touchPresetRecent(name);
     await this.persist();
     this.onChange();
     new Notice(`Created sidebar preset "${name}"`);
+    return true;
+  }
+
+  async renamePreset(oldName: string, rawName: string): Promise<boolean> {
+    if (Platform.isMobile) return false;
+    const state = this.getState();
+    const sidebars = state.sidebars;
+    const name = rawName.trim();
+    if (!sidebars || !name || !hasOwn(sidebars.presets, oldName)) return false;
+    if (name === oldName) return true;
+    if (hasOwn(sidebars.presets, name)) {
+      new Notice(`Sidebar preset "${name}" already exists.`);
+      return false;
+    }
+    const renamed: Record<string, SidebarPreset> = {};
+    for (const [key, value] of Object.entries(sidebars.presets)) {
+      renamed[key === oldName ? name : key] = value;
+    }
+    sidebars.presets = renamed;
+    if (sidebars.active === oldName) sidebars.active = name;
+    state.sidebarPresetRecency = this.recentPresetNames.map((item) => (item === oldName ? name : item));
+    await this.persist();
+    this.onChange();
+    new Notice(`Renamed sidebar preset to "${name}"`);
+    return true;
+  }
+
+  async reorderPreset(name: string, neighborName: string): Promise<void> {
+    if (Platform.isMobile) return;
+    const sidebars = this.getState().sidebars;
+    if (!sidebars || name === neighborName || !hasOwn(sidebars.presets, name) || !hasOwn(sidebars.presets, neighborName)) return;
+    const state = this.getState();
+    const recent = this.recentPresetNames;
+    const first = recent.indexOf(name);
+    const second = recent.indexOf(neighborName);
+    if (first >= 0 && second >= 0) {
+      [recent[first], recent[second]] = [recent[second] as string, recent[first] as string];
+      state.sidebarPresetRecency = recent;
+    }
+    sidebars.presets = swapRecordKeys(sidebars.presets, name, neighborName);
+    await this.persist();
+    this.onChange();
+  }
+
+  async delete(name: string): Promise<boolean> {
+    if (Platform.isMobile) return false;
+    const state = this.getState();
+    const sidebars = state.sidebars;
+    if (!sidebars || !hasOwn(sidebars.presets, name)) return false;
+    if (sidebars.active !== name) {
+      const remaining = { ...sidebars.presets };
+      delete remaining[name];
+      sidebars.presets = remaining;
+      state.sidebarPresetRecency = this.recentPresetNames.filter((item) => item !== name);
+      await this.persist();
+      return true;
+    }
+    const names = this.presetNames;
+    const index = names.indexOf(name);
+    const previousPresets = sidebars.presets;
+    const previousActive = sidebars.active;
+    const remaining = { ...sidebars.presets };
+    delete remaining[name];
+    if (Object.keys(remaining).length === 0) {
+      const fresh = "default";
+      remaining[fresh] = { left: null, right: null };
+      sidebars.presets = remaining;
+      sidebars.active = fresh;
+      const applied = await this.apply(fresh);
+      if (!applied) {
+        sidebars.presets = previousPresets;
+        sidebars.active = previousActive;
+        await this.persist();
+        return false;
+      }
+      state.sidebarPresetRecency = [fresh];
+      await this.persist();
+      this.onChange();
+      new Notice(`Deleted sidebar preset "${name}" (started "${fresh}")`);
+      return true;
+    }
+    const keys = Object.keys(remaining);
+    let next = names[(index + 1) % names.length];
+    if (!next || next === name || !hasOwn(remaining, next)) next = keys[0];
+    if (!next) return false;
+    sidebars.presets = remaining;
+    sidebars.active = next;
+    const applied = await this.apply(next);
+    if (!applied) {
+      sidebars.presets = previousPresets;
+      sidebars.active = previousActive;
+      await this.persist();
+      return false;
+    }
+    state.sidebarPresetRecency = [next, ...this.recentPresetNames.filter((item) => item !== next && item !== name)];
+    await this.persist();
+    this.onChange();
+    new Notice(`Deleted sidebar preset "${name}"`);
     return true;
   }
 
@@ -256,60 +472,80 @@ export class SidebarManager {
     return uniqueName(this.presetNames, "preset");
   }
 
-  async cycle(delta: number): Promise<void> {
+  async cycle(
+    delta: number,
+    onPlanned?: (info: { target: string; exited: string }) => void,
+  ): Promise<void> {
     const names = this.presetNames;
     if (names.length === 0) return;
-    let index = names.indexOf(this.activePresetName);
-    if (index < 0) index = 0;
-    const next = names[(index + delta + names.length) % names.length];
-    if (next) await this.select(next);
+    const stepFrom = (current: string): string | undefined => {
+      const index = Math.max(0, names.indexOf(current));
+      return names[(index + delta + names.length) % names.length];
+    };
+    if (this.cyclingSidebar) {
+      const plannedCurrent =
+        this.plannedCycleTarget && names.includes(this.plannedCycleTarget)
+          ? this.plannedCycleTarget
+          : this.activePresetName;
+      const target = stepFrom(plannedCurrent);
+      if (!target) return;
+      this.plannedCycleTarget = target;
+      this.pendingCycleDeltas.push(delta);
+      onPlanned?.({ target, exited: plannedCurrent });
+      return;
+    }
+    const before = this.activePresetName;
+    const target = stepFrom(before);
+    if (!target) return;
+    this.plannedCycleTarget = target;
+    onPlanned?.({ target, exited: before });
+    this.cyclingSidebar = true;
+    try {
+      await this.select(target);
+      while (this.pendingCycleDeltas.length > 0) {
+        const step = this.pendingCycleDeltas.shift();
+        if (step === undefined) continue;
+        const namesNow = this.presetNames;
+        if (namesNow.length === 0) break;
+        const current = this.activePresetName;
+        const currentIndex = Math.max(0, namesNow.indexOf(current));
+        const next = namesNow[(currentIndex + step + namesNow.length) % namesNow.length];
+        if (next && next !== current) await this.select(next);
+      }
+    } finally {
+      this.cyclingSidebar = false;
+      this.plannedCycleTarget = null;
+    }
   }
 
-  private async apply(name: string, focusPane?: { side: "left" | "right"; viewType: string }): Promise<boolean> {
-    const preset = this.getPreset(name);
-    if (!preset) return false;
-    const ws = this.app.workspace;
+  private async applyCandidate(
+    preset: SidebarPreset,
+    label: string,
+  ): Promise<boolean> {
     this.applyingSidebar = true;
-    let current: SerializedLayout | null = null;
+    const previous = this.host.captureSidebarPreset();
     try {
-      const defaults: Record<string, unknown> = {};
-      ws.iterateAllLeaves((leaf) => {
-        const viewState = leaf.getViewState();
-        if (viewState.type && !hasOwn(defaults, viewState.type)) {
-          defaults[viewState.type] = deepClone(viewState.state ?? {});
-        }
-      });
-      current = ws.getLayout() as SerializedLayout;
-      const merged = deepClone(current);
-      merged.left = buildSidebarLayout(preset.left, defaults, current.left);
-      merged.right = buildSidebarLayout(preset.right, defaults, current.right);
-      await ws.changeLayout(merged);
-      if (focusPane) await this.focusPane(focusPane);
-      ws.requestSaveLayout();
-      return true;
-    } catch (err) {
-      console.error("omux: failed to apply sidebar preset", err);
-      new Notice(`Failed to apply sidebar preset "${name}"`);
-      if (current) {
+      const applied = await this.host.applySidebarPreset(preset);
+      if (!applied) {
         try {
-          await ws.changeLayout(current);
+          await this.host.applySidebarPreset(previous);
         } catch (recoveryErr) {
-          console.error("omux: failed to restore workspaces after preset error", recoveryErr);
+          console.error("omux: failed to restore sidebars after apply error", recoveryErr);
         }
+        new Notice(`Failed to apply sidebar preset "${label}"`);
+        return false;
       }
-      return false;
+      return true;
     } finally {
       this.applyingSidebar = false;
       this.onChange();
     }
   }
 
-  private async focusPane(focusPane: { side: "left" | "right"; viewType: string }): Promise<void> {
-    const ws = this.app.workspace;
-    const split = focusPane.side === "left" ? ws.leftSplit : ws.rightSplit;
-    const matches = ws.getLeavesOfType(focusPane.viewType).filter((leaf) => (leaf.getRoot() as unknown) === split);
-    const target = matches[matches.length - 1];
-    if (target) await this.focusLeaf(target);
+  private async apply(name: string): Promise<boolean> {
+    const preset = this.getPreset(name);
+    if (!preset) return false;
+    return this.applyCandidate(preset, name);
   }
 
   async addPane(side: "left" | "right", type: string): Promise<void> {
@@ -322,11 +558,15 @@ export class SidebarManager {
     const previous = preset[side];
     preset[side] = appendSidebarPane(preset[side], type);
     state.sidebarSideRecency = [side, ...this.getOrderedSides().filter((item) => item !== side)];
-    const applied = await this.apply(sidebars.active, { side, viewType: type });
+    const applied = await this.apply(sidebars.active);
     if (!applied) preset[side] = previous;
+    else {
+      this.touchPaneRecent(type);
+      await this.host.revealSidebarPane(type, this.getOrderedSides());
+    }
     await this.persist();
     this.onChange();
   }
 }
 
-export type { SidebarNode };
+export type { TreeNode };

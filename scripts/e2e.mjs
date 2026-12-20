@@ -196,6 +196,14 @@ async function pressKey(key, code, vk, modifiers = 0) {
   }
 }
 
+async function realClick(x, y) {
+  await ensureDebugger();
+  await cdp("Page.bringToFront", {});
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await cdp("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+  }
+}
+
 async function screenshot(name) {
   const out = path.join(ARTIFACTS, name);
   try { fs.rmSync(out, { force: true }); } catch {}
@@ -215,13 +223,29 @@ async function waitForPluginReady() {
       return {
         exists: !!p,
         initialized: !!p?.initialized,
-        active: p?.sessions?.activeName ?? "",
-        sessions: p?.sessions?.names ?? [],
+        active: p?.workspaces?.activeName ?? "",
+        workspaces: p?.workspaces?.names ?? [],
         sidebars: p?.state?.sidebars ?? null,
       };
     `);
-    return state.exists && state.initialized && state.sessions.length > 0 && state.sidebars?.active ? state : null;
+    return state.exists && state.initialized && state.workspaces.length > 0 && state.sidebars?.active ? state : null;
   }, 30000, "Omux plugin initialized");
+}
+
+async function waitForPlatformMode(mobile) {
+  return waitFor(async () => {
+    const state = await waitForPluginReady();
+    const checks = await evalJs(`
+      const p = app.plugins.plugins.omux;
+      return {
+        emulate: document.body.classList.contains("emulate-mobile"),
+        activePreset: p.sidebars.activePresetName,
+      };
+    `);
+    return checks.emulate === mobile && (mobile ? checks.activePreset === "mobile" : checks.activePreset !== "mobile")
+      ? { state, checks }
+      : null;
+  }, 30000, mobile ? "mobile emulation ready" : "desktop emulation ready");
 }
 
 async function setPromptValue(value) {
@@ -237,24 +261,22 @@ async function setPromptValue(value) {
 
 async function switchSidebarPresetViaStatusBar(name) {
   await evalJs(`document.querySelector(".omux-status-sidebar").click(); return true;`);
-  await waitFor(async () => (await evalJs(`return !!document.querySelector(".prompt-input");`)), 5000, `statusbar sidebar picker for ${name}`);
-  await setPromptValue(name);
-  await sleep(250);
-  await pressKey("Enter", "Enter", 13);
+  await waitFor(async () => (await evalJs(`return [...document.querySelectorAll(".menu-item")].some(e => e.querySelector(".menu-item-title")?.textContent?.trim() === ${JSON.stringify(name)});`)), 5000, `statusbar sidebar menu entry for ${name}`);
+  await evalJs(`[...document.querySelectorAll(".menu-item")].find(e => e.querySelector(".menu-item-title")?.textContent?.trim() === ${JSON.stringify(name)}).click(); return true;`);
   await waitFor(async () => {
     const s = await evalJs(`const p=app.plugins.plugins.omux; return {active:p.sidebars.activePresetName, text:document.querySelector(".omux-status-sidebar")?.textContent ?? ""};`);
     return s.active === name && s.text.includes(name) ? s : null;
   }, 10000, `statusbar sidebar preset ${name}`);
 }
 
-async function waitSession(name) {
+async function waitWorkspace(name, timeoutMs = 15000) {
   return waitFor(async () => {
     const state = await evalJs(`
       const p = app.plugins.plugins.omux;
-      return { active: p?.sessions?.activeName ?? "", names: p?.sessions?.names ?? [] ?? [] };
+      return { active: p?.workspaces?.activeName ?? "", names: p?.workspaces?.names ?? [] ?? [] };
     `);
     return state.active === name ? state : null;
-  }, 15000, `active session ${name}`);
+  }, timeoutMs, `active workspace ${name}`);
 }
 
 try {
@@ -281,32 +303,61 @@ try {
       const info = cli(["plugin", `id=${PLUGIN_ID}`]);
       if (!/(^|\n)enabled\ttrue(\n|$)/.test(info)) return null;
       const commands = cli(["commands", `filter=${PLUGIN_ID}`]);
-      return commands.includes("omux:session:open-picker") ? info : null;
+      return commands.includes("omux:workspace:open-picker") ? info : null;
     } catch { return null; }
   }, 30000, "omux plugin loaded");
   pass("Plugin omux loaded with commands", pluginInfo.replace(/\n/g, " | "));
+  const commandNames = await evalJs(`
+    const c = app.commands.commands;
+    const name = (id) => c[id]?.name ?? "";
+    return {
+      globalOpen: name("omux:go-anywhere:open-picker"),
+      wsOpen: name("omux:workspace:open-picker"),
+      wsNext: name("omux:workspace:next"),
+      wsPrevious: name("omux:workspace:previous"),
+      wsRecent: name("omux:workspace:recent"),
+      wsNew: name("omux:workspace:new"),
+      wsRename: name("omux:workspace:rename"),
+      wsClose: name("omux:workspace:close"),
+      wsMove: name("omux:workspace:move-tab"),
+      sidebarOpen: name("omux:sidebar:open-preset-picker"),
+      sidebarNew: name("omux:sidebar:new"),
+      sidebarNext: name("omux:sidebar:next"),
+      sidebarPrevious: name("omux:sidebar:previous"),
+      paneOpen: name("omux:pane:open-picker"),
+      commands: name("omux:commands"),
+    };
+  `);
+  assert(commandNames.globalOpen === "Omux: Open…" && commandNames.commands === "Omux: Commands…", `global command names wrong: ${JSON.stringify(commandNames)}`);
+  assert(commandNames.wsOpen === "Omux: Open Workspace…" && commandNames.wsNext === "Omux: Next Workspace" && commandNames.wsPrevious === "Omux: Previous Workspace", `workspace command names wrong: ${JSON.stringify(commandNames)}`);
+  assert(commandNames.wsRecent === "Omux: Recent Workspace" && commandNames.wsNew === "Omux: New Workspace" && commandNames.wsRename === "Omux: Rename Workspace" && commandNames.wsClose === "Omux: Close Workspace" && commandNames.wsMove === "Omux: Move Tab to Workspace…", `workspace command names wrong: ${JSON.stringify(commandNames)}`);
+  assert(commandNames.sidebarOpen === "Omux: Open Sidebar…" && commandNames.sidebarNew === "Omux: New Sidebar Preset…" && commandNames.sidebarNext === "Omux: Next Sidebar" && commandNames.sidebarPrevious === "Omux: Previous Sidebar" && commandNames.paneOpen === "Omux: Open Pane…", `sidebar/pane command names wrong: ${JSON.stringify(commandNames)}`);
+  pass("Command names use action-first Capitalized labels; ellipsis on menu-opening commands", JSON.stringify(commandNames));
 
   const ready = await waitForPluginReady();
-  assert(ready.active === "default", `expected initial active session default, got ${ready.active}`);
+  assert(ready.active === "default", `expected initial active workspace default, got ${ready.active}`);
   assert(Object.hasOwn(ready.sidebars.presets, "default"), "default sidebar preset exists");
   pass("Essentials initialized", JSON.stringify({
     active: ready.active,
-    sessions: ready.sessions,
+    workspaces: ready.workspaces,
     sidebarActive: ready.sidebars.active,
     sidebarPreset: ready.sidebars.presets.default,
   }));
 
   const coreState = await evalJs(`
-    const core = app.internalPlugins.getPluginById("workspaces");
-    return { enabled: !!core?.enabled, active: core?.instance?.activeWorkspace, names: Object.keys(core?.instance?.workspaces ?? {}) };
+    const p = app.plugins.plugins.omux;
+    return {
+      active: p.state.workspaces?.active ?? "",
+      names: Object.keys(p.state.workspaces?.items ?? {}),
+      builtinEnabled: !!app.internalPlugins.getPluginById("workspaces")?.enabled,
+    };
   `);
-  assert(coreState.enabled, "built-in workspaces plugin auto-enabled");
-  assert(coreState.names.includes("default"), "built-in workspace default exists");
+  assert(coreState.names.includes("default") && coreState.active === "default", `own workspace state missing default: ${JSON.stringify(coreState)}`);
   const ws0 = await readJsonFile("workspaces.json");
-  assert(ws0?.workspaces?.default && ws0.active === "default", "workspaces.json populated with default");
-  pass("Built-in Workspaces used as session storage", JSON.stringify({ enabled: coreState.enabled, keys: Object.keys(ws0.workspaces), active: ws0.active }));
+  assert(ws0?.workspaces?.default && ws0.active === "default", "workspaces.json copy populated with default");
+  pass("Own workspace store is source of truth; native workspaces.json kept as copy", JSON.stringify({ builtinEnabled: coreState.builtinEnabled, keys: coreState.names, active: coreState.active, copyActive: ws0.active }));
 
-  // Deterministic tabs in current session.
+  // Deterministic tabs in current workspace.
   await evalJs(`
     const files = ["Alpha.md", "Beta.md"];
     for (const name of files) {
@@ -323,28 +374,28 @@ try {
     const ws = await readJsonFile("workspaces.json");
     return ws?.workspaces?.default?.main ? ws : null;
   }, 5000, "workspaces.json after opening tabs");
-  const defaultTabs = await evalJs(`return app.plugins.plugins.omux.sessions.getTabs("default");`);
+  const defaultTabs = await evalJs(`return app.plugins.plugins.omux.workspaces.getTabs("default");`);
   const defaultTitles = defaultTabs.map((t) => t.title);
-  assert(defaultTitles.includes("Alpha") && defaultTitles.includes("Beta"), `default session tabs not saved: ${JSON.stringify(defaultTabs)}`);
-  pass("Session autosaved open tabs", JSON.stringify(defaultTitles));
+  assert(defaultTitles.includes("Alpha") && defaultTitles.includes("Beta"), `default workspace tabs not saved: ${JSON.stringify(defaultTabs)}`);
+  pass("Workspace autosaved open tabs", JSON.stringify(defaultTitles));
 
-  // Session picker: rows show tabs, fallback creates a typed session with Enter.
-  await runCommand("omux:session:open-picker");
-  await waitFor(async () => (await evalJs(`return document.querySelectorAll(".omux-session-row").length;`)) > 0, 5000, "session picker rows");
-  const rowsText = await evalJs(`return [...document.querySelectorAll(".omux-session-row")].map(e => e.innerText.replace(/\\n/g, " | "));`);
+  // Workspace picker: rows show tabs, fallback creates a typed workspace with Enter.
+  await runCommand("omux:workspace:open-picker");
+  await waitFor(async () => (await evalJs(`return document.querySelectorAll(".omux-workspace-row").length;`)) > 0, 5000, "workspace picker rows");
+  const rowsText = await evalJs(`return [...document.querySelectorAll(".omux-workspace-row")].map(e => e.innerText.replace(/\\n/g, " | "));`);
   assert(rowsText.some((t) => t.includes("default") && t.includes("Alpha")), `picker rows missing tabs: ${JSON.stringify(rowsText)}`);
-  pass("Session picker lists sessions with open tabs", JSON.stringify(rowsText));
-  const pickerShot = await screenshot("session-picker.png");
+  pass("Workspace picker lists workspaces with open tabs", JSON.stringify(rowsText));
+  const pickerShot = await screenshot("workspace-picker.png");
   await setPromptValue("research");
   await sleep(200);
-  const fallbackHint = await evalJs(`return [...document.querySelectorAll(".suggestion-item")].map(e => e.innerText.trim()).find(t => t.includes('Create session "research"')) ?? "";`);
-  assert(fallbackHint.includes('Create session "research"'), `fallback suggestion missing: ${fallbackHint}`);
+  const fallbackHint = await evalJs(`return [...document.querySelectorAll(".suggestion-item")].map(e => e.innerText.trim()).find(t => t.includes('Create workspace "research"')) ?? "";`);
+  assert(fallbackHint.includes('Create workspace "research"'), `fallback suggestion missing: ${fallbackHint}`);
   await pressKey("Enter", "Enter", 13);
-  const afterCreate = await waitSession("research");
+  const afterCreate = await waitWorkspace("research");
   assert(afterCreate.names.includes("research") && afterCreate.names.includes("default"), `research not created: ${JSON.stringify(afterCreate)}`);
   const wsResearch = await readJsonFile("workspaces.json");
   assert(wsResearch.active === "research", "workspaces.json active is research");
-  pass("Picker fallback Enter creates and activates session", `${JSON.stringify(fallbackHint)}; screenshot=${path.relative(ROOT, pickerShot)}`);
+  pass("Picker fallback Enter creates and activates workspace", `${JSON.stringify(fallbackHint)}; screenshot=${path.relative(ROOT, pickerShot)}`);
 
   // Autosave isolation: modify research only.
   await evalJs(`
@@ -354,87 +405,95 @@ try {
     return true;
   `);
   await sleep(900);
-  const researchTabs = await evalJs(`return app.plugins.plugins.omux.sessions.getTabs("research").map(t => t.title);`);
-  const defaultTabsNow = await evalJs(`return app.plugins.plugins.omux.sessions.getTabs("default").map(t => t.title);`);
+  const researchTabs = await evalJs(`return app.plugins.plugins.omux.workspaces.getTabs("research").map(t => t.title);`);
+  const defaultTabsNow = await evalJs(`return app.plugins.plugins.omux.workspaces.getTabs("default").map(t => t.title);`);
   assert(researchTabs.includes("Gamma"), `research didn't autosave Gamma: ${JSON.stringify(researchTabs)}`);
   assert(!defaultTabsNow.includes("Gamma"), `default leaked Gamma: ${JSON.stringify(defaultTabsNow)}`);
-  pass("Sessions autosave independently", JSON.stringify({ research: researchTabs, default: defaultTabsNow }));
+  pass("Workspaces autosave independently", JSON.stringify({ research: researchTabs, default: defaultTabsNow }));
 
-  // Next/previous session cycling restores layouts.
-  await runCommand("omux:session:next");
-  await waitSession("default");
+  // Next/previous workspace cycling restores layouts.
+  await runCommand("omux:workspace:next");
+  await waitWorkspace("default");
   await sleep(400);
-  const layoutAtDefault = await evalJs(`return app.plugins.plugins.omux.sessions.getTabs("default").map(t => t.title);`);
+  const layoutAtDefault = await evalJs(`return app.plugins.plugins.omux.workspaces.getTabs("default").map(t => t.title);`);
   assert(layoutAtDefault.includes("Alpha") && !layoutAtDefault.includes("Gamma"), `default layout after switch: ${JSON.stringify(layoutAtDefault)}`);
-  await runCommand("omux:session:previous");
-  await waitSession("research");
+  await runCommand("omux:workspace:previous");
+  await waitWorkspace("research");
   await sleep(400);
-  const layoutAtResearch = await evalJs(`return app.plugins.plugins.omux.sessions.getTabs("research").map(t => t.title);`);
+  const layoutAtResearch = await evalJs(`return app.plugins.plugins.omux.workspaces.getTabs("research").map(t => t.title);`);
   assert(layoutAtResearch.includes("Gamma"), `research layout after switch: ${JSON.stringify(layoutAtResearch)}`);
-  pass("Next/previous session switches layouts", JSON.stringify({ default: layoutAtDefault, research: layoutAtResearch }));
+  pass("Next/previous workspace switches layouts", JSON.stringify({ default: layoutAtDefault, research: layoutAtResearch }));
 
-  // New session command creates an auto-named session immediately, without a prompt.
-  await runCommand("omux:session:new");
-  await waitSession("session 1");
+  // New workspace command creates an auto-named workspace immediately, without a prompt.
+  await runCommand("omux:workspace:new");
+  await waitWorkspace("workspace 1");
   const autoPrompt = await evalJs(`return !!document.querySelector(".omux-name-input");`);
-  assert(!autoPrompt, "new session should not open a name prompt");
-  const newTabs = await evalJs(`return app.plugins.plugins.omux.sessions.getTabs("session 1").map(t => t.title);`);
-  assert(newTabs.includes("Gamma"), `new session snapshot missing Gamma: ${JSON.stringify(newTabs)}`);
+  assert(!autoPrompt, "new workspace should not open a name prompt");
+  const newState = await evalJs(`
+    const p = app.plugins.plugins.omux;
+    return {
+      tabs: p.workspaces.getTabs("workspace 1"),
+      oldTabs: p.workspaces.getTabs("research").map(t => t.title),
+      activeType: app.workspace.activeLeaf?.getViewType?.() ?? "",
+    };
+  `);
+  assert(newState.tabs.length === 0, `new workspace should clear all tabs: ${JSON.stringify(newState)}`);
+  assert(newState.oldTabs.includes("Gamma"), `previous workspace tabs should stay saved: ${JSON.stringify(newState.oldTabs)}`);
 
-  // Rename current session via command/modal.
-  await runCommand("omux:session:rename");
-  await waitFor(async () => (await evalJs(`return !!document.querySelector(".omux-name-input");`)), 5000, "rename session modal");
+  // Rename current workspace via command/modal.
+  await runCommand("omux:workspace:rename");
+  await waitFor(async () => (await evalJs(`return !!document.querySelector(".omux-name-input");`)), 5000, "rename workspace modal");
   const renameInitial = await evalJs(`return document.querySelector(".omux-name-input").value;`);
-  assert(renameInitial === "session 1", `rename modal should start with current name: ${renameInitial}`);
+  assert(renameInitial === "workspace 1", `rename modal should start with current name: ${renameInitial}`);
   await evalJs(`const input=document.querySelector(".omux-name-input"); input.value="build"; input.dispatchEvent(new Event("input",{bubbles:true})); document.querySelector(".modal-button-container .mod-cta").click(); return true;`);
-  await waitSession("build");
-  const renamed = await evalJs(`const p=app.plugins.plugins.omux; return { names:p.sessions.names, tabs:p.sessions.getTabs("build").map(t=>t.title) };`);
-  assert(!renamed.names.includes("session 1") && renamed.tabs.includes("Gamma"), `rename failed: ${JSON.stringify(renamed)}`);
-  pass("New session is promptless; rename command renames active session", JSON.stringify({ renamed: "build", tabs: renamed.tabs }));
+  await waitWorkspace("build");
+  const renamed = await evalJs(`const p=app.plugins.plugins.omux; return { names:p.workspaces.names, tabs:p.workspaces.getTabs("build").map(t=>t.title) };`);
+  assert(!renamed.names.includes("workspace 1") && renamed.tabs.length === 0, `rename failed: ${JSON.stringify(renamed)}`);
+  pass("New workspace is promptless and clears tabs; rename command renames active workspace", JSON.stringify({ renamed: "build", tabs: renamed.tabs }));
 
-  // Close current session via command switches to another intact session.
-  await runCommand("omux:session:close");
+  // Close current workspace via command switches to another intact workspace.
+  await runCommand("omux:workspace:close");
   await waitFor(async () => {
-    const state = await evalJs(`const p=app.plugins.plugins.omux; return {active:p.sessions.activeName,names:p.sessions.names};`);
+    const state = await evalJs(`const p=app.plugins.plugins.omux; return {active:p.workspaces.activeName,names:p.workspaces.names};`);
     return !state.names.includes("build") && state.active !== "build" ? state : null;
-  }, 10000, "closing build session");
-  const afterClose = await evalJs(`const p=app.plugins.plugins.omux; return {active:p.sessions.activeName,names:p.sessions.names};`);
-  assert(afterClose.names.includes("default") && afterClose.names.includes("research"), `sessions lost after close: ${JSON.stringify(afterClose)}`);
-  pass("Close current session deletes it and loads neighbor", JSON.stringify(afterClose));
+  }, 10000, "closing build workspace");
+  const afterClose = await evalJs(`const p=app.plugins.plugins.omux; return {active:p.workspaces.activeName,names:p.workspaces.names};`);
+  assert(afterClose.names.includes("default") && afterClose.names.includes("research"), `workspaces lost after close: ${JSON.stringify(afterClose)}`);
+  pass("Close current workspace deletes it and loads neighbor", JSON.stringify(afterClose));
 
-  // Picker per-row close button removes a non-active session.
-  await evalJs(`const p=app.plugins.plugins.omux; await p.sessions.create("scratch"); return true;`);
-  await waitSession("scratch");
-  await runCommand("omux:session:next");
-  await waitFor(async () => (await evalJs(`return app.plugins.plugins.omux.sessions.activeName !== "scratch";`)), 5000, "switching away from scratch");
-  await runCommand("omux:session:open-picker");
-  await waitFor(async () => (await evalJs(`return document.querySelectorAll(".omux-session-row").length;`)) > 0, 5000, "session picker rows for delete");
+  // Picker per-row close button removes a non-active workspace.
+  await evalJs(`const p=app.plugins.plugins.omux; await p.workspaces.create("scratch"); return true;`);
+  await waitWorkspace("scratch");
+  await runCommand("omux:workspace:next");
+  await waitFor(async () => (await evalJs(`return app.plugins.plugins.omux.workspaces.activeName !== "scratch";`)), 5000, "switching away from scratch");
+  await runCommand("omux:workspace:open-picker");
+  await waitFor(async () => (await evalJs(`return document.querySelectorAll(".omux-workspace-row").length;`)) > 0, 5000, "workspace picker rows for delete");
   const deletedByButton = await evalJs(`
-    const rows = [...document.querySelectorAll(".omux-session-row")];
-    const row = rows.find(r => r.querySelector(".omux-session-title span")?.textContent === "scratch");
+    const rows = [...document.querySelectorAll(".omux-workspace-row")];
+    const row = rows.find(r => r.querySelector(".omux-workspace-title span")?.textContent === "scratch");
     if (!row) return false;
-    row.querySelector(".omux-session-close").click();
+    row.querySelector(".omux-workspace-close").click();
     return true;
   `);
   assert(deletedByButton, "scratch row close button not found");
   await waitFor(async () => {
-    const names = await evalJs(`return app.plugins.plugins.omux.sessions.names;`);
+    const names = await evalJs(`return app.plugins.plugins.omux.workspaces.names;`);
     return !names.includes("scratch");
   }, 8000, "scratch removed via picker button");
   await evalJs(`document.querySelector(".prompt-input")?.focus(); return true;`);
   await pressKey("Escape", "Escape", 27);
-  await waitFor(async () => !(await evalJs(`return !!document.querySelector(".prompt-input");`)), 5000, "session picker closed");
-  pass("Picker row close action deletes highlighted session", "scratch removed");
+  await waitFor(async () => !(await evalJs(`return !!document.querySelector(".prompt-input");`)), 5000, "workspace picker closed");
+  pass("Picker row close action deletes highlighted workspace", "scratch removed");
 
-  // Move current tab to another session via picker action.
+  // Move current tab to another workspace via picker action.
   await evalJs(`
     const leaf = app.workspace.getLeaf("tab");
     await leaf.openFile(app.vault.getAbstractFileByPath("Delta.md"), { active: true });
     return true;
   `);
   await sleep(250);
-  await runCommand("omux:session:move-tab");
-  await waitFor(async () => (await evalJs(`return document.querySelector(".prompt-input")?.placeholder?.includes("Move current tab to session") ?? false;`)), 5000, "move tab picker");
+  await runCommand("omux:workspace:move-tab");
+  await waitFor(async () => (await evalJs(`return document.querySelector(".prompt-input")?.placeholder?.includes("Move current tab to workspace") ?? false;`)), 5000, "move tab picker");
   await setPromptValue("research");
   await sleep(250);
   await pressKey("Enter", "Enter", 13);
@@ -442,15 +501,352 @@ try {
     const s = await evalJs(`
       const p=app.plugins.plugins.omux;
       return {
-        active:p.sessions.activeName,
-        defaultTabs:p.sessions.getTabs("default").map(t=>t.title),
-        researchTabs:p.sessions.getTabs("research").map(t=>t.title),
+        active:p.workspaces.activeName,
+        defaultTabs:p.workspaces.getTabs("default").map(t=>t.title),
+        researchTabs:p.workspaces.getTabs("research").map(t=>t.title),
       };
     `);
     return s.active === "default" && !s.defaultTabs.includes("Delta") && s.researchTabs.includes("Delta") ? s : null;
   }, 10000, "tab moved to research");
-  pass("Move current tab to session action moves tab between sessions", "Delta moved default -> research");
+  pass("Move current tab to workspace action moves tab between workspaces", "Delta moved default -> research");
 
+  // Picker keyboard actions: Alt+Up/Down reorder, Ctrl+R rename, Ctrl+Backspace delete (workspace + preset pickers).
+  await evalJs(`
+    const p = app.plugins.plugins.omux;
+    await p.workspaces.create("aaatest");
+    await p.workspaces.load("default");
+    return true;
+  `);
+  await waitWorkspace("default");
+  await runCommand("omux:workspace:open-picker");
+  await waitFor(async () => (await evalJs(`return !!document.querySelector(".prompt-input");`)), 5000, "workspace picker for keyboard actions");
+  await setPromptValue("");
+  await sleep(200);
+  const recentOrder = await evalJs(`return [...document.querySelectorAll(".omux-workspace-row .omux-workspace-title span:first-child")].map(e => e.textContent.trim());`);
+  assert(recentOrder.slice(0, 3).join(",") === "default,aaatest,research", `picker should sort recent first: ${JSON.stringify(recentOrder)}`);
+  await pressKey("e", "KeyE", 69, 1);
+  await waitFor(async () => {
+    const order = await evalJs(`return [...document.querySelectorAll(".omux-workspace-row .omux-workspace-title span:first-child")].map(e => e.textContent.trim());`);
+    return order.slice(0, 3).join(",") === "aaatest,default,research" ? order : null;
+  }, 5000, "Alt+E alphabetical sort in workspace picker");
+  await pressKey("e", "KeyE", 69, 1);
+  await waitFor(async () => {
+    const order = await evalJs(`return [...document.querySelectorAll(".omux-workspace-row .omux-workspace-title span:first-child")].map(e => e.textContent.trim());`);
+    return order.slice(0, 3).join(",") === "default,aaatest,research" ? order : null;
+  }, 5000, "Alt+E recent sort in workspace picker");
+  await pressKey("ArrowDown", "ArrowDown", 40);
+  await sleep(150);
+  const selectedForReorder = await evalJs(`return document.querySelector(".suggestion-item.is-selected")?.innerText ?? "";`);
+  assert(selectedForReorder.includes("aaatest"), `expected aaatest selected before reorder, got ${selectedForReorder}`);
+  await pressKey("ArrowUp", "ArrowUp", 38, 1);
+  await waitFor(async () => {
+    const recent = await evalJs(`return app.plugins.plugins.omux.workspaces.recentNames;`);
+    return recent.join(",") === "aaatest,default,research" ? recent : null;
+  }, 5000, "Alt+ArrowUp reordered recent workspaces");
+  await pressKey("ArrowDown", "ArrowDown", 40, 1);
+  await waitFor(async () => {
+    const recent = await evalJs(`return app.plugins.plugins.omux.workspaces.recentNames;`);
+    return recent.join(",") === "default,aaatest,research" ? recent : null;
+  }, 5000, "Alt+ArrowDown reordered recent workspaces");
+  await pressKey("r", "KeyR", 82, 2);
+  await waitFor(async () => (await evalJs(`return document.querySelector(".omux-name-input")?.value ?? "";`)) === "aaatest", 5000, "Ctrl+R workspace rename modal");
+  await evalJs(`const input=document.querySelector(".omux-name-input"); input.value="pickle2"; input.dispatchEvent(new Event("input",{bubbles:true})); document.querySelector(".modal-button-container .mod-cta").click(); return true;`);
+  await waitFor(async () => {
+    const s = await evalJs(`const p=app.plugins.plugins.omux; return {names:p.workspaces.names, picker:!!document.querySelector(".prompt-input"), focused:document.activeElement?.classList?.contains("prompt-input")};`);
+    return s.names.join(",") === "default,research,pickle2" && s.picker && s.focused ? s : null;
+  }, 6000, "Ctrl+R renamed focused workspace and returned to picker");
+  await pressKey("Backspace", "Backspace", 8, 2);
+  await waitFor(async () => {
+    const s = await evalJs(`const p=app.plugins.plugins.omux; return {names:p.workspaces.names, picker:!!document.querySelector(".prompt-input")};`);
+    return s.names.join(",") === "default,research" && s.picker ? s : null;
+  }, 6000, "Ctrl+Backspace deleted focused workspace");
+  await pressKey("Escape", "Escape", 27);
+  await waitFor(async () => !(await evalJs(`return !!document.querySelector(".prompt-input");`)), 5000, "workspace picker closed after keyboard actions");
+
+  await evalJs(`
+    const p = app.plugins.plugins.omux;
+    await p.sidebars.create("tmpA");
+    await p.sidebars.create("tmpB");
+    await p.sidebars.select("default");
+    return true;
+  `);
+  await runCommand("omux:sidebar:open-preset-picker");
+  await waitFor(async () => (await evalJs(`return !!document.querySelector(".prompt-input");`)), 5000, "preset picker for keyboard actions");
+  await setPromptValue("");
+  await sleep(200);
+  const recentPresets = await evalJs(`return app.plugins.plugins.omux.sidebars.recentPresetNames;`);
+  assert(recentPresets.slice(0, 3).join(",") === "default,tmpB,tmpA", `preset recency order wrong: ${JSON.stringify(recentPresets)}`);
+  await pressKey("ArrowDown", "ArrowDown", 40);
+  await pressKey("ArrowDown", "ArrowDown", 40);
+  await sleep(150);
+  const selectedPreset = await evalJs(`return document.querySelector(".suggestion-item.is-selected")?.innerText ?? "";`);
+  assert(selectedPreset.includes("tmpA"), `expected tmpA selected before reorder, got ${selectedPreset}`);
+  await pressKey("ArrowUp", "ArrowUp", 38, 1);
+  await waitFor(async () => {
+    const recent = await evalJs(`return app.plugins.plugins.omux.sidebars.recentPresetNames;`);
+    return recent.join(",") === "default,tmpA,tmpB" ? recent : null;
+  }, 5000, "Alt+ArrowUp reordered recent presets");
+  await pressKey("ArrowDown", "ArrowDown", 40, 1);
+  await waitFor(async () => {
+    const recent = await evalJs(`return app.plugins.plugins.omux.sidebars.recentPresetNames;`);
+    return recent.join(",") === "default,tmpB,tmpA" ? recent : null;
+  }, 5000, "Alt+ArrowDown reordered recent presets");
+  await pressKey("r", "KeyR", 82, 2);
+  await waitFor(async () => (await evalJs(`return document.querySelector(".omux-name-input")?.value ?? "";`)) === "tmpA", 5000, "Ctrl+R preset rename modal");
+  await evalJs(`const input=document.querySelector(".omux-name-input"); input.value="tmparenamed"; input.dispatchEvent(new Event("input",{bubbles:true})); document.querySelector(".modal-button-container .mod-cta").click(); return true;`);
+  await waitFor(async () => {
+    const s = await evalJs(`const p=app.plugins.plugins.omux; return {names:p.sidebars.presetNames, picker:!!document.querySelector(".prompt-input"), focused:document.activeElement?.classList?.contains("prompt-input")};`);
+    return s.names.join(",") === "default,tmparenamed,tmpB" && s.picker && s.focused ? s : null;
+  }, 6000, "Ctrl+R renamed focused preset and returned to picker");
+  await pressKey("Backspace", "Backspace", 8, 2);
+  await waitFor(async () => {
+    const s = await evalJs(`const p=app.plugins.plugins.omux; return {names:p.sidebars.presetNames, picker:!!document.querySelector(".prompt-input")};`);
+    return s.names.join(",") === "default,tmpB" && s.picker ? s : null;
+  }, 6000, "Ctrl+Backspace deleted focused preset");
+  await pressKey("Escape", "Escape", 27);
+  await evalJs(`const p=app.plugins.plugins.omux; await p.sidebars.delete("tmpB"); return true;`);
+  await waitFor(async () => (await evalJs(`return app.plugins.plugins.omux.sidebars.presetNames.join(",");`)) === "default", 5000, "temporary presets cleaned up");
+  pass("Picker keyboard actions reorder, rename, and delete focused item", "workspaces + sidebar presets");
+
+  // Command switches to the most recent other workspace.
+  await evalJs(`const p=app.plugins.plugins.omux; await p.workspaces.create("journal-test"); await p.workspaces.load("default"); return true;`);
+  await waitWorkspace("default");
+  await runCommand("omux:workspace:recent");
+  await waitWorkspace("journal-test");
+  await runCommand("omux:workspace:recent");
+  await waitWorkspace("default");
+  await evalJs(`await app.plugins.plugins.omux.workspaces.delete("journal-test"); return true;`);
+  await waitFor(async () => {
+    const names = await evalJs(`return app.plugins.plugins.omux.workspaces.names;`);
+    return !names.includes("journal-test") && names.includes("default") && names.includes("research") ? names : null;
+  }, 5000, "recent-test workspace cleanup");
+  pass("Command switches to most recent workspace", "default <-> journal-test");
+
+  // Scroll and cursor position survive workspace switching.
+  await evalJs(`
+    const lines = [];
+    for (let i = 0; i < 220; i++) lines.push("Line " + i + " with enough text to make the editor scrollable and wrap across the pane width comfortably.");
+    const content = lines.join(String.fromCharCode(10));
+    let file = app.vault.getAbstractFileByPath("Long.md");
+    if (file) await app.vault.modify(file, content); else file = await app.vault.create("Long.md", content);
+    const p = app.plugins.plugins.omux;
+    await p.workspaces.create("scroll-test");
+    const leaf = app.workspace.getLeaf("tab");
+    await leaf.openFile(file, { active: true });
+    app.workspace.setActiveLeaf(leaf, { focus: true });
+    await new Promise(r => setTimeout(r, 350));
+    const ed = leaf.view.editor;
+    ed.setCursor({ line: 150, ch: 4 });
+    ed.scrollTo(0, 900);
+    await new Promise(r => setTimeout(r, 500));
+    return true;
+  `);
+  await waitWorkspace("scroll-test");
+  const scrollBefore = await evalJs(`
+    const leaf = app.workspace.activeLeaf;
+    const view = leaf?.view;
+    const eph = leaf?.getEphemeralState?.() ?? {};
+    return { file: view?.file?.path ?? null, cursor: eph.cursor, scroll: view?.scroll, domScroll: view?.editor?.cm?.scrollDOM?.scrollTop ?? null };
+  `);
+  assert(scrollBefore.file === "Long.md" && scrollBefore.cursor?.from?.line === 150 && scrollBefore.cursor?.from?.ch === 4 && scrollBefore.domScroll > 500, `scroll test setup failed: ${JSON.stringify(scrollBefore)}`);
+  await evalJs(`await app.plugins.plugins.omux.workspaces.load("default"); return true;`);
+  await waitWorkspace("default");
+  await evalJs(`await app.plugins.plugins.omux.workspaces.load("scroll-test"); return true;`);
+  await sleep(1000);
+  const scrollAfter = await evalJs(`
+    const leaf = app.workspace.activeLeaf;
+    const view = leaf?.view;
+    const eph = leaf?.getEphemeralState?.() ?? {};
+    return {
+      active: app.plugins.plugins.omux.workspaces.activeName,
+      file: view?.file?.path ?? null,
+      cursor: eph.cursor,
+      scroll: view?.scroll,
+      domScroll: view?.editor?.cm?.scrollDOM?.scrollTop ?? null,
+    };
+  `);
+  assert(scrollAfter.active === "scroll-test" && scrollAfter.file === "Long.md", `scroll workspace restore failed: ${JSON.stringify(scrollAfter)}`);
+  assert(scrollAfter.cursor?.from?.line === 150 && scrollAfter.cursor?.from?.ch === 4, `cursor position not preserved across workspaces: ${JSON.stringify(scrollAfter)}`);
+  assert(scrollAfter.domScroll > 500, `scroll position not preserved across workspaces: ${JSON.stringify(scrollAfter)}`);
+  pass("Workspace switch preserves scroll and cursor position", JSON.stringify({ before: scrollBefore, after: scrollAfter }));
+  await evalJs(`await app.plugins.plugins.omux.workspaces.load("default"); return true;`);
+  await waitWorkspace("default");
+  await evalJs(`await app.plugins.plugins.omux.workspaces.delete("scroll-test"); return true;`);
+
+  // Stacked tab groups preserve the focused tab across workspace switches (even with shared files).
+  const openStackedWorkspace = async (workspaceName, activeFile) => {
+    await evalJs(`
+      const p = app.plugins.plugins.omux;
+      await p.workspaces.create(${JSON.stringify(workspaceName)});
+      for (const name of ["Gamma.md", "Alpha.md", "Beta.md"]) {
+        const leaf = app.workspace.getLeaf("tab");
+        await leaf.openFile(app.vault.getAbstractFileByPath(name), { active: true });
+        await new Promise(r => setTimeout(r, 120));
+      }
+      const leaves = app.workspace.getLeavesOfType("markdown").filter(l => l.getRoot() === app.workspace.rootSplit);
+      const target = leaves.find(l => l.view?.file?.path === ${JSON.stringify(activeFile)});
+      const tabs = target.parent;
+      tabs.setStacked(true);
+      await new Promise(r => setTimeout(r, 350));
+      app.workspace.setActiveLeaf(target, { focus: true });
+      await new Promise(r => setTimeout(r, 450));
+      return true;
+    `);
+    await waitWorkspace(workspaceName);
+  };
+  const readStackedState = async () => evalJs(`
+    const leaf = app.workspace.activeLeaf;
+    const tabs = leaf?.parent;
+    const children = tabs?.children ?? [];
+    return {
+      activeName: app.plugins.plugins.omux.workspaces.activeName,
+      activeId: leaf?.id ?? null,
+      activeFile: leaf?.view?.file?.path ?? null,
+      activeIndex: children.indexOf(leaf),
+      currentTab: tabs?.currentTab ?? null,
+      isStacked: tabs?.isStacked === true,
+      childCount: children.length,
+      childFiles: children.map(l => l.view?.file?.path ?? null),
+    };
+  `);
+  await openStackedWorkspace("stacked-test", "Alpha.md");
+  await evalJs(`
+    const leaves = app.workspace.getLeavesOfType("markdown").filter(l => l.getRoot() === app.workspace.rootSplit);
+    const beta = leaves.find(l => l.view?.file?.path === "Beta.md");
+    if (beta?.view?.editor) beta.view.editor.setCursor({ line: 0, ch: 3 });
+    return true;
+  `);
+  const stackedBefore = await readStackedState();
+  assert(stackedBefore.isStacked && stackedBefore.activeFile === "Alpha.md" && stackedBefore.childCount === 3 && stackedBefore.activeIndex === stackedBefore.currentTab, `stacked setup failed: ${JSON.stringify(stackedBefore)}`);
+  const stackedIndex = stackedBefore.activeIndex;
+  await openStackedWorkspace("stacked-other", "Beta.md");
+  const stackedOtherBefore = await readStackedState();
+  assert(stackedOtherBefore.isStacked && stackedOtherBefore.activeFile === "Beta.md" && stackedOtherBefore.activeIndex === stackedOtherBefore.currentTab, `second stacked setup failed: ${JSON.stringify(stackedOtherBefore)}`);
+  const stackedOtherIndex = stackedOtherBefore.activeIndex;
+  await evalJs(`await app.plugins.plugins.omux.workspaces.load("stacked-test"); return true;`);
+  await sleep(1000);
+  const stackedAfter = await readStackedState();
+  assert(stackedAfter.isStacked && stackedAfter.activeFile === "Alpha.md", `stacked focused tab not restored: ${JSON.stringify(stackedAfter)}`);
+  assert(stackedAfter.currentTab === stackedIndex && stackedAfter.activeIndex === stackedIndex, `stacked tab index not preserved: expected ${stackedIndex}, got ${JSON.stringify(stackedAfter)}`);
+  const inactiveCursor = await evalJs(`
+    const leaves = app.workspace.getLeavesOfType("markdown").filter(l => l.getRoot() === app.workspace.rootSplit);
+    const beta = leaves.find(l => l.view?.file?.path === "Beta.md");
+    return beta?.view?.editor?.getCursor?.() ?? null;
+  `);
+  assert(inactiveCursor?.line === 0 && inactiveCursor?.ch === 3, `inactive stacked tab cursor not preserved: ${JSON.stringify(inactiveCursor)}`);
+  const stackedDom = await evalJs(`
+    const tabs = app.workspace.activeLeaf?.parent;
+    const root = tabs?.containerEl;
+    const headers = [...(root?.querySelectorAll(".workspace-tab-header") ?? [])];
+    return {
+      headerCount: headers.length,
+      childCount: tabs?.children?.length ?? 0,
+      innerHeaderCount: root?.querySelectorAll(".workspace-tab-header-container-inner .workspace-tab-header")?.length ?? 0,
+      titles: headers.map(h => h.querySelector(".workspace-tab-header-inner-title")?.textContent ?? ""),
+    };
+  `);
+  assert(stackedDom.headerCount === stackedDom.childCount && stackedDom.innerHeaderCount === 0, `stale previous-workspace tab headers left in stacked view: ${JSON.stringify(stackedDom)}`);
+  await evalJs(`await app.plugins.plugins.omux.workspaces.load("stacked-other"); return true;`);
+  await sleep(1000);
+  const stackedOtherAfter = await readStackedState();
+  assert(stackedOtherAfter.isStacked && stackedOtherAfter.activeFile === "Beta.md", `second stacked focused tab not restored: ${JSON.stringify(stackedOtherAfter)}`);
+  assert(stackedOtherAfter.currentTab === stackedOtherIndex && stackedOtherAfter.activeIndex === stackedOtherIndex, `second stacked tab index not preserved: expected ${stackedOtherIndex}, got ${JSON.stringify(stackedOtherAfter)}`);
+  pass("Stacked tab groups preserve the focused tab across workspace switches", JSON.stringify({ stackedTest: { index: stackedAfter.currentTab, file: stackedAfter.activeFile }, stackedOther: { index: stackedOtherAfter.currentTab, file: stackedOtherAfter.activeFile } }));
+  await evalJs(`await app.plugins.plugins.omux.workspaces.load("default"); return true;`);
+  await waitWorkspace("default");
+  await runCommand("omux:go-anywhere:open-picker");
+  await setPromptValue("stacked-test");
+  const stackedPicker = await waitFor(async () => {
+    const state = await evalJs(`
+      const wsRow = [...document.querySelectorAll(".omux-go-workspace")].find(r => r.querySelector(".omux-go-label")?.textContent === "stacked-test");
+      if (!wsRow) return null;
+      const tabs = [...document.querySelectorAll(".omux-go-tab")];
+      return {
+        workspaceStacked: wsRow.querySelector(".omux-go-stacked")?.textContent ?? "",
+        tabStacked: tabs.some(r => r.querySelector(".omux-go-stacked") || /stacked/i.test(r.innerText)),
+        tabCount: tabs.length,
+      };
+    `);
+    return state && state.tabCount > 0 ? state : null;
+  }, 5000, "stacked marker on workspace row in picker");
+  assert(stackedPicker.workspaceStacked === "stacked" && !stackedPicker.tabStacked, `stacked annotation should be on workspace row only: ${JSON.stringify(stackedPicker)}`);
+  await pressKey("Escape", "Escape", 27);
+  await waitFor(async () => !(await evalJs(`return !!document.querySelector(".prompt-input");`)), 5000, "stacked picker closed");
+  pass("Go-anywhere picker shows stacked marker on workspace row, not tabs", JSON.stringify(stackedPicker));
+  await evalJs(`
+    const p = app.plugins.plugins.omux;
+    await p.workspaces.delete("stacked-test");
+    await p.workspaces.delete("stacked-other");
+    return true;
+  `);
+  await waitFor(async () => {
+    const names = await evalJs(`return app.plugins.plugins.omux.workspaces.names;`);
+    return !names.includes("stacked-test") && !names.includes("stacked-other") && !names.includes("scroll-test") ? names : null;
+  }, 5000, "workspace state test cleanup");
+
+  // Go-anywhere picker: workspaces with their tabs indented underneath.
+  await runCommand("omux:go-anywhere:open-picker");
+  await waitFor(async () => (await evalJs(`return document.querySelectorAll(".omux-go-row").length;`)) > 0, 5000, "go-anywhere rows");
+  const goState = await evalJs(`
+    const rows = [...document.querySelectorAll(".omux-go-row")];
+    const workspaceRow = rows.find(r => r.classList.contains("omux-go-workspace"));
+    const tabRow = rows.find(r => r.classList.contains("omux-go-tab"));
+    return {
+      workspaceCount: rows.filter(r => r.classList.contains("omux-go-workspace")).length,
+      tabCount: rows.filter(r => r.classList.contains("omux-go-tab")).length,
+      workspaceLabels: rows.filter(r => r.classList.contains("omux-go-workspace")).map(r => r.querySelector(".omux-go-label")?.textContent ?? ""),
+      tabLabels: rows.filter(r => r.classList.contains("omux-go-tab")).map(r => r.querySelector(".omux-go-label")?.textContent ?? ""),
+      indentWorkspace: workspaceRow ? parseFloat(workspaceRow.style.paddingLeft) : null,
+      indentTab: tabRow ? parseFloat(tabRow.style.paddingLeft) : null,
+      hasOldFilters: !!document.querySelector(".omux-go-filters"),
+      hasOldHeadings: rows.some(r => r.querySelector(".omux-go-heading-badge")),
+    };
+  `);
+  assert(goState.workspaceCount >= 2 && goState.tabCount >= 3, `go-anywhere should list workspaces and tabs: ${JSON.stringify(goState)}`);
+  assert(goState.workspaceLabels.includes("default") && goState.workspaceLabels.includes("research"), `go-anywhere workspaces missing: ${JSON.stringify(goState.workspaceLabels)}`);
+  assert(goState.tabLabels.includes("Alpha") && goState.tabLabels.includes("Gamma"), `go-anywhere tabs missing: ${JSON.stringify(goState.tabLabels)}`);
+  assert(goState.indentTab !== null && goState.indentWorkspace !== null && goState.indentTab > goState.indentWorkspace, `go-anywhere tabs should indent under workspaces: ${JSON.stringify(goState)}`);
+  assert(!goState.hasOldFilters && !goState.hasOldHeadings, "go-anywhere should only list workspaces and tabs");
+  await evalJs(`
+    const row = [...document.querySelectorAll(".omux-go-workspace")].find(r => r.querySelector(".omux-go-label")?.textContent === "research");
+    if (row) row.click();
+    return true;
+  `);
+  await waitWorkspace("research");
+  await runCommand("omux:go-anywhere:open-picker");
+  await waitFor(async () => (await evalJs(`return document.querySelectorAll(".omux-go-tab").length;`)) > 0, 5000, "go-anywhere tabs after switch");
+  await evalJs(`
+    const rows = [...document.querySelectorAll(".omux-go-tab")];
+    const row = rows.find(r => r.querySelector(".omux-go-label")?.textContent === "Alpha");
+    if (row) row.click();
+    return true;
+  `);
+  await waitFor(async () => {
+    const s = await evalJs(`const p=app.plugins.plugins.omux; return {active:p.workspaces.activeName, file:app.workspace.activeLeaf?.view?.file?.path ?? null};`);
+    return s.active === "default" && s.file === "Alpha.md" ? s : null;
+  }, 10000, "go-anywhere tab switched workspace and focused tab");
+  pass("Go-anywhere picker lists workspaces with indented tabs and opens selected tab", JSON.stringify({ workspaces: goState.workspaceLabels, tabs: goState.tabLabels, indentWorkspace: goState.indentWorkspace, indentTab: goState.indentTab }));
+
+  // Closing the last open tab closes the active workspace and switches to the next one.
+  await evalJs(`const p=app.plugins.plugins.omux; await p.workspaces.create("autoclose-test"); return true;`);
+  await waitWorkspace("autoclose-test");
+  await evalJs(`
+    const leaf = app.workspace.getLeaf("tab");
+    await leaf.openFile(app.vault.getAbstractFileByPath("Alpha.md"), { active: true });
+    app.workspace.setActiveLeaf(leaf, { focus: true });
+    return true;
+  `);
+  await sleep(700);
+  await evalJs(`
+    const leaf = app.workspace.getMostRecentLeaf(app.workspace.rootSplit);
+    if (leaf) leaf.detach();
+    return true;
+  `);
+  await waitFor(async () => {
+    const s = await evalJs(`const p=app.plugins.plugins.omux; return {active:p.workspaces.activeName,names:p.workspaces.names};`);
+    return !s.names.includes("autoclose-test") && s.active !== "autoclose-test" ? s : null;
+  }, 8000, "workspace auto-closed after last tab closed");
+  pass("Closing the last open tab closes the workspace and switches to the next", await evalJs(`return app.plugins.plugins.omux.workspaces.activeName;`));
   // Status bar UI + presets.
   const sidebar0 = await evalJs(`
     const p = app.plugins.plugins.omux;
@@ -458,7 +854,7 @@ try {
     const registry = Object.keys(app.viewRegistry.viewByType);
     return {
       hasSidebarControls: !!document.querySelector(".omux-sidebar-controls"),
-      sessionText: document.querySelector(".omux-status-session")?.textContent?.trim() ?? "",
+      workspaceText: document.querySelector(".omux-status-workspace")?.textContent?.trim() ?? "",
       sidebarText: document.querySelector(".omux-status-sidebar")?.textContent?.trim() ?? "",
       active: p.sidebars.activePresetName,
       preset: p.sidebars.getPresetViews("default"),
@@ -467,15 +863,54 @@ try {
     };
   `);
   assert(!sidebar0.hasSidebarControls, "sidebar header controls should be removed");
-  assert(sidebar0.sessionText.includes("default") && sidebar0.sidebarText.includes("default"), `status bar items missing: ${JSON.stringify(sidebar0)}`);
+  assert(sidebar0.workspaceText.includes("default") && sidebar0.sidebarText.includes("default"), `status bar items missing: ${JSON.stringify(sidebar0)}`);
   assert(sidebar0.preset.left.length > 0 && sidebar0.preset.right.length > 0, `default preset empty: ${JSON.stringify(sidebar0.preset)}`);
   assert(sidebar0.available.includes("graph") && sidebar0.available.includes("outline"), `available panes missing core views: ${JSON.stringify(sidebar0.available)}`);
-  pass("Status bar session + sidebar preset items and available panes", JSON.stringify({
-    session: sidebar0.sessionText,
+  pass("Status bar workspace + sidebar preset items and available panes", JSON.stringify({
+    workspace: sidebar0.workspaceText,
     sidebar: sidebar0.sidebarText,
     defaultPreset: sidebar0.preset,
     availableCount: sidebar0.available.length,
   }));
+
+  // Status bar entry right-click submenu opens a rename modal with real mouse events.
+  const openRenameFromStatusMenu = async (statusSelector, openLabel, entryName, submenuTitle) => {
+    await evalJs(`document.querySelector(${JSON.stringify(statusSelector)}).click(); return true;`);
+    await waitFor(async () => (await evalJs(`return [...document.querySelectorAll(".menu > .menu-scroll .menu-item")].some(i => i.querySelector(".menu-item-title")?.textContent?.trim() === ${JSON.stringify(entryName)});`)), 5000, `status menu for ${entryName}`);
+    const menuTitles = await evalJs(`return [...document.querySelectorAll(".menu > .menu-scroll .menu-item-title")].map(t => t.textContent.trim());`);
+    assert(menuTitles.includes(openLabel), `status menu should include ${openLabel}: ${JSON.stringify(menuTitles)}`);
+    await evalJs(`
+      const item = [...document.querySelectorAll(".menu > .menu-scroll .menu-item")].find(i => i.querySelector(".menu-item-title")?.textContent?.trim() === ${JSON.stringify(entryName)});
+      item.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      return true;
+    `);
+    await waitFor(async () => (await evalJs(`return [...document.querySelectorAll(".menu-item-title")].some(t => t.textContent.trim() === ${JSON.stringify(submenuTitle)});`)), 5000, `submenu ${submenuTitle}`);
+    await evalJs(`
+      const items = [...document.querySelectorAll(".menu > .menu-scroll .menu-item")];
+      for (const item of items) item.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+      return true;
+    `);
+    await sleep(350);
+    const stillOpen = await evalJs(`return [...document.querySelectorAll(".menu-item-title")].some(t => t.textContent.trim() === ${JSON.stringify(submenuTitle)});`);
+    assert(stillOpen, `status submenu closed after hover: ${submenuTitle}`);
+    const pos = await evalJs(`
+      const menus = [...document.querySelectorAll(".menu")];
+      const sub = menus[menus.length - 1];
+      const item = [...sub.querySelectorAll(".menu-item")].find(i => i.querySelector(".menu-item-title")?.textContent?.trim() === ${JSON.stringify(submenuTitle)});
+      const r = item.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    `);
+    await realClick(pos.x, pos.y);
+    await waitFor(async () => (await evalJs(`return document.querySelector(".omux-name-input")?.value ?? "";`)) === entryName, 5000, `rename modal for ${entryName}`);
+    const title = await evalJs(`return document.querySelector(".modal-title")?.textContent ?? "";`);
+    await evalJs(`const modal = document.querySelector(".omux-name-input")?.closest(".modal"); if (!modal) throw new Error("modal missing"); modal.querySelector(".modal-button-container button:not(.mod-cta)").click(); return true;`);
+    await waitFor(async () => !(await evalJs(`return !!document.querySelector(".omux-name-input");`)), 5000, `rename modal closed for ${entryName}`);
+    return title;
+  };
+  const wsRenameTitle = await openRenameFromStatusMenu(".omux-status-workspace", "Open Workspace Picker…", "default", "Rename workspace…");
+  const presetRenameTitle = await openRenameFromStatusMenu(".omux-status-sidebar", "Open Sidebar Picker…", "default", "Rename sidebar preset…");
+  assert(wsRenameTitle.includes("Rename workspace") && presetRenameTitle.includes("Rename sidebar preset"), `status bar rename modal titles wrong: ${JSON.stringify({ wsRenameTitle, presetRenameTitle })}`);
+  pass("Status bar right-click submenu Rename opens workspace and sidebar preset modals", JSON.stringify({ wsRenameTitle, presetRenameTitle }));
 
   // Create side preset "work" from current sidebars through picker fallback.
   await runCommand("omux:sidebar:open-preset-picker");
@@ -488,18 +923,12 @@ try {
   await waitFor(async () => (await evalJs(`return app.plugins.plugins.omux.sidebars.activePresetName === "work";`)), 5000, "work preset active");
   pass("Sidebar preset picker fallback creates preset", JSON.stringify(presetHint));
 
-  // Add graph pane: statusbar context menu -> pane picker -> side picker (recent side first).
-  await evalJs(`
-    const el = document.querySelector(".omux-status-sidebar");
-    el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 20, clientY: 20, screenX: 20, screenY: 20 }));
-    return true;
+  // Add graph pane: pane picker command -> side picker (recent side first).
+  const focusBeforePane = await evalJs(`
+    const leaf = app.workspace.activeLeaf;
+    return { id: leaf?.id ?? "", type: leaf?.getViewState?.().type ?? "", main: leaf?.getRoot() === app.workspace.rootSplit };
   `);
-  await waitFor(async () => (await evalJs(`return [...document.querySelectorAll(".menu-item")].some(e => e.innerText.includes("Open sidebar pane picker"));`)), 5000, "add pane context menu");
-  await evalJs(`
-    const item = [...document.querySelectorAll(".menu-item")].find(e => e.innerText.includes("Open sidebar pane picker"));
-    item.click();
-    return true;
-  `);
+  await runCommand("omux:pane:open-picker");
   await waitFor(async () => (await evalJs(`return document.querySelector(".prompt-input")?.placeholder?.includes("sidebar pane") ?? false;`)), 5000, "pane picker");
   await setPromptValue("graph");
   await sleep(300);
@@ -515,14 +944,18 @@ try {
     return state.right.includes("graph") && state.leaves > 0 ? state : null;
   }, 10000, "graph pane added to work preset");
   const workPresetWithGraph = await evalJs(`return app.plugins.plugins.omux.sidebars.getPresetViews("work");`);
-  const focusedGraph = await evalJs(`return app.workspace.activeLeaf?.getViewState?.().type ?? "";`);
-  assert(focusedGraph === "graph", `newly added graph pane should receive keyboard focus, got ${focusedGraph}`);
-  pass("Add pane picker -> side picker (most recent side first)", JSON.stringify({ right: workPresetWithGraph.right, sideChoices }));
+  const focusAfterPane = await evalJs(`
+    const leaf = app.workspace.activeLeaf;
+    return { id: leaf?.id ?? "", type: leaf?.getViewState?.().type ?? "", main: leaf?.getRoot() === app.workspace.rootSplit };
+  `);
+  assert(focusAfterPane.id === focusBeforePane.id && focusAfterPane.type === focusBeforePane.type && focusAfterPane.main, `picking a pane should keep focus on the note: before=${JSON.stringify(focusBeforePane)} after=${JSON.stringify(focusAfterPane)}`);
+  pass("Add pane picker -> side picker (most recent side first)", JSON.stringify({ right: workPresetWithGraph.right, sideChoices, focus: focusAfterPane.type }));
 
-  // Side recency updates after adding to a side; picked pane receives focus.
+  // Side recency updates after adding to a side; focus stays on the note.
+  const focusBeforeOutline = await evalJs(`const leaf=app.workspace.activeLeaf; return {id:leaf?.id??"", type:leaf?.getViewState?.().type??""};`);
   await evalJs(`await app.plugins.plugins.omux.sidebars.addPane("left", "outline"); return true;`);
-  const focusedOutline = await evalJs(`return app.workspace.activeLeaf?.getViewState?.().type ?? "";`);
-  assert(focusedOutline === "outline", `newly added outline pane should receive keyboard focus, got ${focusedOutline}`);
+  const focusAfterOutline = await evalJs(`const leaf=app.workspace.activeLeaf; return {id:leaf?.id??"", type:leaf?.getViewState?.().type??""};`);
+  assert(focusAfterOutline.id === focusBeforeOutline.id && focusAfterOutline.type === focusBeforeOutline.type && focusAfterOutline.type !== "outline", `adding a pane should keep focus on the note, got ${JSON.stringify(focusAfterOutline)}`);
   const recency = await evalJs(`return app.plugins.plugins.omux.sidebars.getOrderedSides();`);
   assert(recency[0] === "left", `side recency did not update: ${JSON.stringify(recency)}`);
   pass("Side picker order follows most recent add", JSON.stringify(recency));
@@ -530,30 +963,35 @@ try {
   // Unique Sidebar Panes: picking an existing pane focuses it instead of creating a duplicate.
   const uniqueOn = await evalJs(`const p=app.plugins.plugins.omux; return {enabled:p.sidebars.getUniqueSidebarPanes(), order:p.sidebars.getOrderedSides()};`);
   assert(uniqueOn.enabled && uniqueOn.order[0] === "left", `unique setting/recency wrong: ${JSON.stringify(uniqueOn)}`);
+  const focusBeforeUnique = await evalJs(`const leaf=app.workspace.activeLeaf; return {id:leaf?.id??"", type:leaf?.getViewState?.().type??""};`);
   const pickedExisting = await evalJs(`
     const p = app.plugins.plugins.omux;
     const handled = await p.sidebars.pickOrFocusPane("graph");
+    const leaf = app.workspace.activeLeaf;
     return {
       handled,
       preset: p.sidebars.activePresetName,
       right: p.sidebars.getPresetViews("work").right,
       graphLeaves: app.workspace.getLeavesOfType("graph").length,
-      activeType: app.workspace.activeLeaf?.getViewState?.().type ?? "",
+      activeId: leaf?.id ?? "",
+      activeType: leaf?.getViewState?.().type ?? "",
     };
   `);
-  assert(pickedExisting.handled && pickedExisting.preset === "work" && pickedExisting.right.join(",") === "graph" && pickedExisting.graphLeaves === 1 && pickedExisting.activeType === "graph", `existing pane should be focused without duplicate: ${JSON.stringify(pickedExisting)}`);
+  assert(pickedExisting.handled && pickedExisting.preset === "work" && pickedExisting.right.join(",") === "graph" && pickedExisting.graphLeaves === 1 && pickedExisting.activeId === focusBeforeUnique.id, `existing pane should be revealed without duplicate or focus change: ${JSON.stringify({ pickedExisting, focusBeforeUnique })}`);
 
   const pickedOtherPreset = await evalJs(`
     const p = app.plugins.plugins.omux;
     const handled = await p.sidebars.pickOrFocusPane("file-explorer");
+    const leaf = app.workspace.activeLeaf;
     return {
       handled,
       preset: p.sidebars.activePresetName,
-      activeType: app.workspace.activeLeaf?.getViewState?.().type ?? "",
+      activeId: leaf?.id ?? "",
+      activeType: leaf?.getViewState?.().type ?? "",
       workTabs: p.sidebars.getPresetViews("work"),
     };
   `);
-  assert(pickedOtherPreset.handled && pickedOtherPreset.preset === "default" && pickedOtherPreset.activeType === "file-explorer", `pane in another preset should select that preset and focus it: ${JSON.stringify(pickedOtherPreset)}`);
+  assert(pickedOtherPreset.handled && pickedOtherPreset.preset === "default" && pickedOtherPreset.activeId === focusBeforeUnique.id, `pane in another preset should select that preset without changing note focus: ${JSON.stringify({ pickedOtherPreset, focusBeforeUnique })}`);
   assert(pickedOtherPreset.workTabs.left.join(",") === "outline" && pickedOtherPreset.workTabs.right.join(",") === "graph", `work preset changed unexpectedly: ${JSON.stringify(pickedOtherPreset.workTabs)}`);
 
   await evalJs(`await app.plugins.plugins.omux.sidebars.setUniqueSidebarPanes(false); return true;`);
@@ -579,14 +1017,14 @@ try {
   await waitFor(async () => (await evalJs(`return app.plugins.plugins.omux.sidebars.activePresetName === "work";`)), 8000, "sidebar:previous -> work");
   pass("Next/previous sidebar preset commands cycle", "work -> default -> work");
 
-  // Decoupling: switching sessions keeps active sidebar preset (graph stays).
-  const sessionBefore = await evalJs(`return app.plugins.plugins.omux.sessions.activeName;`);
-  await runCommand("omux:session:next");
-  await waitFor(async () => (await evalJs(`return app.plugins.plugins.omux.sessions.activeName !== ${JSON.stringify(sessionBefore)};`)), 5000, "session switch for sidebar decouple");
+  // Decoupling: switching workspaces keeps active sidebar preset (graph stays).
+  const workspaceBefore = await evalJs(`return app.plugins.plugins.omux.workspaces.activeName;`);
+  await runCommand("omux:workspace:next");
+  await waitFor(async () => (await evalJs(`return app.plugins.plugins.omux.workspaces.activeName !== ${JSON.stringify(workspaceBefore)};`)), 5000, "workspace switch for sidebar decouple");
   await sleep(500);
-  const decoupled = await evalJs(`const p=app.plugins.plugins.omux; return {sidebar:p.sidebars.activePresetName, graphs:app.workspace.getLeavesOfType("graph").length, session:p.sessions.activeName};`);
-  assert(decoupled.sidebar === "work" && decoupled.graphs > 0, `sidebar not decoupled from session switch: ${JSON.stringify(decoupled)}`);
-  pass("Sidebar configuration survives session switching", JSON.stringify(decoupled));
+  const decoupled = await evalJs(`const p=app.plugins.plugins.omux; return {sidebar:p.sidebars.activePresetName, graphs:app.workspace.getLeavesOfType("graph").length, workspace:p.workspaces.activeName};`);
+  assert(decoupled.sidebar === "work" && decoupled.graphs > 0, `sidebar not decoupled from workspace switch: ${JSON.stringify(decoupled)}`);
+  pass("Sidebar configuration survives workspace switching", JSON.stringify(decoupled));
 
   // Auto-sync native sidebar edits into active preset.
   await evalJs(`const leaves=app.workspace.getLeavesOfType("graph"); for (const l of leaves) l.detach(); return true;`);
@@ -705,17 +1143,17 @@ try {
   await switchSidebarPresetViaStatusBar("work");
   await waitFor(async () => (await evalJs(`return app.plugins.plugins.omux.sidebars.activePresetName === "work";`)), 8000, "restore work preset before shutdown tests");
 
-  // Native disable/enable keeps sessions intact.
+  // Native disable/enable keeps workspaces intact.
   await evalJs(`await app.plugins.disablePlugin("omux"); return true;`);
   await sleep(500);
   const wsAfterDisable = await readJsonFile("workspaces.json");
-  assert(wsAfterDisable?.workspaces?.default && wsAfterDisable?.workspaces?.research, `sessions lost on disable: ${JSON.stringify(wsAfterDisable && Object.keys(wsAfterDisable.workspaces))}`);
+  assert(wsAfterDisable?.workspaces?.default && wsAfterDisable?.workspaces?.research, `workspaces lost on disable: ${JSON.stringify(wsAfterDisable && Object.keys(wsAfterDisable.workspaces))}`);
   await evalJs(`await app.plugins.enablePlugin("omux"); return true;`);
   const readyAgain = await waitForPluginReady();
-  assert(readyAgain.sessions.includes("default") && readyAgain.sessions.includes("research"), `sessions lost after re-enable: ${JSON.stringify(readyAgain.sessions)}`);
-  pass("Disable/enable plugin keeps sessions intact", JSON.stringify({ sessions: readyAgain.sessions, active: readyAgain.active }));
+  assert(readyAgain.workspaces.includes("default") && readyAgain.workspaces.includes("research"), `workspaces lost after re-enable: ${JSON.stringify(readyAgain.workspaces)}`);
+  pass("Disable/enable plugin keeps workspaces intact", JSON.stringify({ workspaces: readyAgain.workspaces, active: readyAgain.active }));
 
-  // Restart app: native restore + session state preserved.
+  // Restart app: native restore + workspace state preserved.
   stopObsidian();
   await sleep(500);
   copyPlugin(VAULT);
@@ -724,9 +1162,456 @@ try {
   await sleep(400);
   await waitFor(async () => { try { return cli(["version"]).includes("1.16"); } catch { return false; } }, 30000, "Obsidian restart CLI");
   const restored = await waitForPluginReady();
-  assert(restored.sessions.includes("default") && restored.sessions.includes("research"), `sessions missing after restart: ${JSON.stringify(restored.sessions)}`);
+  assert(restored.workspaces.includes("default") && restored.workspaces.includes("research"), `workspaces missing after restart: ${JSON.stringify(restored.workspaces)}`);
   assert(restored.sidebars.active === "work", `sidebar preset not restored: ${restored.sidebars.active}`);
-  pass("Restart restores active session and sidebar preset", JSON.stringify({ active: restored.active, sessions: restored.sessions, sidebar: restored.sidebars.active }));
+  pass("Restart restores active workspace and sidebar preset", JSON.stringify({ active: restored.active, workspaces: restored.workspaces, sidebar: restored.sidebars.active }));
+
+  // Unified picker: base go anywhere, symbol modes, backspace, symbols hint, actions, pane picker customs.
+  const breadcrumb = async () => evalJs(`return document.querySelector(".omux-picker-breadcrumb-path")?.textContent ?? "";`);
+  const closePrompt = async () => {
+    await evalJs(`document.querySelector(".prompt-input")?.focus(); return true;`);
+    await pressKey("Escape", "Escape", 27);
+    await waitFor(async () => !(await evalJs(`return !!document.querySelector(".prompt-input");`)), 5000, "prompt closed");
+  };
+  await runCommand("omux:go-anywhere:open-picker");
+  await waitFor(async () => (await breadcrumb()).includes("base - go anywhere"), 5000, "base picker breadcrumb");
+  const baseMode = await evalJs(`
+    return {
+      breadcrumb: document.querySelector(".omux-picker-breadcrumb-path")?.textContent ?? "",
+      symbols: [...document.querySelectorAll(".omux-picker-symbol")].map(e => e.textContent).join(""),
+      workspaces: document.querySelectorAll(".omux-go-workspace").length,
+      tabs: document.querySelectorAll(".omux-go-tab").length,
+      presets: document.querySelectorAll(".omux-go-sidebar-preset").length,
+      panes: document.querySelectorAll(".omux-go-sidebar-pane").length,
+      instructions: document.querySelector(".prompt-instructions")?.innerText ?? "",
+    };
+  `);
+  assert(baseMode.breadcrumb === "base - go anywhere" && baseMode.workspaces > 0 && baseMode.tabs > 0 && baseMode.presets > 0 && baseMode.panes > 0, `unified base go anywhere rows wrong: ${JSON.stringify(baseMode)}`);
+  assert(baseMode.symbols === ">@!#$", `available picker symbols should be at far right of picker text: ${JSON.stringify(baseMode.symbols)}`);
+  assert(baseMode.instructions.includes("sort: recent") && baseMode.instructions.includes("reorder") && baseMode.instructions.includes("rename") && baseMode.instructions.includes("delete"), `base go anywhere should include picker binds: ${baseMode.instructions}`);
+  await setPromptValue("@");
+  await waitFor(async () => (await breadcrumb()) === "base - @ workspace", 5000, "workspace trigger");
+  const workspaceMode = await evalJs(`return { value: document.querySelector(".prompt-input")?.value ?? "x", workspaces: document.querySelectorAll(".omux-workspace-row").length, tabs: document.querySelectorAll(".omux-go-tab").length, symbols: document.querySelectorAll(".omux-picker-symbol").length };`);
+  assert(workspaceMode.value === "" && workspaceMode.workspaces > 0 && workspaceMode.tabs > 0 && workspaceMode.symbols === 0, `workspace mode wrong: ${JSON.stringify(workspaceMode)}`);
+  await pressKey("Backspace", "Backspace", 8);
+  await waitFor(async () => (await breadcrumb()) === "base - go anywhere", 5000, "backspace pops workspace mode");
+  await setPromptValue("#");
+  await waitFor(async () => (await breadcrumb()) === "base - # workspace / preset", 5000, "workspace / preset trigger");
+  const workspacePresetMode = await evalJs(`return { value: document.querySelector(".prompt-input")?.value ?? "x", workspaces: document.querySelectorAll(".omux-workspace-row").length, presets: document.querySelectorAll(".omux-preset-row").length, tabs: document.querySelectorAll(".omux-go-tab").length, panes: document.querySelectorAll(".omux-go-sidebar-pane").length };`);
+  assert(workspacePresetMode.value === "" && workspacePresetMode.workspaces > 0 && workspacePresetMode.presets > 0 && workspacePresetMode.tabs === 0 && workspacePresetMode.panes === 0, `workspace / preset mode wrong: ${JSON.stringify(workspacePresetMode)}`);
+  await pressKey("Backspace", "Backspace", 8);
+  await waitFor(async () => (await breadcrumb()) === "base - go anywhere", 5000, "backspace pops workspace / preset mode");
+  await setPromptValue("!");
+  await waitFor(async () => (await breadcrumb()) === "base - ! sidebar", 5000, "sidebar trigger");
+  const sidebarMode = await evalJs(`return { value: document.querySelector(".prompt-input")?.value ?? "x", presets: document.querySelectorAll(".omux-preset-row").length, panes: document.querySelectorAll(".omux-go-sidebar-pane").length };`);
+  assert(sidebarMode.value === "" && sidebarMode.presets > 0 && sidebarMode.panes > 0, `sidebar mode wrong: ${JSON.stringify(sidebarMode)}`);
+  await pressKey("Backspace", "Backspace", 8);
+  await waitFor(async () => (await breadcrumb()) === "base - go anywhere", 5000, "backspace pops sidebar mode");
+  await setPromptValue("$");
+  await waitFor(async () => (await breadcrumb()) === "base - $ individual", 5000, "individual pane trigger");
+  const individualMode = await evalJs(`return { value: document.querySelector(".prompt-input")?.value ?? "x", panes: document.querySelectorAll(".omux-pane-row").length, placeholder: document.querySelector(".prompt-input")?.placeholder ?? "" };`);
+  assert(individualMode.value === "" && individualMode.panes > 0 && individualMode.placeholder.includes("sidebar pane"), `individual pane mode wrong: ${JSON.stringify(individualMode)}`);
+  await pressKey("Backspace", "Backspace", 8);
+  await waitFor(async () => (await breadcrumb()) === "base - go anywhere", 5000, "backspace pops individual pane mode");
+  await setPromptValue(">");
+  await waitFor(async () => (await breadcrumb()) === "base - > omux actions", 5000, "actions trigger");
+  const actionsState = await evalJs(`return { value: document.querySelector(".prompt-input")?.value ?? "x", count: document.querySelectorAll(".omux-action-row").length, text: [...document.querySelectorAll(".omux-action-row")].map(e=>e.innerText.trim()) };`);
+  assert(actionsState.value === "" && actionsState.count > 0 && actionsState.text.includes("Next Workspace") && actionsState.text.includes("Open Sidebar…") && actionsState.text.includes("New Sidebar Preset…") && actionsState.text.includes("Commands…"), `omux actions mode wrong: ${JSON.stringify(actionsState)}`);
+  await pressKey("Backspace", "Backspace", 8);
+  await waitFor(async () => (await breadcrumb()) === "base - go anywhere", 5000, "backspace pops actions mode");
+  await closePrompt();
+  await runCommand("omux:commands");
+  await waitFor(async () => (await breadcrumb()) === "base - > omux actions", 5000, "omux:commands opens actions mode");
+  await closePrompt();
+  pass("Unified picker supports base/actions/workspace/sidebar/workspace-preset/individual modes with symbols and backspace breadcrumbs", JSON.stringify({ base: baseMode, workspaceMode, workspacePresetMode, sidebarMode, individualMode, actions: { count: actionsState.count } }));
+
+  // Picker tab actions: Alt+Up/Down moves tabs across workspaces; row x closes tab or deletes workspace.
+  await evalJs(`
+    const p = app.plugins.plugins.omux;
+    if (!app.vault.getAbstractFileByPath("TabOne.md")) await app.vault.create("TabOne.md", "# TabOne\\n");
+    if (!app.vault.getAbstractFileByPath("TabTwo.md")) await app.vault.create("TabTwo.md", "# TabTwo\\n");
+    await p.workspaces.create("pick-a");
+    const leafA = app.workspace.getLeaf("tab");
+    await leafA.openFile(app.vault.getAbstractFileByPath("TabOne.md"), { active: true });
+    await p.workspaces.create("pick-b");
+    const leafB = app.workspace.getLeaf("tab");
+    await leafB.openFile(app.vault.getAbstractFileByPath("TabTwo.md"), { active: true });
+    await p.workspaces.load("research");
+    return true;
+  `);
+  await waitWorkspace("research");
+  const tempTabs = await evalJs(`const p=app.plugins.plugins.omux; return {a:p.workspaces.getTabs("pick-a").map(t=>t.title), b:p.workspaces.getTabs("pick-b").map(t=>t.title)};`);
+  assert(tempTabs.a.join(",") === "TabOne" && tempTabs.b.join(",") === "TabTwo", `temp tab workspaces setup failed: ${JSON.stringify(tempTabs)}`);
+  await runCommand("omux:go-anywhere:open-picker");
+  await setPromptValue("@");
+  await waitFor(async () => (await breadcrumb()) === "base - @ workspace", 5000, "workspace mode for tab actions");
+  const selectTabRow = async (label) => {
+    for (let i = 0; i < 40; i += 1) {
+      const current = await evalJs(`return document.querySelector(".suggestion-item.is-selected.omux-go-tab .omux-go-label")?.textContent ?? "";`);
+      if (current === label) return;
+      await pressKey("ArrowDown", "ArrowDown", 40);
+    }
+    throw new Error(`could not select tab row ${label}`);
+  };
+  await selectTabRow("TabOne");
+  await pressKey("ArrowUp", "ArrowUp", 38, 1);
+  await waitFor(async () => {
+    const state = await evalJs(`const p=app.plugins.plugins.omux; return {a:p.workspaces.getTabs("pick-a").map(t=>t.title), b:p.workspaces.getTabs("pick-b").map(t=>t.title)};`);
+    return state.a.length === 0 && state.b.join(",") === "TabOne,TabTwo" ? state : null;
+  }, 8000, "Alt+Up moved tab into previous workspace");
+  const movedSelected = await evalJs(`return document.querySelector(".suggestion-item.is-selected.omux-go-tab .omux-go-label")?.textContent ?? "";`);
+  assert(movedSelected === "TabOne", `moved tab should stay selected: ${movedSelected}`);
+  await pressKey("ArrowDown", "ArrowDown", 40, 1);
+  await waitFor(async () => {
+    const titles = await evalJs(`const p=app.plugins.plugins.omux; return p.workspaces.getTabs("pick-b").map(t=>t.title);`);
+    return titles.join(",") === "TabTwo,TabOne" ? titles : null;
+  }, 8000, "Alt+Down reordered tab after next tab");
+  const selectedAfterMove = await evalJs(`return document.querySelector(".suggestion-item.is-selected.omux-go-tab .omux-go-label")?.textContent ?? "";`);
+  assert(selectedAfterMove === "TabOne", `tab should still be selected before x: ${selectedAfterMove}`);
+  await pressKey("x", "KeyX", 88);
+  await waitFor(async () => {
+    const titles = await evalJs(`const p=app.plugins.plugins.omux; return p.workspaces.getTabs("pick-b").map(t=>t.title);`);
+    return titles.join(",") === "TabTwo" ? titles : null;
+  }, 8000, "x closed selected tab");
+  await setPromptValue("pick-a");
+  await waitFor(async () => (await evalJs(`return document.querySelector(".suggestion-item.is-selected.omux-workspace-row")?.innerText.includes("pick-a") ?? false;`)), 5000, "pick-a workspace selected");
+  await evalJs(`document.querySelector(".suggestion-item.is-selected.omux-workspace-row .omux-workspace-close")?.click(); return true;`);
+  await waitFor(async () => {
+    const names = await evalJs(`return app.plugins.plugins.omux.workspaces.names;`);
+    return !names.includes("pick-a") ? names : null;
+  }, 8000, "workspace row x deleted workspace");
+  await closePrompt();
+  await evalJs(`const p=app.plugins.plugins.omux; if (p.workspaces.names.includes("pick-b")) await p.workspaces.delete("pick-b"); await p.workspaces.load("research"); return true;`);
+  await waitWorkspace("research");
+  pass("Picker Alt+Up/Down moves tabs across workspaces; x closes tab or deletes workspace", JSON.stringify({ moved: "TabOne", remainingPickB: "TabTwo" }));
+
+  // Pane picker mode: recency sort + Alt+Up/Down reorder, no rename/delete.
+  await runCommand("omux:pane:open-picker");
+  await waitFor(async () => (await breadcrumb()) === "base - $ individual", 5000, "pane picker initial mode");
+  const paneModeState = async () => evalJs(`
+    const p = app.plugins.plugins.omux;
+    const recent = p.sidebars.getOrderedAvailablePanes("recent");
+    return {
+      recent: recent.map((pane) => pane.label),
+      recentTypes: recent.map((pane) => pane.type),
+      alpha: p.sidebars.getOrderedAvailablePanes("alphabetical").map((pane) => pane.label),
+      rows: [...document.querySelectorAll(".suggestion-item")].map((el) => el.innerText.trim()).filter(Boolean),
+      instructions: document.querySelector(".prompt-instructions")?.innerText ?? "",
+      storedRecency: p.state.paneRecency ?? null,
+    };
+  `);
+  const paneStart = await paneModeState();
+  assert(paneStart.instructions.includes("sort: recent") && paneStart.instructions.includes("reorder"), `pane picker should show sort/reorder hints: ${paneStart.instructions}`);
+  assert(!/rename|delete/i.test(paneStart.instructions), `pane picker instructions should not mention rename/delete: ${paneStart.instructions}`);
+  assert(paneStart.rows[0] === paneStart.recent[0], `pane picker default should use recent order: ${JSON.stringify(paneStart)}`);
+  await pressKey("e", "KeyE", 69, 1);
+  await waitFor(async () => {
+    const s = await paneModeState();
+    return s.rows[0] === s.alpha[0] ? s : null;
+  }, 5000, "pane picker Alt+E alphabetical sort");
+  await pressKey("e", "KeyE", 69, 1);
+  await waitFor(async () => {
+    const s = await paneModeState();
+    return s.rows[0] === s.recent[0] ? s : null;
+  }, 5000, "pane picker Alt+E recent sort");
+  const paneBeforeMove = await paneModeState();
+  assert(paneBeforeMove.recent.length >= 2, `pane picker needs at least two panes: ${JSON.stringify(paneBeforeMove)}`);
+  const [firstPaneLabel, firstPaneType] = [paneBeforeMove.recent[0], paneBeforeMove.recentTypes[0]];
+  const secondPaneType = paneBeforeMove.recentTypes[1];
+  const secondPaneLabel = paneBeforeMove.recent[1];
+  await pressKey("ArrowDown", "ArrowDown", 40);
+  await pressKey("ArrowUp", "ArrowUp", 38, 1);
+  await waitFor(async () => {
+    const s = await paneModeState();
+    return s.recentTypes[0] === secondPaneType && s.rows[0] === secondPaneLabel ? s : null;
+  }, 5000, "pane picker Alt+Up reorder");
+  await closePrompt();
+  pass("Pane picker follows picker conventions with recent/alphabetical sort and Alt+Up/Down reorder, no rename/delete", JSON.stringify({ before: [firstPaneType, secondPaneType], afterFirst: secondPaneLabel, sortHints: true }));
+
+  // Navigation HUD: workspace + sidebar cycling, geometry, settings toggle.
+  await evalJs(`const p=app.plugins.plugins.omux; await p.workspaces.create("hud-test"); await p.workspaces.load("research"); return true;`);
+  await waitWorkspace("research");
+  const readHud = async () => evalJs(`
+    const el = document.querySelector(".omux-navigation-hud");
+    if (!el) return null;
+    const root = app.workspace.rootSplit?.containerEl;
+    const r = el.getBoundingClientRect();
+    const m = root?.getBoundingClientRect();
+    const prev = el.querySelector(".omux-navigation-hud-previous");
+    const cur = el.querySelector(".omux-navigation-hud-current");
+    const next = el.querySelector(".omux-navigation-hud-next");
+    const colorOf = (name) => {
+      const probe = document.createElement("div");
+      probe.style.color = "var(" + name + ")";
+      document.body.appendChild(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    };
+    const radiusProbe = document.createElement("div");
+    radiusProbe.style.borderRadius = "var(--radius-m)";
+    document.body.appendChild(radiusProbe);
+    const outerRadius = getComputedStyle(radiusProbe).borderRadius;
+    radiusProbe.remove();
+    return {
+      kind: el.dataset.kind ?? "",
+      prev: prev?.textContent ?? "",
+      current: cur?.textContent ?? "",
+      next: next?.textContent ?? "",
+      prevClass: prev?.className ?? "",
+      currentClass: cur?.className ?? "",
+      nextClass: next?.className ?? "",
+      centerDiff: r && m ? Math.abs((r.left + r.width / 2) - (m.left + m.width / 2)) : null,
+      bottomDiff: r && m ? Math.abs((m.bottom - 96) - r.bottom) : null,
+      currentColor: cur ? getComputedStyle(cur).color : null,
+      prevColor: prev ? getComputedStyle(prev).color : null,
+      nextColor: next ? getComputedStyle(next).color : null,
+      accentColor: colorOf("--text-accent"),
+      normalColor: colorOf("--text-normal"),
+      faintColor: colorOf("--text-faint"),
+      containerBackground: getComputedStyle(el).backgroundColor,
+      prevBackground: prev ? getComputedStyle(prev).backgroundColor : null,
+      borderRadius: getComputedStyle(el).borderRadius,
+      outerRadius,
+    };
+  `);
+  await runCommand("omux:workspace:next");
+  const hudNext = await waitFor(async () => {
+    const s = await readHud();
+    return s && s.kind === "workspace" && s.current === "hud-test" ? s : null;
+  }, 5000, "workspace next HUD");
+  assert(hudNext.prev === "research" && hudNext.current === "hud-test" && hudNext.next === "default", `workspace HUD labels wrong: ${JSON.stringify(hudNext)}`);
+  assert(hudNext.currentClass.includes("is-current") && hudNext.prevClass.includes("is-exited"), `workspace HUD classes wrong: ${JSON.stringify(hudNext)}`);
+  assert(hudNext.centerDiff !== null && hudNext.centerDiff <= 2 && hudNext.bottomDiff !== null && hudNext.bottomDiff <= 2, `HUD geometry wrong: ${JSON.stringify(hudNext)}`);
+  assert(hudNext.currentColor === hudNext.accentColor, `HUD current should use accent: ${JSON.stringify(hudNext)}`);
+  assert(hudNext.prevColor === hudNext.faintColor, `HUD exited row should use deeper/faint text: ${JSON.stringify(hudNext)}`);
+  assert(hudNext.nextColor === hudNext.normalColor, `HUD next row should use normal primary text: ${JSON.stringify(hudNext)}`);
+  assert(hudNext.containerBackground === "rgba(0, 0, 0, 0)" && (hudNext.prevBackground === "rgba(0, 0, 0, 0)" || hudNext.prevBackground === "transparent"), `HUD should have no backgrounds: ${JSON.stringify(hudNext)}`);
+  assert(hudNext.borderRadius === hudNext.outerRadius, `HUD outer rounding should use next radius step: ${JSON.stringify(hudNext)}`);
+  const immediate = await evalJs(`
+    const p = app.plugins.plugins.omux;
+    window.__omuxOriginalLoad = p.workspaces.load;
+    p.workspaces.load = async function(name) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      return window.__omuxOriginalLoad.call(this, name);
+    };
+    void p.cycleWorkspace(1);
+    const el = document.querySelector(".omux-navigation-hud.is-visible");
+    const first = {
+      visible: !!el,
+      kind: el?.dataset.kind ?? "",
+      current: el?.querySelector(".omux-navigation-hud-current")?.textContent ?? "",
+      activeName: p.workspaces.activeName,
+      node: el ?? null,
+    };
+    window.__omuxHudNode = el;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const stillVisible = !!document.querySelector(".omux-navigation-hud.is-visible");
+    const sameNode = window.__omuxHudNode === document.querySelector(".omux-navigation-hud");
+    const transition = getComputedStyle(document.querySelector(".omux-navigation-hud")).transitionDuration;
+    return { ...first, node: undefined, stillVisible, sameNode, transition };
+  `);
+  assert(immediate.visible && immediate.kind === "workspace" && immediate.current === "default" && immediate.activeName === "hud-test", `HUD should appear immediately before load completes: ${JSON.stringify(immediate)}`);
+  assert(immediate.stillVisible === false && immediate.sameNode === true, `HUD should fade out after 400ms and reuse one element: ${JSON.stringify(immediate)}`);
+  assert(immediate.transition === "0.1s", `HUD out animation should be 100ms: ${JSON.stringify(immediate)}`);
+  await waitWorkspace("default", 15000);
+  await evalJs(`const p=app.plugins.plugins.omux; p.workspaces.load = window.__omuxOriginalLoad; await p.workspaces.load("hud-test"); return true;`);
+  await waitWorkspace("hud-test");
+  const repeatResult = await evalJs(`
+    const p = app.plugins.plugins.omux;
+    const original = p.workspaces.load;
+    window.__omuxRepeatOriginalLoad = original;
+    p.workspaces.load = async function(name) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return original.call(this, name);
+    };
+    void p.cycleWorkspace(1);
+    void p.cycleWorkspace(1);
+    return true;
+  `);
+  void repeatResult;
+  await waitFor(async () => (await evalJs(`return app.plugins.plugins.omux.workspaces.activeName;`)) === "research", 10000, "two rapid workspace next hits processed");
+  const repeatState = await evalJs(`
+    const p = app.plugins.plugins.omux;
+    p.workspaces.load = window.__omuxRepeatOriginalLoad;
+    const el = document.querySelector(".omux-navigation-hud");
+    return {
+      active: p.workspaces.activeName,
+      current: el?.querySelector(".omux-navigation-hud-current")?.textContent ?? "",
+      previous: el?.querySelector(".omux-navigation-hud-previous")?.textContent ?? "",
+    };
+  `);
+  assert(repeatState.active === "research" && repeatState.current === "research" && repeatState.previous === "default", `second rapid workspace next hit should not be dropped: ${JSON.stringify(repeatState)}`);
+  await evalJs(`await app.plugins.plugins.omux.workspaces.load("hud-test"); return true;`);
+  await waitWorkspace("hud-test");
+  await runCommand("omux:workspace:previous");
+  const hudPrev = await waitFor(async () => {
+    const s = await readHud();
+    return s && s.kind === "workspace" && s.current === "research" && s.prev === "default" && s.next === "hud-test" ? s : null;
+  }, 5000, "workspace previous HUD");
+  assert(hudPrev.nextClass.includes("is-exited"), `workspace previous HUD exited row wrong: ${JSON.stringify(hudPrev)}`);
+  assert(hudPrev.nextColor === hudPrev.faintColor && hudPrev.prevColor === hudPrev.normalColor, `workspace previous HUD text colors wrong: ${JSON.stringify(hudPrev)}`);
+  await runCommand("omux:sidebar:next");
+  const hudSidebarNext = await waitFor(async () => {
+    const s = await readHud();
+    return s && s.kind === "sidebar" && s.prev === "work" && s.current === "complex" ? s : null;
+  }, 5000, "sidebar next HUD");
+  assert(hudSidebarNext.next === "default" && hudSidebarNext.prevClass.includes("is-exited"), `sidebar HUD labels wrong: ${JSON.stringify(hudSidebarNext)}`);
+  await runCommand("omux:sidebar:previous");
+  const hudSidebarPrev = await waitFor(async () => {
+    const s = await readHud();
+    return s && s.kind === "sidebar" && s.prev === "default" && s.current === "work" && s.next === "complex" ? s : null;
+  }, 5000, "sidebar previous HUD");
+  assert(hudSidebarPrev.nextClass.includes("is-exited"), `sidebar previous HUD exited row wrong: ${JSON.stringify(hudSidebarPrev)}`);
+  pass("Navigation HUD appears immediately, sits 96px above main workspace, uses accent/primary/faint text and no backgrounds", JSON.stringify({ workspace: { prev: hudNext.prev, current: hudNext.current, next: hudNext.next, centerDiff: hudNext.centerDiff, bottomDiff: hudNext.bottomDiff, immediate: immediate.current }, sidebar: { prev: hudSidebarNext.prev, current: hudSidebarNext.current, next: hudSidebarNext.next } }));
+
+  await evalJs(`await app.plugins.plugins.omux.setNavigationHudEnabled(false); return true;`);
+  await waitFor(async () => !(await evalJs(`return !!document.querySelector(".omux-navigation-hud.is-visible");`)), 5000, "HUD hidden after disabling");
+  const hudDisabled = await evalJs(`
+    const p = app.plugins.plugins.omux;
+    void p.cycleWorkspace(1);
+    const visible = !!document.querySelector(".omux-navigation-hud.is-visible");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return { enabled: p.getNavigationHudEnabled(), visible };
+  `);
+  assert(hudDisabled.enabled === false && hudDisabled.visible === false, `HUD toggle should suppress HUD: ${JSON.stringify(hudDisabled)}`);
+  await waitWorkspace("hud-test");
+  await evalJs(`await app.plugins.plugins.omux.setNavigationHudEnabled(true); return true;`);
+  await evalJs(`const p=app.plugins.plugins.omux; await p.workspaces.load("research"); await p.workspaces.delete("hud-test"); return true;`);
+  await waitFor(async () => (await evalJs(`const p=app.plugins.plugins.omux; return !p.workspaces.names.includes("hud-test") && p.workspaces.activeName === "research" && p.getNavigationHudEnabled();`)), 5000, "HUD test cleanup");
+  pass("Navigation HUD has a settings toggle that suppresses it", JSON.stringify(hudDisabled));
+
+  // Mobile emulation: Obsidian dev:mobile reloads the UI with Platform.isMobile.
+  const desktopPresetsBefore = await evalJs(`return JSON.parse(JSON.stringify(app.plugins.plugins.omux.state.sidebars.presets));`);
+  const mobileOnOut = cli(["dev:mobile", "on"]);
+  assert(/Mobile emulation/.test(mobileOnOut), `dev:mobile on failed: ${mobileOnOut}`);
+  await sleep(2500);
+  await waitFor(async () => { try { return cli(["version"]).includes("1.16"); } catch { return false; } }, 30000, "CLI after mobile emulation reload");
+  await waitForPlatformMode(true);
+  await sleep(500);
+  const treeTypes = (node) => {
+    if (!node) return [];
+    if (node.type === "leaf") return [node.viewType];
+    if (Array.isArray(node.children)) return node.children.flatMap(treeTypes);
+    return [];
+  };
+  const mobileSnapshot = async () => evalJs(`
+    const p = app.plugins.plugins.omux;
+    const ws = app.workspace;
+    const liveTypes = (root) => {
+      const out = [];
+      ws.iterateAllLeaves((leaf) => {
+        if (leaf.getRoot() === root) out.push(leaf.view?.getViewType?.() ?? "");
+      });
+      return out;
+    };
+    return {
+      emulate: document.body.classList.contains("emulate-mobile"),
+      activePreset: p.sidebars.activePresetName,
+      mobilePreset: p.state.sidebars.mobile,
+      presets: p.state.sidebars.presets,
+      drawerType: ws.leftSplit?.type ?? "",
+      leftLive: liveTypes(ws.leftSplit),
+      rightLive: liveTypes(ws.rightSplit),
+      commands: app.commands.listCommands().filter(c => c.id.startsWith("omux:")).map(c => c.id).sort(),
+      status: !!document.querySelector(".omux-status-workspace"),
+      sidebarControls: !!document.querySelector(".omux-sidebar-controls"),
+      activeWorkspace: p.workspaces.activeName,
+      hudEnabled: p.getNavigationHudEnabled(),
+    };
+  `);
+  const mobileInitial = await mobileSnapshot();
+  assert(mobileInitial.emulate && mobileInitial.activePreset === "mobile" && mobileInitial.drawerType === "mobile-drawer", `mobile mode state wrong: ${JSON.stringify(mobileInitial)}`);
+  assert(mobileInitial.leftLive.length > 0 && mobileInitial.rightLive.length > 0, `mobile drawers should have panes: ${JSON.stringify(mobileInitial)}`);
+  assert(JSON.stringify(treeTypes(mobileInitial.mobilePreset?.left)) === JSON.stringify(mobileInitial.leftLive), `mobile left preset not captured: ${JSON.stringify(mobileInitial)}`);
+  assert(JSON.stringify(treeTypes(mobileInitial.mobilePreset?.right)) === JSON.stringify(mobileInitial.rightLive), `mobile right preset not captured: ${JSON.stringify(mobileInitial)}`);
+  assert(JSON.stringify(mobileInitial.presets) === JSON.stringify(desktopPresetsBefore), "mobile mode must not alter desktop presets");
+  assert(JSON.stringify(mobileInitial.commands) === JSON.stringify(["omux:commands", "omux:go-anywhere:open-picker", "omux:workspace:close", "omux:workspace:move-tab", "omux:workspace:new", "omux:workspace:next", "omux:workspace:open-picker", "omux:workspace:previous", "omux:workspace:recent", "omux:workspace:rename"]), `mobile commands wrong: ${JSON.stringify(mobileInitial.commands)}`);
+  assert(mobileInitial.status === false && mobileInitial.sidebarControls === false, "mobile status/sidebar controls should stay hidden");
+  pass("Mobile emulation keeps mobile preset, workspace commands, and no desktop sidebar UI", JSON.stringify({ activePreset: mobileInitial.activePreset, left: mobileInitial.leftLive, right: mobileInitial.rightLive, activeWorkspace: mobileInitial.activeWorkspace }));
+
+  const removedMobile = await evalJs(`
+    const ws = app.workspace;
+    const leaves = [];
+    ws.iterateAllLeaves((leaf) => {
+      if (leaf.getRoot() === ws.rightSplit) leaves.push(leaf);
+    });
+    const target = ws.rightSplit.children?.[ws.rightSplit.currentTab ?? 0] ?? leaves[0];
+    const type = target.view?.getViewType?.() ?? "";
+    target.detach();
+    return { removedType: type, remaining: leaves.length - 1 };
+  `);
+  await waitFor(async () => {
+    const s = await mobileSnapshot();
+    return !s.rightLive.includes(removedMobile.removedType) ? s : null;
+  }, 5000, "mobile drawer native edit");
+  await sleep(350);
+  const mobileAfterEdit = await mobileSnapshot();
+  assert(!treeTypes(mobileAfterEdit.mobilePreset?.right).includes(removedMobile.removedType), `mobile preset did not auto-save native drawer edit: ${JSON.stringify(mobileAfterEdit.mobilePreset)}`);
+  assert(JSON.stringify(mobileAfterEdit.presets) === JSON.stringify(desktopPresetsBefore), "mobile drawer edit must not alter desktop presets");
+  const persistedMobileAfterEdit = JSON.parse(fs.readFileSync(path.join(pluginDir, "data.json"), "utf8")).sidebars?.mobile;
+  assert(!treeTypes(persistedMobileAfterEdit?.right).includes(removedMobile.removedType), "mobile preset auto-save was not persisted");
+
+  const driftTarget = mobileAfterEdit.rightLive[0];
+  assert(driftTarget, "no remaining mobile right pane to drift");
+  await evalJs(`await app.plugins.disablePlugin("omux"); return true;`);
+  await sleep(500);
+  const drift = await evalJs(`
+    const ws = app.workspace;
+    const leaves = [];
+    ws.iterateAllLeaves((leaf) => {
+      if (leaf.getRoot() === ws.rightSplit) leaves.push(leaf);
+    });
+    const target = leaves.find((leaf) => (leaf.view?.getViewType?.() ?? "") === ${JSON.stringify(driftTarget)}) ?? leaves[0];
+    const type = target.view?.getViewType?.() ?? "";
+    target.detach();
+    return { driftType: type };
+  `);
+  await sleep(350);
+  await evalJs(`await app.plugins.enablePlugin("omux"); return true;`);
+  await waitForPlatformMode(true);
+  const mobileReapplied = await waitFor(async () => {
+    const s = await mobileSnapshot();
+    return s.rightLive.includes(drift.driftType) ? s : null;
+  }, 10000, "mobile preset re-applied after enable");
+  assert(!mobileReapplied.rightLive.includes(removedMobile.removedType), `mobile preset reapply should not restore the earlier detached pane: ${JSON.stringify(mobileReapplied)}`);
+  assert(JSON.stringify(mobileReapplied.presets) === JSON.stringify(desktopPresetsBefore), "mobile preset reapply must not alter desktop presets");
+  pass("Mobile native drawer edits auto-save and saved mobile preset re-applies on enable", JSON.stringify({ removed: removedMobile.removedType, restored: drift.driftType, right: mobileReapplied.rightLive }));
+
+  const mobileBeforeSwitch = await mobileSnapshot();
+  await runCommand("omux:workspace:next");
+  await waitFor(async () => {
+    const s = await mobileSnapshot();
+    return s.activeWorkspace !== mobileBeforeSwitch.activeWorkspace ? s : null;
+  }, 8000, "mobile workspace switch");
+  await sleep(400);
+  const mobileAfterSwitch = await mobileSnapshot();
+  assert(mobileAfterSwitch.activePreset === "mobile" && JSON.stringify(mobileAfterSwitch.leftLive) === JSON.stringify(mobileBeforeSwitch.leftLive) && JSON.stringify(mobileAfterSwitch.rightLive) === JSON.stringify(mobileBeforeSwitch.rightLive), `mobile workspace switch changed sidebar panes: ${JSON.stringify({ before: mobileBeforeSwitch, after: mobileAfterSwitch })}`);
+  pass("Mobile workspace switching preserves reserved sidebar panes", JSON.stringify({ active: mobileAfterSwitch.activeWorkspace, right: mobileAfterSwitch.rightLive }));
+
+  const mobilePresetSaved = JSON.parse(JSON.stringify((await mobileSnapshot()).mobilePreset));
+  const mobileOffOut = cli(["dev:mobile", "off"]);
+  assert(/Mobile emulation/.test(mobileOffOut), `dev:mobile off failed: ${mobileOffOut}`);
+  await sleep(2500);
+  await waitFor(async () => { try { return cli(["version"]).includes("1.16"); } catch { return false; } }, 30000, "CLI after desktop emulation reload");
+  await waitForPlatformMode(false);
+  await sleep(500);
+  const desktopAfterMobile = await evalJs(`
+    const p = app.plugins.plugins.omux;
+    return {
+      emulate: document.body.classList.contains("emulate-mobile"),
+      activePreset: p.sidebars.activePresetName,
+      presets: p.state.sidebars.presets,
+      mobilePreset: p.state.sidebars.mobile,
+      commands: app.commands.listCommands().filter(c => c.id.startsWith("omux:")).map(c => c.id).sort(),
+      status: !!document.querySelector(".omux-status-workspace"),
+    };
+  `);
+  assert(desktopAfterMobile.emulate === false && desktopAfterMobile.activePreset === "work", `desktop mode not restored: ${JSON.stringify(desktopAfterMobile)}`);
+  assert(JSON.stringify(desktopAfterMobile.presets) === JSON.stringify(desktopPresetsBefore), "desktop presets changed after mobile emulation");
+  assert(JSON.stringify(desktopAfterMobile.mobilePreset) === JSON.stringify(mobilePresetSaved), "mobile preset changed on returning to desktop");
+  assert(desktopAfterMobile.commands.includes("omux:sidebar:open-preset-picker") && desktopAfterMobile.commands.includes("omux:pane:open-picker") && desktopAfterMobile.status === true, `desktop commands/status not restored: ${JSON.stringify(desktopAfterMobile)}`);
+  pass("Leaving mobile emulation restores desktop UI and keeps desktop and mobile presets separate", JSON.stringify({ activePreset: desktopAfterMobile.activePreset, mobilePresetLeft: treeTypes(desktopAfterMobile.mobilePreset?.left).length, mobilePresetRight: treeTypes(desktopAfterMobile.mobilePreset?.right).length }));
 
   fs.copyFileSync(logPath, path.join(ARTIFACTS, "obsidian-e2e.log"));
   console.log(`\nE2E OK (${results.length} checks, ${MODE}). Artifacts in ${path.relative(ROOT, ARTIFACTS)}/`);

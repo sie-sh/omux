@@ -1,66 +1,89 @@
+import { Platform } from "obsidian";
 import type OmuxPlugin from "./main";
 
 export function registerCommands(plugin: OmuxPlugin): void {
   plugin.addCommand({
-    id: "session:open-picker",
-    name: "Open session picker",
+    id: "workspace:open-picker",
+    name: "Open Workspace…",
     hotkeys: [{ modifiers: ["Alt"], key: "Y" }],
-    callback: () => plugin.openSessionPicker(),
+    callback: () => plugin.openWorkspacePicker(),
   });
   plugin.addCommand({
-    id: "session:next",
-    name: "Next session",
+    id: "workspace:next",
+    name: "Next Workspace",
     hotkeys: [{ modifiers: ["Alt"], key: "P" }],
-    callback: () => void plugin.sessions.cycle(1),
+    callback: () => void plugin.cycleWorkspace(1),
   });
   plugin.addCommand({
-    id: "session:previous",
-    name: "Previous session",
+    id: "workspace:previous",
+    name: "Previous Workspace",
     hotkeys: [{ modifiers: ["Alt"], key: "U" }],
-    callback: () => void plugin.sessions.cycle(-1),
+    callback: () => void plugin.cycleWorkspace(-1),
   });
   plugin.addCommand({
-    id: "session:new",
-    name: "New session",
-    callback: () => plugin.newSession(),
+    id: "workspace:recent",
+    name: "Recent Workspace",
+    callback: () => void plugin.workspaces.loadMostRecent(),
   });
   plugin.addCommand({
-    id: "session:rename",
-    name: "Rename session",
+    id: "workspace:new",
+    name: "New Workspace",
+    callback: () => plugin.newWorkspace(),
+  });
+  plugin.addCommand({
+    id: "workspace:rename",
+    name: "Rename Workspace",
     hotkeys: [{ modifiers: ["Alt", "Shift"], key: "N" }],
-    callback: () => plugin.openRenameSessionModal(),
+    callback: () => plugin.openRenameWorkspaceModal(),
   });
   plugin.addCommand({
-    id: "session:close",
-    name: "Close current session",
-    callback: () => void plugin.sessions.closeCurrent(),
+    id: "workspace:close",
+    name: "Close Workspace",
+    callback: () => void plugin.workspaces.closeCurrent(),
   });
   plugin.addCommand({
-    id: "session:move-tab",
-    name: "Move current tab to session",
-    callback: () => plugin.moveCurrentTabToSession(),
+    id: "workspace:move-tab",
+    name: "Move Tab to Workspace…",
+    callback: () => plugin.moveCurrentTabToWorkspace(),
   });
   plugin.addCommand({
-    id: "sidebar:open-preset-picker",
-    name: "Open sidebar preset picker",
-    hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "Y" }],
-    callback: () => plugin.openSidebarPresetPicker(),
+    id: "go-anywhere:open-picker",
+    name: "Open…",
+    callback: () => plugin.openGoAnywherePicker(),
   });
   plugin.addCommand({
-    id: "sidebar:next",
-    name: "Next sidebar preset",
-    hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "P" }],
-    callback: () => void plugin.sidebars.cycle(1),
+    id: "commands",
+    name: "Commands…",
+    callback: () => plugin.openCommandsPicker(),
   });
-  plugin.addCommand({
-    id: "sidebar:previous",
-    name: "Previous sidebar preset",
-    hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "U" }],
-    callback: () => void plugin.sidebars.cycle(-1),
-  });
-  plugin.addCommand({
-    id: "sidebar:open-pane-picker",
-    name: "Open sidebar pane picker",
-    callback: () => plugin.openAddPaneFlow(),
-  });
+  if (!Platform.isMobile) {
+    plugin.addCommand({
+      id: "sidebar:open-preset-picker",
+      name: "Open Sidebar…",
+      hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "Y" }],
+      callback: () => plugin.openSidebarPresetPicker(),
+    });
+    plugin.addCommand({
+      id: "sidebar:new",
+      name: "New Sidebar Preset…",
+      callback: () => plugin.openNewSidebarPresetModal(),
+    });
+    plugin.addCommand({
+      id: "sidebar:next",
+      name: "Next Sidebar",
+      hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "P" }],
+      callback: () => void plugin.cycleSidebar(1),
+    });
+    plugin.addCommand({
+      id: "sidebar:previous",
+      name: "Previous Sidebar",
+      hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "U" }],
+      callback: () => void plugin.cycleSidebar(-1),
+    });
+    plugin.addCommand({
+      id: "pane:open-picker",
+      name: "Open Pane…",
+      callback: () => plugin.openAddPaneFlow(),
+    });
+  }
 }

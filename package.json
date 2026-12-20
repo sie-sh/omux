@@ -1,7 +1,7 @@
 {
   "name": "omux",
   "version": "0.1.0",
-  "description": "Tmux-like Obsidian session and sidebar-preset multiplexer",
+  "description": "Tmux-like Obsidian workspace and sidebar-preset multiplexer",
   "main": "main.js",
   "type": "module",
   "scripts": {

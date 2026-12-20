@@ -6,6 +6,17 @@ export function deepClone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+export function swapRecordKeys<T>(record: Record<string, T>, a: string, b: string): Record<string, T> {
+  if (a === b || !hasOwn(record, a) || !hasOwn(record, b)) return record;
+  const out: Record<string, T> = {};
+  for (const [key, value] of Object.entries(record)) {
+    if (key === a) out[b] = value;
+    else if (key === b) out[a] = value;
+    else out[key] = value;
+  }
+  return out;
+}
+
 export function uniqueName(taken: Iterable<string>, base: string): string {
   const set = new Set(taken);
   if (!set.has(base)) return base;
@@ -15,17 +26,12 @@ export function uniqueName(taken: Iterable<string>, base: string): string {
   }
 }
 
-export function nextSessionName(taken: Iterable<string>, base = "session"): string {
+export function nextWorkspaceName(taken: Iterable<string>, base = "workspace"): string {
   const set = new Set(taken);
   for (let i = 1; ; i += 1) {
     const candidate = `${base} ${i}`;
     if (!set.has(candidate)) return candidate;
   }
-}
-
-export function formatNow(): string {
-  const moment = (globalThis as { window?: { moment?: () => { format(): string } } }).window?.moment;
-  return moment ? moment().format() : new Date().toISOString();
 }
 
 export function randomLayoutId(): string {

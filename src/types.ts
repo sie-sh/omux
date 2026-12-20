@@ -1,4 +1,4 @@
-export interface SessionTab {
+export interface WorkspaceTab {
   title: string;
   type: string;
   stacked?: boolean;
@@ -16,60 +16,83 @@ export interface SerializedLayout {
   right?: unknown;
   active?: string;
   lastOpenFiles?: string[];
-  mtime?: string;
   "left-ribbon"?: unknown;
   [key: string]: unknown;
 }
 
-export interface SidebarNode {
-  type: "split" | "tabs" | "leaf";
-  direction?: "horizontal" | "vertical";
-  dimension?: number;
-  currentTab?: number;
-  stacked?: boolean;
-  viewType?: string;
-  children?: SidebarNode[];
+export interface TreeLeafNode {
+  type: "leaf";
+  id?: string;
+  viewType: string;
+  viewState?: Record<string, unknown>;
+  pinned?: boolean;
 }
 
+export interface TreeTabsNode {
+  type: "tabs";
+  id?: string;
+  children: TreeLeafNode[];
+  currentTab?: number;
+  stacked?: boolean;
+  dimension?: number;
+}
+
+export interface TreeSplitNode {
+  type: "split";
+  id?: string;
+  direction: "horizontal" | "vertical";
+  children: Array<TreeTabsNode | TreeSplitNode>;
+  dimension?: number;
+}
+
+export type TreeNode = TreeLeafNode | TreeTabsNode | TreeSplitNode;
+export type WorkspaceTree = TreeNode;
+export type SidebarNode = TreeNode;
+
 export interface SidebarPreset {
-  left: SidebarNode | null;
-  right: SidebarNode | null;
+  left: TreeNode | null;
+  right: TreeNode | null;
 }
 
 export interface OmuxSettings {
   uniqueSidebarPanes?: boolean;
+  showNavigationHud?: boolean;
   /** Legacy setting key from earlier versions. */
   autoSelectSidebarWithPane?: boolean;
 }
 
+export interface OwnedWorkspace {
+  /** Normalized main-area tree; leaves carry stable ids and Obsidian view state. */
+  main: WorkspaceTree;
+  activeLeafId?: string;
+}
+
+export interface OwnedWorkspacesState {
+  /** Schema version for normalized workspace trees. */
+  version?: number;
+  active: string;
+  items: Record<string, OwnedWorkspace>;
+  /** Most-recently-used workspace names, newest first. */
+  recent?: string[];
+}
+
 export interface OmuxData {
+  workspaces?: OwnedWorkspacesState;
   sidebars?: {
     active: string;
     presets: Record<string, SidebarPreset>;
+    /** Reserved preset used only on mobile. */
+    mobile?: SidebarPreset;
   };
   sidebarSideRecency?: Array<"left" | "right">;
+  /** Most-recently-used sidebar preset names, newest first. */
+  sidebarPresetRecency?: string[];
+  /** Most-recently-used/ordered sidebar pane types, newest first. */
+  paneRecency?: string[];
   settings?: OmuxSettings;
-}
-
-export interface WorkspacePluginInstance {
-  activeWorkspace: string;
-  workspaces: Record<string, SerializedLayout>;
-  saveData(): Promise<void>;
-}
-
-export interface CoreWorkspacePlugin {
-  enabled: boolean;
-  instance: WorkspacePluginInstance;
-  enable(byUser?: boolean): Promise<void>;
-}
-
-export interface InternalPlugins {
-  getPluginById?(id: string): CoreWorkspacePlugin | null;
-  plugins?: Record<string, CoreWorkspacePlugin>;
 }
 
 export interface ViewRegistryLike {
   viewByType?: Record<string, unknown>;
   typeByExtension?: Record<string, string>;
 }
-

@@ -1,5 +1,14 @@
-import type { PaneOption, SidebarNode, SidebarPreset, ViewRegistryLike } from "../types";
-import { deepClone, randomLayoutId } from "../utils";
+import type {
+  PaneOption,
+  SidebarPreset,
+  TreeLeafNode,
+  TreeSplitNode,
+  TreeTabsNode,
+  TreeNode,
+  ViewRegistryLike,
+} from "../types";
+import { deepClone } from "../utils";
+import { walkLeaves } from "./tree";
 
 const PICKER_SCOPE_TYPES = new Set<string>([
   "markdown",
@@ -29,8 +38,17 @@ const PANE_META: Record<string, { label: string; icon?: string }> = {
   "daily-notes": { label: "Daily notes", icon: "lucide-calendar" },
 };
 
+export const FILE_BOUND_PANE_TYPES = new Set<string>([
+  "outline",
+  "backlink",
+  "outgoing-link",
+  "file-properties",
+  "localgraph",
+  "footnotes",
+]);
+
 export function cleanSidebarPreset(value: unknown): SidebarPreset {
-  const normalize = (node: unknown): SidebarNode | null => {
+  const normalize = (node: unknown): TreeNode | null => {
     if (Array.isArray(node)) {
       const views = node.filter((item): item is string => typeof item === "string" && item.length > 0);
       if (views.length === 0) return null;
@@ -59,12 +77,12 @@ export function cleanSidebarPreset(value: unknown): SidebarPreset {
       if (!viewType) return null;
       return { type: "leaf", viewType };
     }
-    if (type === "tabs") {
+    if (type === "tabs" || type === "mobile-drawer") {
       const children = (Array.isArray(raw.children) ? raw.children : [])
         .map((child) => normalize(child))
-        .filter((child): child is SidebarNode => !!child && child.type !== "split");
+        .filter((child): child is TreeLeafNode => !!child && child.type === "leaf");
       if (children.length === 0) return null;
-      const out: SidebarNode = { type: "tabs", children };
+      const out: TreeTabsNode = { type: "tabs", children };
       if (typeof raw.currentTab === "number" && raw.currentTab > 0) {
         out.currentTab = Math.min(Math.floor(raw.currentTab), children.length - 1);
       }
@@ -74,9 +92,9 @@ export function cleanSidebarPreset(value: unknown): SidebarPreset {
     if (type === "split") {
       const children = (Array.isArray(raw.children) ? raw.children : [])
         .map((child) => normalize(child))
-        .filter((child): child is SidebarNode => !!child);
+        .filter((child): child is TreeTabsNode | TreeSplitNode => !!child && (child.type === "tabs" || child.type === "split"));
       if (children.length === 0) return null;
-      const out: SidebarNode = {
+      const out: TreeSplitNode = {
         type: "split",
         direction: raw.direction === "vertical" ? "vertical" : "horizontal",
         children,
@@ -90,22 +108,16 @@ export function cleanSidebarPreset(value: unknown): SidebarPreset {
   return { left: normalize(src.left), right: normalize(src.right) };
 }
 
-export function collectSidebarViewTypes(node: SidebarNode | null | undefined): string[] {
+export function collectSidebarViewTypes(node: TreeNode | null | undefined): string[] {
   const out: string[] = [];
-  const walk = (current: SidebarNode | null | undefined): void => {
-    if (!current) return;
-    if (current.type === "leaf") {
-      if (current.viewType) out.push(current.viewType);
-      return;
-    }
-    for (const child of current.children ?? []) walk(child);
-  };
-  walk(node);
+  walkLeaves(node, (leaf) => {
+    if (leaf.viewType) out.push(leaf.viewType);
+  });
   return out;
 }
 
-export function appendSidebarPane(node: SidebarNode | null, viewType: string): SidebarNode {
-  const leaf: SidebarNode = { type: "leaf", viewType };
+export function appendSidebarPane(node: TreeNode | null, viewType: string): TreeNode {
+  const leaf: TreeLeafNode = { type: "leaf", viewType };
   if (!node) {
     return {
       type: "split",
@@ -122,74 +134,32 @@ export function appendSidebarPane(node: SidebarNode | null, viewType: string): S
     };
   }
   if (root.type === "tabs") {
-    root.children = [...(root.children ?? []), leaf];
+    root.children = [...root.children, leaf];
     root.currentTab = root.children.length - 1;
     return root;
   }
-  const children = root.children ?? (root.children = []);
-  const last = children[children.length - 1];
+  const last = root.children[root.children.length - 1];
   if (last && last.type === "tabs") {
-    last.children = [...(last.children ?? []), leaf];
-    last.currentTab = (last.children?.length ?? 1) - 1;
+    last.children = [...last.children, leaf];
+    last.currentTab = last.children.length - 1;
   } else {
-    children.push({ type: "tabs", children: [leaf], currentTab: 0 });
+    root.children.push({ type: "tabs", children: [leaf], currentTab: 0 });
   }
   return root;
 }
 
-export function buildSidebarLayout(
-  node: SidebarNode | null,
-  defaults: Record<string, unknown>,
-  currentRoot: unknown,
-): Record<string, unknown> {
-  const build = (current: SidebarNode): Record<string, unknown> => {
-    if (current.type === "leaf") {
-      const viewType = current.viewType ?? "empty";
-      return {
-        id: randomLayoutId(),
-        type: "leaf",
-        state: {
-          type: viewType,
-          state: deepClone(defaults[viewType] ?? {}),
-        },
-      };
-    }
-    const children = (current.children ?? []).map((child) => build(child));
-    if (current.type === "tabs") {
-      const out: Record<string, unknown> = { id: randomLayoutId(), type: "tabs", children };
-      if (typeof current.currentTab === "number" && current.currentTab > 0 && children.length > 0) {
-        out.currentTab = Math.min(current.currentTab, children.length - 1);
-      }
-      if (current.stacked) out.stacked = true;
-      return out;
-    }
-    const out: Record<string, unknown> = {
-      id: randomLayoutId(),
-      type: "split",
-      direction: current.direction ?? "horizontal",
-      children,
-    };
-    if (typeof current.dimension === "number") out.dimension = current.dimension;
-    return out;
-  };
-  const current = currentRoot && typeof currentRoot === "object" ? (currentRoot as Record<string, unknown>) : {};
-  let root: Record<string, unknown>;
-  if (!node) {
-    root = { id: randomLayoutId(), type: "split", direction: "horizontal", children: [] };
-  } else if (node.type === "split") {
-    root = build(node);
+export function sidebarRootForPreset(node: TreeNode | null): TreeSplitNode {
+  if (!node) return { type: "split", direction: "horizontal", children: [] };
+  const root = deepClone(node);
+  if (root.type === "split") {
     root.direction = "horizontal";
-  } else {
-    root = {
-      id: randomLayoutId(),
-      type: "split",
-      direction: "horizontal",
-      children: [build(node)],
-    };
+    return root;
   }
-  if (typeof current.width === "number") root.width = current.width;
-  if (current.collapsed === true) root.collapsed = true;
-  return root;
+  return {
+    type: "split",
+    direction: "horizontal",
+    children: [root.type === "tabs" ? root : { type: "tabs", children: [root], currentTab: 0 }],
+  };
 }
 
 export function paneLabel(type: string): string {

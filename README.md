@@ -1,42 +1,81 @@
 # Omux
 
-Tmux-like Obsidian plugin for session switching and sidebar presets.
+Tmux-like Obsidian plugin for workspace switching and sidebar presets.
 
-## Sessions
+## Workspaces
 
-Sessions are stored as native Obsidian workspaces (`.obsidian/workspaces.json`) via the built-in Workspaces plugin.
+Omux keeps workspaces as its own source of truth in plugin `data.json` and drives live main-area leaves open/close to switch instead of applying layouts through the built-in Workspaces plugin. Changes are mirrored as a copy to `.obsidian/workspaces.json`.
 
-Commands (`omux:session:*`):
-- `Open session picker` (`Alt+Y`) — fuzzy vertical list of sessions with their open tabs listed below each; type a new name to create one, `Shift+Delete` or the row X closes the highlighted session.
-- `Next session` / `Previous session` (`Alt+P` / `Alt+U`)
-- `New session` — immediately snapshots the current layout as the next auto-named `session N` (no prompt).
-- `Rename session` (`Alt+Shift+N`)
-- `Close current session`
+Commands (`omux:workspace:*`):
+- `Open Workspace…` (`Alt+Y`) — fuzzy vertical list of workspaces with their open tabs listed below each; type a new name to create one. While open: `Alt+E` toggles recent/alphabetical sorting, `Alt+Up/Down` reorders the selected workspace, `Ctrl+R` renames it, `x` (or `Ctrl+Backspace` / `Shift+Delete` / row X) deletes it.
+- `Next Workspace` / `Previous Workspace` (`Alt+P` / `Alt+U`)
+- `New Workspace` — immediately creates and switches to the next auto-named `workspace N` (no prompt) with all main tabs cleared and the current sidebars kept.
+- `Recent Workspace` — switch to the most recently used other workspace.
+- `Rename Workspace` (`Alt+Shift+N`)
+- `Close Workspace` — closing the last open tab of a workspace also closes that workspace and switches to the next.
+- `Move Tab to Workspace…` — move the current main tab to another workspace.
+- `Commands…` (`omux:commands`) — opens the unified picker in `>` Omux actions mode.
 
-Layouts autosave as you work, and switching sessions preserves the current sidebar configuration. Native Obsidian restore, plugin disable/enable, and app restart keep sessions intact. Status bar shows the current session; click it to open the picker, right-click for a context menu.
+Layouts autosave as you work, and switching workspaces preserves the current sidebar configuration, pane scroll, cursor position, and the focused tab in stacked groups. Plugin disable/enable and app restart keep workspaces intact. The status bar shows the current workspace; clicking it opens a menu anchored above it with `Open Workspace Picker…`, workspace entries, and `New Workspace`. Right-click an entry for a submenu on its left with Rename and Delete.
 
 ## Sidebar presets
 
-Sidebar presets are stored in the plugin's `data.json` as structural trees per side (splits, tab groups, pane order, duplicates, and active tab), independent of sessions. Native sidebar edits auto-save into the active preset. New presets start blank. Status bar shows the active preset; click it to open the picker, right-click for the context menu. Active preset is re-applied on reload if the restored workspace sidebars drifted.
+Sidebar presets are stored in the plugin's `data.json` as structural trees per side (splits, tab groups, pane order, duplicates, and active tab), independent of workspaces. Native sidebar edits auto-save into the active preset. New presets start blank. Preset switches reconcile existing sidebar leaves open/close in place, preserving pane view state and scroll/selection; file-bound panes (Outline, Backlinks, Properties, etc.) resync to the active note. The status bar shows the active preset; clicking it opens a menu anchored above it with `Open Sidebar Picker…`, preset entries, and `New Sidebar Preset…`; right-click an entry for Rename/Delete on a submenu to its left. Active preset is re-applied on reload if the restored workspace sidebars drifted.
 
-Commands (`omux:sidebar:*`):
-- `Open sidebar preset picker` (`Alt+Ctrl+Y`) — fuzzy picker; type a new name to snapshot the current sidebars as a new preset.
-- `Next sidebar preset` / `Previous sidebar preset` (`Alt+Ctrl+P` / `Alt+Ctrl+U`)
-- `Open sidebar pane picker` — pick a pane, then pick which sidebar (left/right), ordered by most recent add; the added pane receives keyboard focus. With **Unique Sidebar Panes** enabled, picking an existing pane focuses it (switching to the sidebar preset containing it) instead of creating a duplicate.
+Commands (`omux:sidebar:*`, `omux:pane:*`):
+- `Open Sidebar…` (`Alt+Ctrl+Y`) — fuzzy picker; type a new name to create and activate a new blank preset. While open: `Alt+E` toggles recent/alphabetical sorting, `Alt+Up/Down` reorders the selected preset, `Ctrl+R` renames it, `x` (or `Ctrl+Backspace` / `Shift+Delete` / row X) deletes it.
+- `New Sidebar Preset…` (`omux:sidebar:new`) — prompted new sidebar preset.
+- `Next Sidebar` / `Previous Sidebar` (`Alt+Ctrl+P` / `Alt+Ctrl+U`)
+- `Open Pane…` (`omux:pane:open-picker`) — opens the unified picker in `$` individual (sidebar panes) mode, then picks which sidebar (left/right), ordered by most recent add. `Alt+E` toggles recent/alphabetical sorting and `Alt+Up/Down` reorders panes (no rename/delete). Selecting a pane keeps keyboard focus on the note; if the pane is already open it is revealed instead of duplicated, and with **Unique Sidebar Panes** enabled a pane only present in another preset switches to that preset and reveals it.
+
+## Mobile
+
+The plugin loads on mobile for workspace switching, but sidebar preset UI/commands/capture are disabled there. Mobile keeps its own reserved primary sidebar preset (`sidebars.mobile` in plugin data), automatically applied on startup and saved from native mobile sidebar changes; desktop sidebar presets never touch it, and mobile workspace switches preserve it. Desktop and mobile both apply sidebar presets through the same leaf reconciler path. The E2E suite toggles Obsidian's own `dev:mobile` emulation to test the mobile drawer preset, native edits, re-apply on enable, workspace switching, and return to desktop.
+
+## Unified picker
+
+All pickers use one modal with a breadcrumb path above the input. The symbols available in the current mode sit at the far right of that line. The input starts empty in the base mode; typing a symbol enters that mode (the symbol is consumed into the breadcrumb), and `Backspace` in an empty input returns to the base mode.
+
+- base (`Open…`, `omux:go-anywhere:open-picker`) — **go anywhere**: workspaces, their tabs, sidebar presets and their panes; shows the shared picker bind hints. A workspace containing stacked tabs carries the `stacked` marker on its workspace row, not on individual tabs.
+- `>` — **omux actions**: run any registered Omux command, including `Commands…` and `New Sidebar Preset…`.
+- `@` — **workspace**: workspaces and their tabs.
+- `!` — **sidebar**: sidebar presets and their panes.
+- `#` — **workspace / preset**: workspaces and sidebar presets only (top-level rows).
+- `$` — **individual**: available sidebar panes only (sidebar panes, then sidebar choice).
+- `Open Workspace…` starts in `@` workspace mode; `Open Sidebar…` starts in `!` sidebar mode; `Open Pane…` starts in `$` individual mode; `Move Tab to Workspace…` starts in move mode; `Commands…` starts in `>` actions mode.
+
+Picker binds: `Alt+E` toggles recent/alphabetical sorting, `Alt+Up/Down` reorders the selected workspace/preset/pane and moves a selected tab before the previous or after the next tab across workspaces, `Ctrl+R` renames a workspace/preset, `x` (or `Ctrl+Backspace`, `Shift+Delete`, or the row X button) closes a tab or deletes a workspace/preset, and `Esc` cancels. Pane mode has no rename/delete.
+
+## Navigation HUD
+
+Cycling workspaces or sidebar presets with the `Next`/`Previous` commands immediately shows a single reusable HUD 96px above the bottom center of the main workspace, before workspace loading finishes. Repeat hits update it in place and keep it open without spawning a new element; entry is instant, it stays active for 400ms after the last hit, then fades out over 100ms. The centered target item uses the accent color, the item just exited uses the deeper faint text color, and other/next items use normal primary text; there are no backgrounds. The outer container uses the next rounded radius step (`--radius-m`). Toggle it in Settings under **Navigation HUD** (enabled by default).
 
 ## Settings
 
+- **Navigation HUD** — show the HUD when cycling workspaces or sidebar presets.
 - **Unique Sidebar Panes** — "Picks the sidebar preset with the desired pane when picked."
 
 Presets can leave the left sidebar empty and keep everything in the right sidebar.
 
 ## Hotkeys
 
-Session: `Alt+Y` picker, `Alt+U` previous, `Alt+P` next, `Alt+Shift+N` rename. Sidebar presets: `Alt+Ctrl+Y` preset picker, `Alt+Ctrl+U` previous, `Alt+Ctrl+P` next. New session creates the next auto-named `session N` immediately; use rename to name it. The test vault also binds `workspace:next-tab` to `Alt+I` and `workspace:goto-last-tab` to `Alt+O` in `.obsidian/hotkeys.json`.
+Workspace: `Alt+Y` picker, `Alt+U` previous, `Alt+P` next, `Alt+Shift+N` rename. Sidebar presets: `Alt+Ctrl+Y` preset picker, `Alt+Ctrl+U` previous, `Alt+Ctrl+P` next. New workspace creates the next auto-named `workspace N` immediately; use rename to name it. The test vault also binds `workspace:next-tab` to `Alt+I` and `workspace:goto-last-tab` to `Alt+O` in `.obsidian/hotkeys.json`.
 
 ## Project layout
 
-Source lives under `src/` following the Obsidian sample plugin layout: `main.ts` lifecycle/wiring, `commands.ts`, `settings.ts`, `sessions/`, `sidebars/`, `ui/`, and shared `types.ts`/`utils.ts`. Built `main.js` is generated by `esbuild.config.mjs`; `manifest.json` and `versions.json` track releases.
+Source lives under `src/` following the Obsidian sample plugin layout: `main.ts` lifecycle/wiring, `commands.ts`, `settings.ts`, `core/` (unified tree model plus pure workspace/sidebar helpers), `host/` (Obsidian host adapter, reconciler, pane state, menu workaround), thin `workspaces/` and `sidebars/` managers, `ui/` (unified picker, side picker, navigation HUD, name modal, status bar), and shared `types.ts`/`utils.ts`. Built `main.js` is generated by `esbuild.config.mjs`; `manifest.json` and `versions.json` track releases.
+
+## Architecture
+
+Workspaces and sidebar presets share one normalized `split`/`tabs`/`leaf` tree model in `src/core/`. Workspace leaves carry stable IDs and Obsidian view state; pane scroll/cursor caches are keyed by those IDs. The plugin store and tree operations are pure; `src/host/obsidian-host.ts` is the single Obsidian adapter for capture/apply, pane state, sidebar reveal, and native workspace mirroring.
+
+Applying a layout is transactional: managers commit store changes only after the host succeeds, and restore the previous live layout if an apply fails. `.obsidian/workspaces.json` is generated from the current full layout plus each serialized workspace tree; it import-migrates once when plugin data has no workspaces.
+
+## Obsidian compatibility patches
+
+- **Stacked-tab headers**: Obsidian's stacked-tab update moves current headers into the tab container but can leave removed leaves' old headers in `.workspace-tab-header-container-inner` when leaves are replaced and stacked mode is enabled in one batch. `src/host/obsidian-reconciler.ts` explicitly removes any header in the header strip that does not belong to a current child leaf after updating a tab group.
+- Sidebar/tab tree manipulation relies on Obsidian's internal `WorkspaceTabs`/`WorkspaceSplit` methods and constructors behind runtime guards; `src/host/` centralizes these calls so major Obsidian updates can be handled in one place.
+- Status bar left-anchored submenus use Obsidian's internal parent/current submenu links (`src/host/obsidian-menu.ts`) so real clicks inside a right-click submenu are not hidden before the action fires, and the hover auto-open timer does not close a right-click submenu.
 
 ## Development
 
@@ -46,7 +85,7 @@ npm run verify:fast  # typecheck + build + mock unit test
 npm run verify       # fast checks + headless real-Obsidian E2E
 ```
 
-`npm run test:e2e` launches an isolated, silent headless Obsidian against a temporary vault via Obsidian CLI, covering session create/switch/close/autosave, picker behavior, sidebar presets, disable/enable, and restart restore. Artifacts go to `artifacts/`.
+`npm run test:e2e` launches an isolated, silent headless Obsidian against a temporary vault via Obsidian CLI, covering workspace create/switch/close/autosave, unified picker modes/breadcrumbs, sidebar presets, navigation HUD, disable/enable, restart restore, and mobile emulation via `dev:mobile`. Artifacts go to `artifacts/`.
 
 `npm run install:vault [vault]` copies the built plugin into `$VAULT/.obsidian/plugins/omux/` and enables it.
 

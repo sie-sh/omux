@@ -39,7 +39,7 @@ class Menu {
 function setIcon() {}
 function setTooltip() {}
 
-const obsidianMock = { Modal, FuzzySuggestModal, Plugin, PluginSettingTab, Setting, Scope, Notice, Menu, setIcon, setTooltip };
+const obsidianMock = { Modal, FuzzySuggestModal, Plugin, PluginSettingTab, Setting, Scope, Notice, Menu, setIcon, setTooltip, Platform: { isMobile: false, isDesktopApp: true } };
 const requireFromHere = createRequire(import.meta.url);
 const code = fs.readFileSync(new URL("../main.js", import.meta.url), "utf8");
 const module = { exports: {} };
@@ -51,7 +51,13 @@ const PluginClass = mod.default ?? mod;
 // Pure helpers
 assert.equal(mod.uniqueName(["default"], "default"), "default 2");
 assert.equal(mod.uniqueName(["default", "default 2"], "default"), "default 3");
-assert.equal(mod.nextSessionName([], "session"), "session 1");
+assert.equal(mod.nextWorkspaceName([], "workspace"), "workspace 1");
+const swapped = mod.swapRecordKeys({ a: 1, b: 2, c: 3 }, "a", "c");
+assert.deepEqual(Object.keys(swapped), ["c", "b", "a"]);
+assert.deepEqual(Object.values(swapped), [1, 2, 3]);
+assert.deepEqual(Object.keys(mod.swapRecordKeys({ a: 1, b: 2 }, "a", "missing")), ["a", "b"]);
+
+// Sidebar presets: legacy arrays and raw layout trees migrate to the unified tree model.
 assert.deepEqual(mod.cleanSidebarPreset({ left: ["search", "search", 1], right: ["outline"] }).left, {
   type: "split",
   direction: "horizontal",
@@ -63,101 +69,79 @@ assert.deepEqual(mod.cleanSidebarPreset({ left: ["search", "search", 1], right: 
     ],
   }],
 });
-
-// Legacy flat presets migrate; structural splits/tabs/currentTab/order/count persist.
-const legacy = mod.cleanSidebarPreset({ left: ["search", 1], right: ["outline"] });
-assert.deepEqual(legacy.right, {
-  type: "split",
-  direction: "horizontal",
-  children: [{ type: "tabs", children: [{ type: "leaf", viewType: "outline" }] }],
-});
 const complex = mod.cleanSidebarPreset({
   left: {
     type: "split",
     direction: "horizontal",
     width: 300,
-    children: [
-      {
-        type: "tabs",
-        currentTab: 1,
-        children: [
-          { type: "leaf", state: { type: "file-explorer", state: {} } },
-          { type: "leaf", state: { type: "search", state: {} } },
-        ],
-      },
-      {
-        type: "tabs",
-        children: [
-          { type: "leaf", state: { type: "outline", state: {} } },
-          { type: "leaf", state: { type: "outline", state: {} } },
-        ],
-      },
-    ],
-  },
-  right: null,
-});
-assert.equal(complex.left.children.length, 2);
-assert.equal(complex.left.children[0].currentTab, 1);
-assert.deepEqual(mod.collectSidebarViewTypes(complex.left), ["file-explorer", "search", "outline", "outline"]);
-const built = mod.buildSidebarLayout(complex.left, { search: { query: "x" } }, { width: 333 });
-assert.equal(built.type, "split");
-assert.equal(built.width, 333);
-assert.equal(built.children.length, 2);
-assert.equal(built.children[0].currentTab, 1);
-assert.equal(built.children[0].children[1].state.state.query, "x");
-const appended = mod.appendSidebarPane(complex.left, "graph");
-assert.deepEqual(mod.collectSidebarViewTypes(appended), ["file-explorer", "search", "outline", "outline", "graph"]);
-assert.equal(appended.children[1].currentTab, 2);
-
-const layout = {
-  main: {
-    type: "split",
     children: [{
       type: "tabs",
+      currentTab: 1,
       children: [
-        { type: "leaf", state: { type: "markdown", state: { file: "folder/Alpha.md" }, title: "Alpha" } },
-        { type: "leaf", state: { type: "markdown", state: { file: "Beta.md" } } },
-        { type: "leaf", state: { type: "graph", state: {} } },
+        { type: "leaf", state: { type: "file-explorer", state: {} } },
+        { type: "leaf", state: { type: "search", state: {} } },
       ],
     }],
   },
-  left: { id: "left-session" },
-  right: { id: "right-session" },
-};
-const tabs = mod.collectSessionTabs(layout);
-assert.deepEqual(tabs, [
-  { title: "Alpha", type: "markdown" },
-  { title: "Beta", type: "markdown" },
-  { title: "graph", type: "graph" },
-]);
-const merged = mod.mergeSidebars(
-  { ...layout, left: { id: "old-left" }, right: { id: "old-right" } },
-  { left: { id: "current-left" }, right: { id: "current-right" }, "left-ribbon": { hiddenItems: {} } },
-);
-assert.equal(merged.left.id, "current-left");
-assert.equal(merged.right.id, "current-right");
-assert.equal(merged.main.children[0].children.length, 3);
-assert.equal(layout.left.id, "left-session", "mergeSidebars must not mutate target");
-
-const stackedTabs = mod.collectSessionTabs({
-  main: {
-    type: "split",
-    children: [{
-      type: "tabs",
-      stacked: true,
-      children: [{ type: "leaf", state: { type: "markdown", state: { file: "Stacked.md" } } }],
-    }],
-  },
+  right: null,
 });
-assert.equal(stackedTabs[0].stacked, true, "stacked tab annotation metadata");
-const moved = mod.moveLeafBetweenLayouts(
-  { main: { type: "split", direction: "vertical", children: [{ type: "tabs", children: [{ id: "a", type: "leaf", state: { type: "markdown", state: { file: "Move.md" } } }, { id: "b", type: "leaf", state: { type: "markdown", state: { file: "Keep.md" } } }] }] }, active: "a" },
-  { main: { type: "split", direction: "vertical", children: [{ type: "tabs", children: [{ id: "c", type: "leaf", state: { type: "markdown", state: { file: "Target.md" } } }] }] }, active: "c" },
-  "a",
-);
-assert.ok(moved, "moveLeafBetweenLayouts returns result");
-assert.deepEqual(mod.collectSessionTabs(moved.source).map((t) => t.title), ["Keep"]);
-assert.deepEqual(mod.collectSessionTabs(moved.target).map((t) => t.title), ["Target", "Move"]);
+assert.equal(complex.left.children.length, 1);
+assert.equal(complex.left.children[0].currentTab, 1);
+assert.deepEqual(mod.collectSidebarViewTypes(complex.left), ["file-explorer", "search"]);
+const appended = mod.appendSidebarPane(complex.left, "graph");
+assert.deepEqual(mod.collectSidebarViewTypes(appended), ["file-explorer", "search", "graph"]);
+assert.equal(appended.children[0].currentTab, 2);
+
+// Workspace trees migrate raw Obsidian layouts and serialize back without losing metadata.
+const rawMain = {
+  id: "root",
+  type: "split",
+  direction: "vertical",
+  children: [{
+    id: "tabs-1",
+    type: "tabs",
+    currentTab: 1,
+    stacked: true,
+    children: [
+      { id: "leaf-alpha", type: "leaf", state: { type: "markdown", state: { file: "folder/Alpha.md" }, title: "Alpha" } },
+      { id: "leaf-beta", type: "leaf", state: { type: "markdown", state: { file: "Beta.md" } } },
+      { id: "leaf-graph", type: "leaf", state: { type: "graph", state: {} } },
+    ],
+  }],
+};
+const tree = mod.normalizeWorkspaceTree(rawMain);
+assert.equal(tree.type, "split");
+assert.equal(tree.children[0].type, "tabs");
+assert.equal(tree.children[0].currentTab, 1);
+assert.equal(tree.children[0].stacked, true);
+assert.deepEqual(mod.collectWorkspaceTabs(tree), [
+  { title: "Alpha", type: "markdown", stacked: true },
+  { title: "Beta", type: "markdown", stacked: true },
+  { title: "graph", type: "graph", stacked: true },
+]);
+const stableAgain = mod.normalizeWorkspaceTree(JSON.parse(JSON.stringify(tree)));
+assert.equal(stableAgain.children[0].children[0].id, "leaf-alpha", "stable leaf ids survive reload");
+assert.deepEqual(mod.collectWorkspaceTabs(mod.normalizeWorkspaceTree(mod.serializeWorkspaceTree(tree))), mod.collectWorkspaceTabs(tree));
+
+const empty = mod.emptyWorkspaceTree();
+assert.deepEqual(mod.collectWorkspaceTabs(empty), []);
+const moved = mod.moveLeafBetweenTrees(tree, empty, "leaf-beta");
+assert.ok(moved, "moveLeafBetweenTrees returns result");
+assert.deepEqual(mod.collectWorkspaceTabs(moved.source).map((t) => t.title), ["Alpha", "graph"]);
+assert.deepEqual(mod.collectWorkspaceTabs(moved.target).map((t) => t.title), ["Beta"]);
+assert.equal(moved.target.children[0].children[0].id, moved.movedLeafId, "moved leaf gets a new stable id");
+assert.notEqual(moved.movedLeafId, "leaf-beta");
+const legacyMain = {
+  type: "split",
+  children: [{
+    type: "tabs",
+    children: [{ type: "leaf", state: { type: "markdown", state: { file: "Legacy.md" } } }],
+  }],
+};
+const legacyTree = mod.normalizeWorkspaceTree(legacyMain);
+assert.equal(legacyTree.children[0].children[0].viewType, "markdown");
+assert.ok(legacyTree.children[0].children[0].id, "migrated leaf gets a stable id");
+assert.deepEqual(mod.collectWorkspaceTabs(legacyTree), [{ title: "Legacy", type: "markdown" }]);
 
 // Plugin command registration
 const app = {
@@ -170,18 +154,38 @@ const plugin = new PluginClass(app, { id: "omux" });
 plugin.onload();
 const ids = plugin.commands.map((c) => c.id);
 for (const id of [
-  "session:open-picker",
-  "session:next",
-  "session:previous",
-  "session:new",
-  "session:rename",
-  "session:close",
-  "session:move-tab",
+  "workspace:open-picker",
+  "workspace:next",
+  "workspace:previous",
+  "workspace:recent",
+  "workspace:new",
+  "workspace:rename",
+  "workspace:close",
+  "workspace:move-tab",
   "sidebar:open-preset-picker",
+  "sidebar:new",
   "sidebar:next",
   "sidebar:previous",
-  "sidebar:open-pane-picker",
+  "pane:open-picker",
+  "go-anywhere:open-picker",
+  "commands",
 ]) {
   assert.ok(ids.includes(id), `command ${id} registered`);
 }
+const namesById = Object.fromEntries(plugin.commands.map((c) => [c.id, c.name]));
+assert.equal(namesById["workspace:open-picker"], "Open Workspace…");
+assert.equal(namesById["workspace:next"], "Next Workspace");
+assert.equal(namesById["workspace:previous"], "Previous Workspace");
+assert.equal(namesById["workspace:recent"], "Recent Workspace");
+assert.equal(namesById["workspace:new"], "New Workspace");
+assert.equal(namesById["workspace:rename"], "Rename Workspace");
+assert.equal(namesById["workspace:close"], "Close Workspace");
+assert.equal(namesById["workspace:move-tab"], "Move Tab to Workspace…");
+assert.equal(namesById["go-anywhere:open-picker"], "Open…");
+assert.equal(namesById["sidebar:open-preset-picker"], "Open Sidebar…");
+assert.equal(namesById["sidebar:new"], "New Sidebar Preset…");
+assert.equal(namesById["commands"], "Commands…");
+assert.equal(namesById["sidebar:next"], "Next Sidebar");
+assert.equal(namesById["sidebar:previous"], "Previous Sidebar");
+assert.equal(namesById["pane:open-picker"], "Open Pane…");
 console.log(`PASS mock unit: ${ids.length} commands registered, helpers verified`);
