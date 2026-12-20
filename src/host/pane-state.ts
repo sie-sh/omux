@@ -12,15 +12,30 @@ export interface CapturedPaneState {
   scrolls: DomScrollSnapshot[];
 }
 
+const DYNAMIC_CLASS = /^(is-|has-)|^mod-(active|focused|cta|hovered|selected|dragging|being-dragged|loaded)$/;
+
 function elementScrollKey(el: Element): string {
   const className = typeof el.className === "string" ? el.className : "";
   const classes = className
     .trim()
     .split(/\s+/)
-    .filter(Boolean)
+    .filter((cls) => Boolean(cls) && !DYNAMIC_CLASS.test(cls))
     .sort()
     .join(".");
   return classes ? `${el.tagName}.${classes}` : el.tagName;
+}
+
+function scrollableElements(root: Element): Element[] {
+  const out: Element[] = [];
+  const visit = (parent: ParentNode): void => {
+    for (const el of Array.from(parent.querySelectorAll("*"))) {
+      out.push(el);
+      const shadow = (el as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
+      if (shadow) visit(shadow);
+    }
+  };
+  visit(root);
+  return out;
 }
 
 export function capturePaneState(leaf: WorkspaceLeaf): CapturedPaneState | null {
@@ -50,7 +65,7 @@ export function capturePaneState(leaf: WorkspaceLeaf): CapturedPaneState | null 
   const root = (leaf as unknown as { containerEl?: HTMLElement }).containerEl;
   if (root) {
     const counts = new Map<string, number>();
-    for (const el of Array.from(root.querySelectorAll("*"))) {
+    for (const el of scrollableElements(root)) {
       const key = elementScrollKey(el);
       const index = counts.get(key) ?? 0;
       counts.set(key, index + 1);
@@ -73,7 +88,7 @@ export function restorePaneScrolls(leaf: WorkspaceLeaf, captured: CapturedPaneSt
     const snapshots = new Map<string, DomScrollSnapshot>();
     for (const snapshot of captured.scrolls) snapshots.set(`${snapshot.key}#${snapshot.index}`, snapshot);
     const counts = new Map<string, number>();
-    for (const el of Array.from(root.querySelectorAll("*"))) {
+    for (const el of scrollableElements(root)) {
       const key = elementScrollKey(el);
       const index = counts.get(key) ?? 0;
       counts.set(key, index + 1);
@@ -115,7 +130,6 @@ export function restorePaneState(leaf: WorkspaceLeaf, captured: CapturedPaneStat
         !active &&
         !anyLeaf.isDeferred &&
         view?.getViewType?.() === "markdown" &&
-        view.getMode?.() === "source" &&
         !!view.editor;
       if (isInactiveMarkdownEditor && ephemeral.cursor) {
         // EditMode.setState focuses the editor whenever it restores a cursor;

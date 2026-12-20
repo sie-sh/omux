@@ -59,7 +59,9 @@ export default class OmuxPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.handleLayoutChange()));
     this.app.workspace.onLayoutReady(() => {
       void this.initialize();
-      this.unhookSearch = host.hookGlobalSearch((proceed) => this.routeSearchOpen(proceed));
+      if (!Platform.isMobile) {
+        this.unhookSearch = host.hookGlobalSearch((proceed) => this.routeSearchOpen(proceed));
+      }
     });
   }
 
@@ -73,7 +75,7 @@ export default class OmuxPlugin extends Plugin {
   }
 
   private routeSearchOpen(proceed: () => unknown): unknown {
-    if (Platform.isMobile || !this.initialized) return proceed();
+    if (!this.initialized) return proceed();
     const active = this.sidebars.activePresetName;
     if (this.sidebars.presetHasType(this.sidebars.getPreset(active), "search")) {
       return proceed();
@@ -81,7 +83,13 @@ export default class OmuxPlugin extends Plugin {
     const target = this.sidebars.findPresetWithPane("search", active);
     if (!target) return proceed();
     return (async () => {
-      await this.sidebars.select(target);
+      const switched = await this.sidebars
+        .select(target, { captureCurrent: false })
+        .catch((err) => {
+          console.error("omux: failed to switch to search preset", err);
+          return false;
+        });
+      if (!switched) console.error(`omux: could not open search preset "${target}"`);
       return proceed();
     })();
   }
@@ -91,7 +99,8 @@ export default class OmuxPlugin extends Plugin {
     try {
       loaded = (await this.loadData()) as OmuxData | null;
     } catch (err) {
-      console.error("omux: failed to read plugin data", err);
+      console.error("omux: failed to read plugin data; leaving stored data untouched", err);
+      return;
     }
     this.state = loaded && typeof loaded === "object" && !Array.isArray(loaded) ? loaded : {};
     try {
@@ -111,18 +120,16 @@ export default class OmuxPlugin extends Plugin {
 
   private handleLayoutChange(): void {
     if (!this.initialized) return;
-    if (this.workspaces.isLoading || this.sidebars.isApplying) return;
     this.workspaces.onLayoutChange();
     this.sidebars.onLayoutChange();
   }
 
   private async persistData(): Promise<void> {
-    this.dataSaveChain = this.dataSaveChain
-      .then(() => this.saveData(this.state))
-      .catch((err) => {
-        console.error("omux: failed to save plugin data", err);
-      });
-    return this.dataSaveChain;
+    const attempt = this.dataSaveChain.then(() => this.saveData(this.state));
+    this.dataSaveChain = attempt.catch((err) => {
+      console.error("omux: failed to save plugin data", err);
+    });
+    await attempt;
   }
 
   private updateStatusBar(): void {
@@ -227,20 +234,15 @@ export default class OmuxPlugin extends Plugin {
     );
   }
 
-  private showNavigationHud(
-    kind: "workspace" | "sidebar",
-    current: string,
-    exited: string,
-    names?: string[],
-  ): void {
+  private showNavigationHud(kind: "workspace" | "sidebar", current: string, exited: string): void {
     if (!this.getNavigationHudEnabled()) return;
-    const list = names ?? (kind === "workspace" ? this.workspaces.names : this.sidebars.presetNames);
-    this.navigationHud.show({ kind, current, exited, names: list });
+    const names = kind === "workspace" ? this.workspaces.names : this.sidebars.presetNames;
+    this.navigationHud.show({ kind, current, exited, names });
   }
 }
 
 export { CycleQueue } from "./core/cycle-queue";
 export { PICKER_KEYBIND_CONTROLS, resolvePickerKeybind } from "./core/picker-keybinds";
 export { cleanSidebarPreset, appendSidebarPane, collectSidebarViewTypes, getAvailablePanes } from "./core/sidebars";
-export { normalizeWorkspaceTree, serializeWorkspaceTree, collectWorkspaceTabs, collectWorkspaceTabEntries, emptyWorkspaceTree, moveLeafBetweenTrees } from "./core/workspaces";
-export { swapRecordKeys, uniqueName, nextWorkspaceName } from "./utils";
+export { normalizeWorkspaceTree, serializeWorkspaceTree, collectWorkspaceTabs, collectWorkspaceTabEntries, emptyWorkspaceTree, moveLeafBetweenTrees, resolveActiveLeafId } from "./core/workspaces";
+export { deepClone, swapRecordKeys, uniqueName, nextWorkspaceName } from "./utils";

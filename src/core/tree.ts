@@ -116,6 +116,8 @@ export function normalizeTreeNode(node: TreeNode, isRoot = false): TreeNode | nu
       }
     } else if (isTabs(normalized)) {
       children.push(normalized);
+    } else if (isLeaf(normalized)) {
+      children.push({ type: "tabs", children: [normalized] });
     }
   }
   if (!isRoot && children.length === 0) return null;

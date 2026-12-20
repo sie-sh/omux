@@ -1,7 +1,7 @@
 export interface CycleQueueOptions {
   getNames: () => string[];
   getActive: () => string;
-  run: (name: string) => Promise<void>;
+  run: (name: string) => Promise<boolean | void>;
   isBusy?: () => boolean;
 }
 
@@ -46,7 +46,7 @@ export class CycleQueue {
     onPlanned?.({ target, exited: before });
     try {
       await this.waitForIdle();
-      await this.options.run(target);
+      if ((await this.options.run(target)) === false) return;
       while (this.pendingDeltas.length > 0) {
         const step = this.pendingDeltas.shift();
         if (step === undefined) continue;
@@ -57,7 +57,7 @@ export class CycleQueue {
         const next = namesNow[(currentIndex + step + namesNow.length) % namesNow.length];
         if (next && next !== current) {
           await this.waitForIdle();
-          await this.options.run(next);
+          if ((await this.options.run(next)) === false) break;
         }
       }
     } finally {

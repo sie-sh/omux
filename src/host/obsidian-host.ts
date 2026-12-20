@@ -78,12 +78,6 @@ export class ObsidianHost {
     this.ws.requestSaveLayout();
   }
 
-  getActiveMainLeaf(): WorkspaceLeaf | null {
-    const ws = this.ws;
-    const active = ws.activeLeaf;
-    return active && active.getRoot() === ws.rootSplit ? active : null;
-  }
-
   getMostRecentMainLeaf(): WorkspaceLeaf | null {
     return this.ws.getMostRecentLeaf(this.ws.rootSplit);
   }
@@ -130,12 +124,13 @@ export class ObsidianHost {
   ): Promise<void> {
     const vault = this.app.vault as unknown as VaultConfigIO;
     if (typeof vault.writeConfigJson !== "function") return;
-    const live = this.getLiveLayout();
+    const live = deepClone(this.getLiveLayout());
     const workspaces: Record<string, SerializedLayout> = {};
     for (const [name, owned] of Object.entries(items)) {
       const copy = deepClone(live);
       copy.main = serializeWorkspaceTree(owned.main);
       if (owned.activeLeafId) copy.active = owned.activeLeafId;
+      else delete copy.active;
       workspaces[name] = copy;
     }
     const payload = { workspaces, active: activeName };
@@ -626,10 +621,14 @@ export class ObsidianHost {
       return () => {};
     }
     const original = searchPlugin.openGlobalSearch;
-    const wrapper = (...args: unknown[]): unknown =>
-      interceptor(() => original.apply(searchPlugin, args));
+    let active = true;
+    const wrapper = (...args: unknown[]): unknown => {
+      if (!active) return original.apply(searchPlugin, args);
+      return interceptor(() => original.apply(searchPlugin, args));
+    };
     searchPlugin.openGlobalSearch = wrapper;
     return () => {
+      active = false;
       if (searchPlugin.openGlobalSearch === wrapper) {
         searchPlugin.openGlobalSearch = original;
       }
@@ -641,7 +640,7 @@ export class ObsidianHost {
     for (const side of orderedSides) {
       const split = side === "left" ? ws.leftSplit : ws.rightSplit;
       const matches = ws.getLeavesOfType(type).filter((leaf) => (leaf.getRoot() as unknown) === split);
-      const target = matches[matches.length - 1];
+      const target = matches[0];
       if (!target) continue;
       const root = target.getRoot() as unknown as { collapsed?: boolean; expand?: () => void };
       if (root?.collapsed && typeof root.expand === "function") root.expand();

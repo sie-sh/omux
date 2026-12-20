@@ -129,8 +129,58 @@ const moved = mod.moveLeafBetweenTrees(tree, empty, "leaf-beta");
 assert.ok(moved, "moveLeafBetweenTrees returns result");
 assert.deepEqual(mod.collectWorkspaceTabs(moved.source).map((t) => t.title), ["Alpha", "graph"]);
 assert.deepEqual(mod.collectWorkspaceTabs(moved.target).map((t) => t.title), ["Beta"]);
-assert.equal(moved.target.children[0].children[0].id, moved.movedLeafId, "moved leaf gets a new stable id");
-assert.notEqual(moved.movedLeafId, "leaf-beta");
+assert.equal(moved.target.children[0].children[0].id, moved.movedLeafId, "moved leaf keeps its stable id");
+assert.equal(moved.movedLeafId, "leaf-beta");
+
+// Split nodes wrap direct leaf children as tabs instead of dropping them.
+const directSplit = mod.normalizeWorkspaceTree({
+  type: "split",
+  children: [
+    { type: "leaf", id: "direct-a", state: { type: "markdown", state: { file: "Direct.md" } } },
+    { type: "leaf", id: "direct-b", state: { type: "graph", state: {} } },
+  ],
+});
+assert.deepEqual(directSplit.children.map((child) => child.type), ["tabs", "tabs"]);
+assert.deepEqual(mod.collectWorkspaceTabs(directSplit).map((tab) => tab.title), ["Direct", "graph"]);
+const normalizedSplit = mod.normalizeWorkspaceTree({
+  type: "split",
+  children: [{ type: "leaf", id: "nl", viewType: "outline" }],
+});
+assert.equal(normalizedSplit.children[0].type, "tabs");
+assert.deepEqual(mod.collectSidebarViewTypes(normalizedSplit), ["outline"]);
+const cleanedSplit = mod.cleanSidebarPreset({
+  left: { type: "split", children: [{ type: "leaf", viewType: "search" }] },
+  right: null,
+});
+assert.equal(cleanedSplit.left.children[0].type, "tabs");
+assert.equal(cleanedSplit.left.children[0].children[0].viewType, "search");
+const dimensionPreset = mod.cleanSidebarPreset({
+  left: {
+    type: "split",
+    dimension: 250,
+    children: [{ type: "tabs", dimension: 120, stacked: true, children: [{ type: "leaf", viewType: "search" }] }],
+  },
+  right: null,
+});
+assert.equal(dimensionPreset.left.dimension, 250);
+assert.equal(dimensionPreset.left.children[0].dimension, 120);
+assert.equal(dimensionPreset.left.children[0].stacked, true);
+
+// Active leaf resolution skips empty placeholders and rejects a stale preferred id.
+const mixedLeaves = mod.normalizeWorkspaceTree({
+  type: "split",
+  children: [{
+    type: "tabs",
+    children: [
+      { type: "leaf", id: "empty-leaf", viewType: "empty" },
+      { type: "leaf", id: "note-leaf", viewType: "markdown" },
+    ],
+  }],
+});
+assert.equal(mod.resolveActiveLeafId(mixedLeaves), "note-leaf");
+assert.equal(mod.resolveActiveLeafId(mixedLeaves, "empty-leaf"), "note-leaf");
+assert.equal(mod.resolveActiveLeafId(mixedLeaves, "missing-leaf"), "note-leaf");
+assert.equal(mod.resolveActiveLeafId(mixedLeaves, "note-leaf"), "note-leaf");
 const legacyMain = {
   type: "split",
   children: [{
@@ -224,4 +274,20 @@ assert.equal(mod.resolvePickerKeybind("delete", "alt-x").hint, "alt x");
   assert.deepEqual(planned, ["a>b", "b>c"]);
   assert.equal(active, "c");
 }
+// CycleQueue stops processing queued steps when a run fails and reports false.
+{
+  const order = [];
+  const queue = new mod.CycleQueue({
+    getNames: () => ["a", "b", "c"],
+    getActive: () => "a",
+    run: async (name) => {
+      order.push(name);
+      return false;
+    },
+  });
+  await Promise.all([queue.cycle(1), queue.cycle(1)]);
+  assert.deepEqual(order, ["b"], "failed cycle run stops queued steps");
+}
+// deepClone(undefined) stays undefined instead of throwing.
+assert.equal(mod.deepClone(undefined), undefined);
 console.log(`PASS mock unit: ${ids.length} commands registered, helpers verified`);

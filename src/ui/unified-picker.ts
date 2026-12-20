@@ -1,4 +1,4 @@
-import { FuzzyMatch, FuzzySuggestModal, setIcon } from "obsidian";
+import { FuzzyMatch, FuzzySuggestModal, Platform, setIcon } from "obsidian";
 import type OmuxPlugin from "../main";
 import type { PaneOption, SidebarPreset } from "../types";
 import { collectSidebarViewTypes, paneLabel } from "../core/sidebars";
@@ -196,13 +196,13 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     if (mode === "base") {
       if (ch === ">") return ["actions"];
       if (ch === "@") return ["workspace"];
-      if (ch === "!") return ["sidebar"];
+      if (ch === "!" && !Platform.isMobile) return ["sidebar"];
       return null;
     }
     if ((mode === "workspace" || mode === "workspaceOnly") && ch === "#") {
       return ["workspace", "workspaceOnly"];
     }
-    if ((mode === "sidebar" || mode === "sidebarOnly") && ch === "$") {
+    if (!Platform.isMobile && (mode === "sidebar" || mode === "sidebarOnly") && ch === "$") {
       return ["sidebar", "panePicker"];
     }
     return null;
@@ -284,14 +284,15 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     if (this.symbolsEl) {
       this.symbolsEl.replaceChildren();
       const mode = this.currentMode();
-      const entries =
+      const entries = (
         mode === "base"
-          ? BASE_PICKER_SYMBOLS
+          ? BASE_PICKER_SYMBOLS.filter((entry) => !Platform.isMobile || entry.symbol !== "!")
           : mode === "workspace" || mode === "workspaceOnly"
             ? WORKSPACE_PICKER_SYMBOLS
             : mode === "sidebar" || mode === "sidebarOnly"
               ? SIDEBAR_PICKER_SYMBOLS
-              : [];
+              : []
+      );
       for (const entry of entries) {
         const symbol = document.createElement("span");
         symbol.className = "omux-picker-symbol";
@@ -510,6 +511,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       return commandActions(this.plugin);
     }
     if (mode === "panePicker") {
+      if (Platform.isMobile) return items;
       return this.plugin.sidebars.getOrderedAvailablePanes(this.sortMode).map((pane) => ({
         kind: "availablePane",
         label: pane.label,
@@ -518,7 +520,9 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     }
     if (mode === "base") {
       for (const name of this.orderedWorkspaceNames()) this.addWorkspaceBlock(items, name, true);
-      for (const name of this.orderedPresetNames()) this.addPresetBlock(items, name, true);
+      if (!Platform.isMobile) {
+        for (const name of this.orderedPresetNames()) this.addPresetBlock(items, name, true);
+      }
       return items;
     }
     if (mode === "workspace" || mode === "workspaceOnly") {
@@ -528,6 +532,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       return items;
     }
     if (mode === "sidebar" || mode === "sidebarOnly") {
+      if (Platform.isMobile) return items;
       const includePanes = mode === "sidebar";
       for (const name of this.orderedPresetNames()) this.addPresetBlock(items, name, includePanes);
       items.push({ kind: "newPreset", label: "New sidebar preset" });
@@ -573,6 +578,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     const mode = this.currentMode();
     if (!typed) return false;
     if (this.moveTab) return false;
+    if (Platform.isMobile && (mode === "sidebar" || mode === "sidebarOnly")) return false;
     return mode === "workspace" || mode === "workspaceOnly" || mode === "sidebar" || mode === "sidebarOnly";
   }
 
@@ -588,15 +594,30 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     return this.currentMode() === "base" || this.currentMode() === "workspace" || this.currentMode() === "sidebar";
   }
 
+  private hasExactNamedItem(typed: string): boolean {
+    const mode = this.currentMode();
+    const wantsWorkspace = mode === "workspace" || mode === "workspaceOnly";
+    return this.getItems().some((item) =>
+      wantsWorkspace
+        ? item.kind === "workspace" && (item.workspaceName ?? item.label) === typed
+        : item.kind === "preset" && (item.presetName ?? item.label) === typed,
+    );
+  }
+
   getSuggestions(query: string): FuzzyMatch<PickItem>[] {
     const typed = query.trim();
     const matches = super.getSuggestions(query);
     if (!typed) return matches;
-    if (matches.length === 0 && this.canCreateInMode(typed)) {
-      return [{ item: this.makeCreateItem(typed), match: { score: 0, matches: [] } }];
+    const canCreate = this.canCreateInMode(typed) && !this.hasExactNamedItem(typed);
+    const createMatch: FuzzyMatch<PickItem> | null = canCreate
+      ? { item: this.makeCreateItem(typed), match: { score: 0, matches: [] } }
+      : null;
+    if (!this.usesGroupExpansion()) {
+      if (!createMatch) return matches;
+      return matches.length === 0 ? [createMatch] : [...matches, createMatch];
     }
-    if (!this.usesGroupExpansion()) return matches;
     const items = this.getItems();
+    if (matches.length === 0 && !createMatch) return matches;
     const byKey = new Map<string, FuzzyMatch<PickItem>>();
     for (const match of matches) byKey.set(this.itemKey(match.item), match);
     const workspaceGroups = new Set<string>();
@@ -619,7 +640,11 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
         byKey.set(key, { item, match: { score: 0, matches: [] } });
       }
     }
-    return items.map((item) => byKey.get(this.itemKey(item))).filter((match): match is FuzzyMatch<PickItem> => !!match);
+    const result = items
+      .map((item) => byKey.get(this.itemKey(item)))
+      .filter((match): match is FuzzyMatch<PickItem> => !!match);
+    if (createMatch) result.push(createMatch);
+    return result;
   }
 
   private workspaceDetails(container: HTMLElement, name: string): void {
@@ -678,7 +703,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     } else if (this.currentMode() !== "sidebar") {
       this.presetDetails(main, name);
     }
-    this.appendCloseButton(el, `Delete ${noun} ${name}`, () => void this.deleteItem(item));
+    if (!this.moveTab) this.appendCloseButton(el, `Delete ${noun} ${name}`, () => void this.deleteItem(item));
   }
 
   renderSuggestion(match: FuzzyMatch<PickItem>, el: HTMLElement): void {
@@ -724,7 +749,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
         el.createSpan({ cls: "omux-go-label", text: item.label });
         if (this.hasStackedTabs(item.label)) el.createSpan({ cls: "omux-go-stacked", text: "stacked" });
         if (item.active) el.createSpan({ cls: "flair mod-pop omux-go-active", text: "active" });
-        this.appendCloseButton(el, `Delete workspace ${item.label}`, () => void this.deleteItem(item));
+        if (!this.moveTab) this.appendCloseButton(el, `Delete workspace ${item.label}`, () => void this.deleteItem(item));
         return;
       }
       this.renderManagementRow(item, el, "omux-workspace-row", "workspace", item.label, item.active === true);
@@ -738,7 +763,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
         setIcon(icon, "lucide-panel-right");
         el.createSpan({ cls: "omux-go-label", text: item.label });
         if (item.active) el.createSpan({ cls: "flair mod-pop omux-go-active", text: "active" });
-        this.appendCloseButton(el, `Delete sidebar preset ${item.label}`, () => void this.deleteItem(item));
+        if (!this.moveTab) this.appendCloseButton(el, `Delete sidebar preset ${item.label}`, () => void this.deleteItem(item));
         return;
       }
       this.renderManagementRow(item, el, "omux-preset-row", "sidebar preset", item.label, item.active === true);
@@ -792,72 +817,52 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     return item.kind === "workspace" || item.kind === "preset";
   }
 
+  private fullListMoveNeighbor(item: PickItem, delta: number): PickItem | undefined {
+    const full = this.buildItems();
+    const key = this.itemKey(item);
+    const index = full.findIndex((candidate) => this.itemKey(candidate) === key);
+    if (index < 0) return undefined;
+    for (let i = index + delta; i >= 0 && i < full.length; i += delta) {
+      const candidate = full[i];
+      if (candidate?.kind === item.kind) return candidate;
+    }
+    return undefined;
+  }
+
   private moveSelected(delta: number): void {
     const item = this.getSelectedItem();
-    const chooser = this.getChooser();
-    if (!item || !chooser) return;
-    const values = chooser.values ?? [];
-    const selectedIndex = chooser.selectedItem;
+    if (!item) return;
+    if (this.sortMode === "alphabetical") return;
     if (item.kind === "tab") {
-      if (!item.tabId || !item.workspaceName) return;
-      let tabNeighbor: PickItem | undefined;
-      if (delta < 0) {
-        for (let i = selectedIndex - 1; i >= 0; i -= 1) {
-          const candidate = values[i]?.item;
-          if (candidate?.kind === "tab") {
-            tabNeighbor = candidate;
-            break;
-          }
-        }
-      } else {
-        for (let i = selectedIndex + 1; i < values.length; i += 1) {
-          const candidate = values[i]?.item;
-          if (candidate?.kind === "tab") {
-            tabNeighbor = candidate;
-            break;
-          }
-        }
-      }
+      if (!item.tabId || !item.workspaceName || this.moveTab) return;
+      const tabNeighbor = this.fullListMoveNeighbor(item, delta);
       if (!tabNeighbor || !tabNeighbor.workspaceName) return;
       const source = item.workspaceName;
       const target = tabNeighbor.workspaceName;
       const tabId = item.tabId;
       const targetTabId = tabNeighbor.tabId ?? null;
       const position = delta < 0 ? "before" : "after";
-      void Promise.resolve(
-        this.plugin.workspaces.moveTabAcrossWorkspaces(source, tabId, target, targetTabId, position),
-      ).then((moved) => {
-        if (moved) this.refreshList(`tab:${tabId}`);
-      });
+      void this.plugin.workspaces
+        .moveTabAcrossWorkspaces(source, tabId, target, targetTabId, position)
+        .then((moved) => {
+          if (moved) this.refreshList(`tab:${tabId}`);
+        })
+        .catch((err) => console.error("omux: failed to move tab", err));
       return;
     }
     const isPane = item.kind === "availablePane" && this.currentMode() === "panePicker";
     if ((!this.isManagementItem(item) && !isPane) || this.moveTab) return;
-    let neighbor: PickItem | undefined;
-    if (delta < 0) {
-      for (let i = selectedIndex - 1; i >= 0; i -= 1) {
-        const candidate = values[i]?.item;
-        if (candidate?.kind === item.kind) {
-          neighbor = candidate;
-          break;
-        }
-      }
-    } else {
-      for (let i = selectedIndex + 1; i < values.length; i += 1) {
-        const candidate = values[i]?.item;
-        if (candidate?.kind === item.kind) {
-          neighbor = candidate;
-          break;
-        }
-      }
-    }
+    const neighbor = this.fullListMoveNeighbor(item, delta);
     if (!neighbor) return;
     const key = this.itemKey(item);
     if (isPane) {
       const paneType = item.pane?.type;
       const neighborType = neighbor.pane?.type;
       if (!paneType || !neighborType) return;
-      void Promise.resolve(this.plugin.sidebars.reorderPane(paneType, neighborType)).then(() => this.refreshList(key));
+      void this.plugin.sidebars
+        .reorderPane(paneType, neighborType)
+        .then(() => this.refreshList(key))
+        .catch((err) => console.error("omux: failed to reorder pane", err));
       return;
     }
     const name = item.kind === "workspace" ? item.workspaceName ?? item.label : item.presetName ?? item.label;
@@ -865,7 +870,9 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     const promise = item.kind === "workspace"
       ? this.plugin.workspaces.reorder(name, neighborName)
       : this.plugin.sidebars.reorderPreset(name, neighborName);
-    void Promise.resolve(promise).then(() => this.refreshList(key));
+    void Promise.resolve(promise)
+      .then(() => this.refreshList(key))
+      .catch((err) => console.error("omux: failed to reorder picker item", err));
   }
 
   private renameSelected(): void {
@@ -905,9 +912,11 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     if (item.kind !== "tab" || !item.workspaceName || !item.tabId || this.moveTab) return;
     const workspaceName = item.workspaceName;
     const tabId = item.tabId;
-    void Promise.resolve(this.plugin.workspaces.closeTab(workspaceName, tabId)).then((closed) => {
-      if (closed) this.refreshList();
-    });
+    void Promise.resolve(this.plugin.workspaces.closeTab(workspaceName, tabId))
+      .then((closed) => {
+        if (closed) this.refreshList();
+      })
+      .catch((err) => console.error("omux: failed to close tab", err));
   }
 
   private listNamesForItem(item: PickItem): string[] {
@@ -919,8 +928,14 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     const isWorkspace = item.kind === "workspace";
     const name = isWorkspace ? item.workspaceName ?? item.label : item.presetName ?? item.label;
     const result = isWorkspace
-      ? await this.plugin.workspaces.delete(name).then(() => undefined)
-      : await this.plugin.sidebars.delete(name);
+      ? await this.plugin.workspaces.delete(name).catch((err) => {
+          console.error("omux: failed to delete workspace", err);
+          return false;
+        })
+      : await this.plugin.sidebars.delete(name).catch((err) => {
+          console.error("omux: failed to delete sidebar preset", err);
+          return false;
+        });
     if (result === false) return;
     if (this.listNamesForItem(item).length === 0) {
       this.close();
@@ -934,31 +949,51 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       case "workspace": {
         const name = item.workspaceName ?? item.label;
         this.close();
-        if (this.moveTab) void this.plugin.workspaces.moveCurrentTab(name);
-        else if (name !== this.plugin.workspaces.activeName) void this.plugin.workspaces.load(name);
+        if (this.moveTab) {
+          void this.plugin.workspaces
+            .moveCurrentTab(name)
+            .catch((err) => console.error("omux: failed to move current tab", err));
+        } else if (name !== this.plugin.workspaces.activeName) {
+          void this.plugin.workspaces
+            .load(name)
+            .catch((err) => console.error("omux: failed to switch workspace", err));
+        }
         return;
       }
       case "tab":
         this.close();
-        void this.plugin.workspaces.openTab(item.workspaceName ?? "", item.tabIndex ?? 0);
+        void this.plugin.workspaces
+          .openTab(item.workspaceName ?? "", item.tabIndex ?? 0, item.tabId)
+          .catch((err) => console.error("omux: failed to open tab", err));
         return;
       case "preset": {
         this.close();
+        if (Platform.isMobile) return;
         const name = item.presetName ?? item.label;
-        if (name !== this.plugin.sidebars.activePresetName) void this.plugin.sidebars.select(name);
+        if (name !== this.plugin.sidebars.activePresetName) {
+          void this.plugin.sidebars
+            .select(name)
+            .catch((err) => console.error("omux: failed to switch sidebar preset", err));
+        }
         return;
       }
       case "pane":
         this.close();
-        void this.plugin.sidebars.openPaneInPreset(item.presetName ?? "", item.viewType ?? "");
+        if (Platform.isMobile) return;
+        void this.plugin.sidebars
+          .openPaneInPreset(item.presetName ?? "", item.viewType ?? "")
+          .catch((err) => console.error("omux: failed to open pane in preset", err));
         return;
       case "availablePane": {
         this.close();
         const pane = item.pane;
         if (!pane) return;
-        void this.plugin.sidebars.pickOrFocusPane(pane.type).then((handled) => {
-          if (!handled) new SidePickerModal(this.plugin, pane).open();
-        });
+        void this.plugin.sidebars
+          .pickOrFocusPane(pane.type)
+          .then((handled) => {
+            if (!handled) new SidePickerModal(this.plugin, pane).open();
+          })
+          .catch((err) => console.error("omux: failed to pick sidebar pane", err));
         return;
       }
       case "action":
@@ -976,15 +1011,23 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
         return;
       case "newPreset":
         this.close();
-        this.plugin.openNewSidebarPresetModal();
+        if (!Platform.isMobile) this.plugin.openNewSidebarPresetModal();
         return;
       case "createWorkspace":
         this.close();
-        if (item.queryName) void this.plugin.workspaces.create(item.queryName);
+        if (item.queryName) {
+          void this.plugin.workspaces
+            .create(item.queryName)
+            .catch((err) => console.error("omux: failed to create workspace", err));
+        }
         return;
       case "createPreset":
         this.close();
-        if (item.queryName) void this.plugin.sidebars.create(item.queryName);
+        if (item.queryName && !Platform.isMobile) {
+          void this.plugin.sidebars
+            .create(item.queryName)
+            .catch((err) => console.error("omux: failed to create sidebar preset", err));
+        }
         return;
     }
   }
@@ -1024,6 +1067,9 @@ export class SidePickerModal extends FuzzySuggestModal<"left" | "right"> {
 
   onChooseItem(item: "left" | "right"): void {
     this.close();
-    void this.plugin.sidebars.addPane(item, this.pane.type);
+    if (Platform.isMobile) return;
+    void this.plugin.sidebars
+      .addPane(item, this.pane.type)
+      .catch((err) => console.error("omux: failed to add sidebar pane", err));
   }
 }

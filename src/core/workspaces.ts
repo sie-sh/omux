@@ -9,6 +9,7 @@ import type {
 import { deepClone, randomLayoutId } from "../utils";
 import {
   cloneTree,
+  collectLeaves,
   findFirstTabs,
   findLeafById,
   firstLeafId,
@@ -89,9 +90,16 @@ function parseSerializedNode(node: unknown): TreeNode | null {
     return out;
   }
   if (item.type === "split") {
-    const children = (Array.isArray(item.children) ? item.children : [])
-      .map((child) => parseSerializedNode(child))
-      .filter((child): child is TreeTabsNode | TreeSplitNode => !!child && (isTabs(child) || isSplit(child)));
+    const children: Array<TreeTabsNode | TreeSplitNode> = [];
+    for (const child of Array.isArray(item.children) ? item.children : []) {
+      const parsedChild = parseSerializedNode(child);
+      if (!parsedChild) continue;
+      if (isLeaf(parsedChild)) {
+        children.push({ type: "tabs", id: randomLayoutId(), children: [parsedChild] });
+      } else if (isTabs(parsedChild) || isSplit(parsedChild)) {
+        children.push(parsedChild);
+      }
+    }
     if (children.length === 0) return null;
     const out: TreeSplitNode = {
       type: "split",
@@ -142,9 +150,16 @@ function parseNormalizedNode(node: unknown): TreeNode | null {
     return out;
   }
   if (item.type === "split") {
-    const children = (Array.isArray(item.children) ? item.children : [])
-      .map((child) => parseNormalizedNode(child))
-      .filter((child): child is TreeTabsNode | TreeSplitNode => !!child && (isTabs(child) || isSplit(child)));
+    const children: Array<TreeTabsNode | TreeSplitNode> = [];
+    for (const child of Array.isArray(item.children) ? item.children : []) {
+      const parsedChild = parseNormalizedNode(child);
+      if (!parsedChild) continue;
+      if (isLeaf(parsedChild)) {
+        children.push({ type: "tabs", id: randomLayoutId(), children: [parsedChild] });
+      } else if (isTabs(parsedChild) || isSplit(parsedChild)) {
+        children.push(parsedChild);
+      }
+    }
     if (children.length === 0) return null;
     const out: TreeSplitNode = {
       type: "split",
@@ -389,20 +404,27 @@ export function moveLeafBetweenTrees(
 
   const targetClone = cloneTree(targetTree);
   const target = normalizeWorkspaceTree(targetClone);
-  const movedLeafId = randomLayoutId();
+  const movedLeafId = result.removed.id ?? randomLayoutId();
   const moved: TreeLeafNode = { ...deepClone(result.removed), id: movedLeafId };
   let tabs = findFirstTabs(target);
   if (!tabs) {
     tabs = { type: "tabs", id: randomLayoutId(), children: [moved], currentTab: 0 };
     target.children.push(tabs);
   } else {
-    tabs.children = [...tabs.children.filter((child) => child.viewType !== "empty"), moved];
+    const existing = tabs.children.filter((child) => child.viewType !== "empty");
+    tabs.children = existing.length > 0 ? [...existing, moved] : [moved];
     tabs.currentTab = tabs.children.length - 1;
   }
   return { source, target, movedLeafId };
 }
 
 export function resolveActiveLeafId(tree: TreeNode, preferred?: string): string | undefined {
-  if (preferred && findLeafById(tree, preferred)) return preferred;
-  return firstLeafId(tree) ?? undefined;
+  if (preferred) {
+    const leaf = findLeafById(tree, preferred);
+    if (leaf && leaf.viewType !== "empty") return preferred;
+  }
+  const leaves = collectLeaves(tree);
+  const nonEmpty = leaves.find((leaf) => leaf.viewType !== "empty");
+  if (nonEmpty?.id) return nonEmpty.id;
+  return leaves[0]?.id ?? firstLeafId(tree) ?? undefined;
 }

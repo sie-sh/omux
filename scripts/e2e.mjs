@@ -1017,6 +1017,59 @@ try {
   await waitFor(async () => (await evalJs(`return app.plugins.plugins.omux.sidebars.activePresetName === "work";`)), 8000, "sidebar:previous -> work");
   pass("Next/previous sidebar preset commands cycle", "work -> default -> work");
 
+  // Alternating next/previous sidebar cycles always apply the matching live preset.
+  const sidebarCycleParity = await evalJs(`
+    const p = app.plugins.plugins.omux;
+    const names = p.sidebars.presetNames;
+    const liveTypes = (node) => {
+      if (!node) return [];
+      if (node.type === "leaf") return [node.view?.getViewType?.() ?? ""];
+      return (node.children ?? []).flatMap((child) => liveTypes(child));
+    };
+    const snapshot = () => {
+      const active = p.sidebars.activePresetName;
+      const expected = p.sidebars.getPresetViews(active);
+      return {
+        active,
+        ok: JSON.stringify(liveTypes(app.workspace.leftSplit)) === JSON.stringify(expected.left)
+          && JSON.stringify(liveTypes(app.workspace.rightSplit)) === JSON.stringify(expected.right),
+        left: liveTypes(app.workspace.leftSplit),
+        right: liveTypes(app.workspace.rightSplit),
+        expected,
+      };
+    };
+    const start = p.sidebars.activePresetName;
+    const sequentialDeltas = [1, -1, 1, 1, -1, 1, -1];
+    const log = [];
+    let idx = names.indexOf(start);
+    for (const delta of sequentialDeltas) {
+      await p.sidebars.cycle(delta);
+      idx = (idx + delta + names.length) % names.length;
+      const snap = snapshot();
+      log.push({ delta, expectedName: names[idx], ...snap });
+      if (snap.active !== names[idx] || !snap.ok) break;
+    }
+    await p.sidebars.select("work");
+    const rapidDeltas = [1, -1, 1, 1, -1];
+    await Promise.all(rapidDeltas.map((delta) => p.sidebars.cycle(delta)));
+    let rapidIndex = names.indexOf("work");
+    for (const delta of rapidDeltas) rapidIndex = (rapidIndex + delta + names.length) % names.length;
+    const rapidSnap = snapshot();
+    const result = {
+      names,
+      log,
+      sequentialOk: log.length === sequentialDeltas.length && log.every((entry) => entry.active === entry.expectedName && entry.ok),
+      rapidExpected: names[rapidIndex],
+      rapidOk: rapidSnap.active === names[rapidIndex] && rapidSnap.ok,
+      rapidSnap,
+    };
+    await p.sidebars.select("work");
+    return result;
+  `);
+  assert(sidebarCycleParity.sequentialOk, `sidebar next/previous drifted or did not apply live layout: ${JSON.stringify(sidebarCycleParity)}`);
+  assert(sidebarCycleParity.rapidOk, `rapid sidebar next/previous did not apply live layout: ${JSON.stringify(sidebarCycleParity)}`);
+  pass("Alternating and rapid sidebar next/previous cycles apply the right live preset", JSON.stringify({ names: sidebarCycleParity.names, rapidExpected: sidebarCycleParity.rapidExpected }));
+
   // Decoupling: switching workspaces keeps active sidebar preset (graph stays).
   const workspaceBefore = await evalJs(`return app.plugins.plugins.omux.workspaces.activeName;`);
   await runCommand("omux:workspace:next");

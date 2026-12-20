@@ -87,12 +87,20 @@ export function cleanSidebarPreset(value: unknown): SidebarPreset {
         out.currentTab = Math.min(Math.floor(raw.currentTab), children.length - 1);
       }
       if (raw.stacked === true) out.stacked = true;
+      if (typeof raw.dimension === "number") out.dimension = raw.dimension;
       return out;
     }
     if (type === "split") {
-      const children = (Array.isArray(raw.children) ? raw.children : [])
-        .map((child) => normalize(child))
-        .filter((child): child is TreeTabsNode | TreeSplitNode => !!child && (child.type === "tabs" || child.type === "split"));
+      const children: Array<TreeTabsNode | TreeSplitNode> = [];
+      for (const child of Array.isArray(raw.children) ? raw.children : []) {
+        const normalized = normalize(child);
+        if (!normalized) continue;
+        if (normalized.type === "leaf") {
+          children.push({ type: "tabs", children: [normalized] });
+        } else if (normalized.type === "tabs" || normalized.type === "split") {
+          children.push(normalized);
+        }
+      }
       if (children.length === 0) return null;
       const out: TreeSplitNode = {
         type: "split",

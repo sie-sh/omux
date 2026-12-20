@@ -23,7 +23,9 @@ import { CycleQueue } from "../core/cycle-queue";
 
 export class WorkspaceManager {
   private loadingWorkspace = false;
+  private layoutDirty = false;
   private workspaceSaveTimer: number | null = null;
+  private stateRevision = 0;
   private workspacePaneCache = new Map<string, Map<string, CapturedPaneState>>();
   private bindings: WorkspaceBindings = new Map();
   private cycleQueue: CycleQueue;
@@ -89,6 +91,24 @@ export class WorkspaceManager {
     const result = this.host.captureWorkspace(this.bindings);
     this.bindings = result.bindings;
     return result;
+  }
+
+  private activeBecameEmpty(previous: OwnedWorkspace | undefined, current: OwnedWorkspace): boolean {
+    return !!previous &&
+      collectWorkspaceTabs(previous.main).length > 0 &&
+      collectWorkspaceTabs(current.main).length === 0;
+  }
+
+  private async closeActiveIfEmptied(): Promise<boolean> {
+    const wsState = this.getState().workspaces;
+    const active = wsState?.active;
+    if (!wsState || !active || !hasOwn(wsState.items, active)) return false;
+    const previous = wsState.items[active];
+    if (!previous) return false;
+    const captured = this.captureActiveWorkspace();
+    if (!this.activeBecameEmpty(previous, captured.owned)) return false;
+    wsState.items[active] = captured.owned;
+    return this.delete(active);
   }
 
   private async writeNativeCopy(): Promise<void> {
@@ -172,8 +192,7 @@ export class WorkspaceManager {
 
     const wsState = state.workspaces;
     if (!wsState) return;
-    const normalizedRecent = this.recentNames.filter((name) => name !== wsState.active);
-    wsState.recent = wsState.active ? [wsState.active, ...normalizedRecent] : normalizedRecent;
+    wsState.recent = this.recentNames;
 
     const owned = wsState.items[wsState.active];
     if (owned) {
@@ -193,8 +212,20 @@ export class WorkspaceManager {
     await this.writeNativeCopy();
   }
 
+  private endWorkspaceOperation(): void {
+    this.loadingWorkspace = false;
+    if (this.layoutDirty) {
+      this.layoutDirty = false;
+      this.scheduleWorkspaceSave();
+    }
+    this.onChange();
+  }
+
   onLayoutChange(): void {
-    if (this.loadingWorkspace) return;
+    if (this.loadingWorkspace) {
+      this.layoutDirty = true;
+      return;
+    }
     this.scheduleWorkspaceSave();
   }
 
@@ -203,20 +234,22 @@ export class WorkspaceManager {
       window.clearTimeout(this.workspaceSaveTimer);
       this.workspaceSaveTimer = null;
     }
-    const state = this.getState();
-    const wsState = state.workspaces;
-    if (wsState && wsState.active && hasOwn(wsState.items, wsState.active)) {
-      wsState.items[wsState.active] = this.captureActiveWorkspace().owned;
-      void this.persist();
-      void this.writeNativeCopy();
+    if (this.loadingWorkspace) {
+      void this.persist().catch((err) => console.error("omux: failed to save workspaces on unload", err));
+      return;
     }
+    void this.saveCurrentWorkspace().catch((err) =>
+      console.error("omux: failed to save active workspace on unload", err),
+    );
   }
 
   private scheduleWorkspaceSave(): void {
     if (this.workspaceSaveTimer !== null) window.clearTimeout(this.workspaceSaveTimer);
     this.workspaceSaveTimer = window.setTimeout(() => {
       this.workspaceSaveTimer = null;
-      void this.saveCurrentWorkspace();
+      void this.saveCurrentWorkspace().catch((err) =>
+        console.error("omux: failed to autosave workspace", err),
+      );
     }, 300);
   }
 
@@ -234,40 +267,55 @@ export class WorkspaceManager {
     if (!wsState || !wsState.active || !hasOwn(wsState.items, wsState.active)) return;
     const active = wsState.active;
     const previous = wsState.items[active];
+    const revision = ++this.stateRevision;
     const captured = this.captureActiveWorkspace();
-    const previousTabCount = previous ? collectWorkspaceTabs(previous.main).length : 0;
-    const currentTabCount = collectWorkspaceTabs(captured.owned.main).length;
-    if (previous && previousTabCount > 0 && currentTabCount === 0) {
+    if (this.activeBecameEmpty(previous, captured.owned)) {
       await this.delete(active);
       return;
     }
     wsState.items[active] = captured.owned;
     await this.persist();
+    if (this.loadingWorkspace || revision !== this.stateRevision) return;
     await this.writeNativeCopy();
   }
 
-  async load(name: string): Promise<void> {
+  async load(name: string): Promise<boolean> {
     const state = this.getState();
     const wsState = state.workspaces;
-    if (!wsState || this.loadingWorkspace || !hasOwn(wsState.items, name)) return;
-    this.cancelWorkspaceSave();
+    if (!wsState || this.loadingWorkspace || !hasOwn(wsState.items, name)) return false;
     const previous = wsState.active;
     if (name === previous) {
       this.host.requestSaveLayout();
-      return;
+      return true;
     }
-    const owned = wsState.items[name];
-    if (!owned) return;
+    this.cancelWorkspaceSave();
+    if (await this.closeActiveIfEmptied()) {
+      if (this.getState().workspaces?.active === name) {
+        this.host.requestSaveLayout();
+        return true;
+      }
+      return this.load(name);
+    }
+    const currentWs = this.getState().workspaces;
+    if (!currentWs || this.loadingWorkspace || !hasOwn(currentWs.items, name)) return false;
+    const from = currentWs.active;
+    if (name === from) {
+      this.host.requestSaveLayout();
+      return true;
+    }
+    const owned = currentWs.items[name];
+    if (!owned) return false;
+    this.stateRevision += 1;
 
-    const previousRecent = Array.isArray(wsState.recent) ? [...wsState.recent] : undefined;
+    const previousRecent = Array.isArray(currentWs.recent) ? [...currentWs.recent] : undefined;
     let previousLive: OwnedWorkspace | undefined;
     let previousBindings: WorkspaceBindings = new Map(this.bindings);
-    if (previous && hasOwn(wsState.items, previous)) {
+    if (from && hasOwn(currentWs.items, from)) {
       const captured = this.captureActiveWorkspace();
-      wsState.items[previous] = captured.owned;
+      currentWs.items[from] = captured.owned;
       previousLive = captured.owned;
       previousBindings = captured.bindings;
-      this.workspacePaneCache.set(previous, this.host.captureWorkspacePaneStates(captured.bindings));
+      this.workspacePaneCache.set(from, this.host.captureWorkspacePaneStates(captured.bindings));
     }
     const restoreStates = this.workspacePaneCache.get(name);
     this.loadingWorkspace = true;
@@ -276,34 +324,35 @@ export class WorkspaceManager {
       this.bindings = result.bindings;
       this.workspacePaneCache.delete(name);
       const captured = this.captureActiveWorkspace();
-      wsState.items[name] = captured.owned;
-      wsState.active = name;
+      currentWs.items[name] = captured.owned;
+      currentWs.active = name;
       this.touchRecent(name);
       this.host.requestSaveLayout();
       await this.persist();
       await this.writeNativeCopy();
+      return true;
     } catch (err) {
       console.error("omux: failed to load workspace", err);
-      wsState.active = previous ?? "";
-      if (previousRecent) wsState.recent = previousRecent;
-      if (previous && previousLive) {
-        wsState.items[previous] = previousLive;
+      currentWs.active = from ?? "";
+      if (previousRecent) currentWs.recent = previousRecent;
+      if (from && previousLive) {
+        currentWs.items[from] = previousLive;
         try {
           const restored = await this.host.applyWorkspace(
             previousLive,
             previousBindings,
-            this.workspacePaneCache.get(previous),
+            this.workspacePaneCache.get(from),
           );
           this.bindings = restored.bindings;
-          wsState.items[previous] = this.captureActiveWorkspace().owned;
+          currentWs.items[from] = this.captureActiveWorkspace().owned;
         } catch (recoveryErr) {
           console.error("omux: failed to restore workspaces after load error", recoveryErr);
         }
       }
       new Notice(`Failed to load workspace "${name}"`);
+      return false;
     } finally {
-      this.loadingWorkspace = false;
-      this.onChange();
+      this.endWorkspaceOperation();
     }
   }
 
@@ -321,31 +370,41 @@ export class WorkspaceManager {
     if (target) await this.load(target);
   }
 
-  async openTab(workspaceName: string, tabIndex: number): Promise<void> {
+  async openTab(workspaceName: string, tabIndex: number, tabId?: string): Promise<void> {
     const state = this.getState();
     const wsState = state.workspaces;
     if (!wsState || this.loadingWorkspace || !hasOwn(wsState.items, workspaceName)) return;
     if (workspaceName !== wsState.active) await this.load(workspaceName);
     if (this.activeName !== workspaceName) return;
-    const owned = wsState.items[workspaceName];
+    const owned = this.getState().workspaces?.items[workspaceName];
     if (!owned) return;
-    const entry = collectWorkspaceTabEntries(owned.main)[tabIndex];
+    const entries = collectWorkspaceTabEntries(owned.main);
+    const entry = tabId ? entries.find((candidate) => candidate.id === tabId) : entries[tabIndex];
     let leaf = entry?.id ? this.bindings.get(entry.id) : undefined;
-    if (!leaf) leaf = this.host.getOpenMainLeaves()[tabIndex];
+    if (!leaf && !tabId) leaf = this.host.getOpenMainLeaves()[tabIndex];
     if (!leaf) return;
     await this.host.revealAndActivateLeaf(leaf);
   }
 
   async create(rawName: string): Promise<boolean> {
     const name = rawName.trim();
-    const state = this.getState();
-    const wsState = state.workspaces;
+    let state = this.getState();
+    let wsState = state.workspaces;
     if (!wsState || !name || this.loadingWorkspace) return false;
     if (hasOwn(wsState.items, name)) {
       new Notice(`Workspace "${name}" already exists.`);
       return false;
     }
     this.cancelWorkspaceSave();
+    await this.closeActiveIfEmptied();
+    state = this.getState();
+    wsState = state.workspaces;
+    if (!wsState || this.loadingWorkspace) return false;
+    if (hasOwn(wsState.items, name)) {
+      new Notice(`Workspace "${name}" already exists.`);
+      return false;
+    }
+    this.stateRevision += 1;
     const previous = wsState.active;
     const previousRecent = Array.isArray(wsState.recent) ? [...wsState.recent] : undefined;
     let previousLive: OwnedWorkspace | undefined;
@@ -391,8 +450,7 @@ export class WorkspaceManager {
       new Notice(`Failed to create workspace "${name}"`);
       return false;
     } finally {
-      this.loadingWorkspace = false;
-      this.onChange();
+      this.endWorkspaceOperation();
     }
     new Notice(`Created workspace "${name}"`);
     return true;
@@ -409,6 +467,10 @@ export class WorkspaceManager {
       new Notice(`Workspace "${name}" already exists.`);
       return false;
     }
+    this.stateRevision += 1;
+    const previousItems = wsState.items;
+    const previousActive = wsState.active;
+    const previousRecent = wsState.recent;
     const oldKeys = Object.keys(wsState.items);
     const items: Record<string, OwnedWorkspace> = {};
     for (const key of oldKeys) {
@@ -424,8 +486,21 @@ export class WorkspaceManager {
       this.workspacePaneCache.delete(current);
       this.workspacePaneCache.set(name, cachedPaneStates);
     }
-    await this.persist();
-    await this.writeNativeCopy();
+    try {
+      await this.persist();
+      await this.writeNativeCopy();
+    } catch (err) {
+      console.error("omux: failed to rename workspace", err);
+      wsState.items = previousItems;
+      wsState.active = previousActive;
+      wsState.recent = previousRecent;
+      if (cachedPaneStates) {
+        this.workspacePaneCache.delete(name);
+        this.workspacePaneCache.set(current, cachedPaneStates);
+      }
+      new Notice(`Failed to rename workspace "${name}"`);
+      return false;
+    }
     this.onChange();
     new Notice(`Renamed workspace to "${name}"`);
     return true;
@@ -434,6 +509,9 @@ export class WorkspaceManager {
   async reorder(name: string, neighborName: string): Promise<void> {
     const wsState = this.getState().workspaces;
     if (!wsState || name === neighborName || !hasOwn(wsState.items, name) || !hasOwn(wsState.items, neighborName)) return;
+    this.stateRevision += 1;
+    const previousItems = wsState.items;
+    const previousRecent = wsState.recent;
     const recent = this.recentNames;
     const first = recent.indexOf(name);
     const second = recent.indexOf(neighborName);
@@ -442,28 +520,48 @@ export class WorkspaceManager {
       wsState.recent = recent;
     }
     wsState.items = swapRecordKeys(wsState.items, name, neighborName);
-    await this.persist();
-    await this.writeNativeCopy();
+    try {
+      await this.persist();
+      await this.writeNativeCopy();
+    } catch (err) {
+      console.error("omux: failed to reorder workspaces", err);
+      wsState.items = previousItems;
+      wsState.recent = previousRecent;
+      return;
+    }
     this.onChange();
   }
 
-  async delete(name: string): Promise<void> {
+  async delete(name: string): Promise<boolean> {
     const state = this.getState();
     const wsState = state.workspaces;
-    if (!wsState || !hasOwn(wsState.items, name) || this.loadingWorkspace) return;
+    if (!wsState || !hasOwn(wsState.items, name) || this.loadingWorkspace) return false;
     this.cancelWorkspaceSave();
+    this.stateRevision += 1;
     const names = Object.keys(wsState.items);
     const active = wsState.active;
     if (name !== active) {
+      const previousItems = wsState.items;
+      const previousRecent = wsState.recent;
       const remaining = { ...wsState.items };
       delete remaining[name];
       wsState.items = remaining;
+      const cachedPaneStates = this.workspacePaneCache.get(name);
       this.workspacePaneCache.delete(name);
       wsState.recent = this.recentNames.filter((item) => item !== name);
-      await this.persist();
-      await this.writeNativeCopy();
+      try {
+        await this.persist();
+        await this.writeNativeCopy();
+      } catch (err) {
+        console.error("omux: failed to delete workspace", err);
+        wsState.items = previousItems;
+        wsState.recent = previousRecent;
+        if (cachedPaneStates) this.workspacePaneCache.set(name, cachedPaneStates);
+        new Notice(`Failed to close workspace "${name}"`);
+        return false;
+      }
       this.onChange();
-      return;
+      return true;
     }
 
     const previousItemsSnapshot = { ...wsState.items };
@@ -472,6 +570,7 @@ export class WorkspaceManager {
     const rollbackOwned = currentCapture.owned;
     const rollbackBindings = currentCapture.bindings;
     wsState.items[name] = rollbackOwned;
+    this.workspacePaneCache.set(name, this.host.captureWorkspacePaneStates(rollbackBindings));
     const index = names.indexOf(name);
     const remainingNames = names.filter((item) => item !== name);
 
@@ -492,12 +591,13 @@ export class WorkspaceManager {
         await this.persist();
         await this.writeNativeCopy();
         new Notice(`Closed workspace "${name}" (started "${fresh}")`);
+        return true;
       } else {
         let next = names[(index + 1) % names.length];
         if (!next || next === name || !hasOwn(wsState.items, next)) next = remainingNames[0];
-        if (!next) return;
+        if (!next) return false;
         const nextOwned = wsState.items[next];
-        if (!nextOwned) return;
+        if (!nextOwned) return false;
         const restoreStates = this.workspacePaneCache.get(next);
         const result = await this.host.applyWorkspace(nextOwned, this.bindings, restoreStates);
         this.bindings = result.bindings;
@@ -515,6 +615,7 @@ export class WorkspaceManager {
         await this.persist();
         await this.writeNativeCopy();
         new Notice(`Closed workspace "${name}"`);
+        return true;
       }
     } catch (err) {
       console.error("omux: failed to delete workspace", err);
@@ -522,16 +623,20 @@ export class WorkspaceManager {
       wsState.active = name;
       if (previousRecent) wsState.recent = previousRecent;
       try {
-        const restored = await this.host.applyWorkspace(rollbackOwned, rollbackBindings);
+        const restored = await this.host.applyWorkspace(
+          rollbackOwned,
+          rollbackBindings,
+          this.workspacePaneCache.get(name),
+        );
         this.bindings = restored.bindings;
         wsState.items[name] = this.captureActiveWorkspace().owned;
       } catch (recoveryErr) {
         console.error("omux: failed to restore workspace after delete error", recoveryErr);
       }
       new Notice(`Failed to close workspace "${name}"`);
+      return false;
     } finally {
-      this.loadingWorkspace = false;
-      this.onChange();
+      this.endWorkspaceOperation();
     }
   }
 
@@ -540,6 +645,7 @@ export class WorkspaceManager {
     const wsState = state.workspaces;
     if (!wsState || this.loadingWorkspace || !hasOwn(wsState.items, workspaceName) || !tabId) return false;
     this.cancelWorkspaceSave();
+    this.stateRevision += 1;
     const active = wsState.active;
     if (active === workspaceName) {
       const captured = this.captureActiveWorkspace();
@@ -584,8 +690,7 @@ export class WorkspaceManager {
       }
       return false;
     } finally {
-      this.loadingWorkspace = false;
-      this.onChange();
+      this.endWorkspaceOperation();
     }
   }
 
@@ -608,6 +713,7 @@ export class WorkspaceManager {
       return false;
     }
     this.cancelWorkspaceSave();
+    this.stateRevision += 1;
     const active = wsState.active;
     const affectedActive = active === sourceName || active === targetName;
     if (affectedActive) {
@@ -664,8 +770,7 @@ export class WorkspaceManager {
       }
       return false;
     } finally {
-      this.loadingWorkspace = false;
-      this.onChange();
+      this.endWorkspaceOperation();
     }
   }
 
@@ -681,12 +786,14 @@ export class WorkspaceManager {
     if (!wsState || this.loadingWorkspace) return false;
     const active = wsState.active;
     if (!active || targetName === active || !hasOwn(wsState.items, targetName)) return false;
+    this.cancelWorkspaceSave();
     const leaf = this.host.getMostRecentMainLeaf();
     if (!leaf) {
       new Notice("No main tab to move.");
       return false;
     }
-    this.cancelWorkspaceSave();
+    this.stateRevision += 1;
+    const previousKeys = Object.keys(wsState.items);
     const capturedSource = this.captureActiveWorkspace();
     wsState.items[active] = capturedSource.owned;
     const sourceOwned = wsState.items[active];
@@ -702,6 +809,8 @@ export class WorkspaceManager {
     if (!sourceLeafId) return false;
     const previousSource = deepClone(sourceOwned);
     const previousTarget = deepClone(targetOwned);
+    const previousActive = active;
+    const previousRecent = Array.isArray(wsState.recent) ? [...wsState.recent] : undefined;
     const previousBindings = new Map(this.bindings);
     const movedLeafState = this.host.captureLeafPaneState(leaf);
     const moved = moveLeafBetweenTrees(sourceOwned.main, targetOwned.main, sourceLeafId);
@@ -709,6 +818,7 @@ export class WorkspaceManager {
       new Notice("Failed to move current tab.");
       return false;
     }
+    const sourceEmpty = collectWorkspaceTabs(moved.source).length === 0;
     sourceOwned.main = moved.source;
     sourceOwned.activeLeafId = resolveActiveLeafId(
       moved.source,
@@ -721,11 +831,22 @@ export class WorkspaceManager {
       targetStates.set(moved.movedLeafId, movedLeafState);
       this.workspacePaneCache.set(targetName, targetStates);
     }
+    if (sourceEmpty) {
+      const remaining = { ...wsState.items };
+      delete remaining[active];
+      wsState.items = remaining;
+      wsState.active = targetName;
+      this.touchRecent(targetName);
+    }
     this.loadingWorkspace = true;
     try {
-      const result = await this.host.applyWorkspace(sourceOwned, this.bindings);
+      const appliedOwned = sourceEmpty ? wsState.items[targetName] : wsState.items[active];
+      if (!appliedOwned) return false;
+      const restoreStates = sourceEmpty ? this.workspacePaneCache.get(targetName) : undefined;
+      const result = await this.host.applyWorkspace(appliedOwned, this.bindings, restoreStates);
       this.bindings = result.bindings;
-      wsState.items[active] = this.captureActiveWorkspace().owned;
+      if (sourceEmpty) this.workspacePaneCache.delete(targetName);
+      wsState.items[wsState.active] = this.captureActiveWorkspace().owned;
       this.host.requestSaveLayout();
       await this.persist();
       await this.writeNativeCopy();
@@ -733,8 +854,17 @@ export class WorkspaceManager {
       return true;
     } catch (err) {
       console.error("omux: failed to move tab to workspace", err);
-      wsState.items[active] = previousSource;
-      wsState.items[targetName] = previousTarget;
+      const restoredItems: Record<string, OwnedWorkspace> = {};
+      for (const key of previousKeys) {
+        if (key === active) restoredItems[key] = previousSource;
+        else if (key === targetName) restoredItems[key] = previousTarget;
+        else if (hasOwn(wsState.items, key)) restoredItems[key] = wsState.items[key] as OwnedWorkspace;
+      }
+      if (!hasOwn(restoredItems, active)) restoredItems[active] = previousSource;
+      wsState.items = restoredItems;
+      wsState.active = previousActive;
+      if (previousRecent) wsState.recent = previousRecent;
+      else delete wsState.recent;
       if (movedLeafState) {
         const targetStates = this.workspacePaneCache.get(targetName);
         targetStates?.delete(moved.movedLeafId);
@@ -749,8 +879,7 @@ export class WorkspaceManager {
       new Notice("Failed to move current tab.");
       return false;
     } finally {
-      this.loadingWorkspace = false;
-      this.onChange();
+      this.endWorkspaceOperation();
     }
   }
 }
