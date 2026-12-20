@@ -190,12 +190,12 @@ assert.equal(namesById["sidebar:previous"], "Previous Sidebar");
 assert.equal(namesById["pane:open-picker"], "Open Pane…");
 // Picker keybind options resolve defaults and validate fallbacks.
 const deleteBind = mod.resolvePickerKeybind("delete", "");
-assert.equal(deleteBind.id, "both");
+assert.equal(deleteBind.id, "ctrl-backspace");
 assert.deepEqual(
   deleteBind.specs.map((spec) => `${spec.modifiers.join("+")}:${spec.key}`),
-  ["Ctrl:Backspace", "Alt:X"],
+  ["Ctrl:Backspace"],
 );
-assert.equal(mod.resolvePickerKeybind("delete", "missing").id, "both");
+assert.equal(mod.resolvePickerKeybind("delete", "missing").id, "ctrl-backspace");
 assert.equal(mod.resolvePickerKeybind("delete", "alt-x").hint, "alt x");
 
 // CycleQueue serializes rapid Next hits and reports planned targets in order.

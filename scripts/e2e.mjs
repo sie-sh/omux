@@ -1194,7 +1194,7 @@ try {
     };
   `);
   assert(baseMode.breadcrumb === "base - go anywhere" && baseMode.workspaces > 0 && baseMode.tabs > 0 && baseMode.presets > 0 && baseMode.panes > 0, `unified base go anywhere rows wrong: ${JSON.stringify(baseMode)}`);
-  assert(baseMode.symbols.map((entry) => entry.symbol).join("") === ">@!#", `available base picker symbols should be at far right of picker text: ${JSON.stringify(baseMode.symbols)}`);
+  assert(baseMode.symbols.map((entry) => entry.symbol).join("") === ">@!", `available base picker symbols should be at far right of picker text: ${JSON.stringify(baseMode.symbols)}`);
   assert(baseMode.symbols.every((entry) => entry.label && !/\s/.test(entry.label)), `picker symbol annotations should be one word: ${JSON.stringify(baseMode.symbols)}`);
   assert(baseMode.instructions.includes("sort: recent") && baseMode.instructions.includes("reorder") && baseMode.instructions.includes("rename") && baseMode.instructions.includes("delete"), `base go anywhere should include picker binds: ${baseMode.instructions}`);
   assert(baseMode.closeOpacity === "0", `row close x should stay hidden until hover: ${baseMode.closeOpacity}`);
@@ -1214,16 +1214,25 @@ try {
   await setPromptValue("");
   await setPromptValue("@");
   await waitFor(async () => (await breadcrumb()) === "base - @ workspace", 5000, "workspace trigger");
-  const workspaceMode = await evalJs(`return { value: document.querySelector(".prompt-input")?.value ?? "x", workspaces: document.querySelectorAll(".omux-workspace-row").length, tabs: document.querySelectorAll(".omux-go-tab").length, symbols: document.querySelectorAll(".omux-picker-symbol").length };`);
-  assert(workspaceMode.value === "" && workspaceMode.workspaces > 0 && workspaceMode.tabs > 0 && workspaceMode.symbols === 0, `workspace mode wrong: ${JSON.stringify(workspaceMode)}`);
-  await pressKey("Backspace", "Backspace", 8);
-  await waitFor(async () => (await breadcrumb()) === "base - go anywhere", 5000, "backspace pops workspace mode");
+  const workspaceMode = await evalJs(`return {
+    value: document.querySelector(".prompt-input")?.value ?? "x",
+    workspaces: document.querySelectorAll(".omux-workspace-row").length,
+    tabs: document.querySelectorAll(".omux-go-tab").length,
+    symbols: [...document.querySelectorAll(".omux-picker-symbol")].map(e => ({
+      symbol: e.querySelector(".omux-picker-symbol-char")?.textContent ?? "",
+      label: e.querySelector(".omux-picker-symbol-label")?.textContent ?? "",
+    })),
+  };`);
+  assert(workspaceMode.value === "" && workspaceMode.workspaces > 0 && workspaceMode.tabs > 0, `workspace mode wrong: ${JSON.stringify(workspaceMode)}`);
+  assert(workspaceMode.symbols.length === 1 && workspaceMode.symbols[0].symbol === "#" && workspaceMode.symbols[0].label === "workspaces", `workspace mode should offer nested workspaces-only symbol: ${JSON.stringify(workspaceMode.symbols)}`);
   await setPromptValue("#");
-  await waitFor(async () => (await breadcrumb()) === "base - # workspace / preset", 5000, "workspace / preset trigger");
-  const workspacePresetMode = await evalJs(`return { value: document.querySelector(".prompt-input")?.value ?? "x", workspaces: document.querySelectorAll(".omux-workspace-row").length, presets: document.querySelectorAll(".omux-preset-row").length, tabs: document.querySelectorAll(".omux-go-tab").length, panes: document.querySelectorAll(".omux-go-sidebar-pane").length };`);
-  assert(workspacePresetMode.value === "" && workspacePresetMode.workspaces > 0 && workspacePresetMode.presets > 0 && workspacePresetMode.tabs === 0 && workspacePresetMode.panes === 0, `workspace / preset mode wrong: ${JSON.stringify(workspacePresetMode)}`);
+  await waitFor(async () => (await breadcrumb()) === "base - @ workspace - # workspaces only", 5000, "workspaces-only trigger nested under workspace");
+  const workspaceOnlyMode = await evalJs(`return { value: document.querySelector(".prompt-input")?.value ?? "x", workspaces: document.querySelectorAll(".omux-workspace-row").length, tabs: document.querySelectorAll(".omux-go-tab").length, presets: document.querySelectorAll(".omux-preset-row").length, panes: document.querySelectorAll(".omux-go-sidebar-pane").length };`);
+  assert(workspaceOnlyMode.value === "" && workspaceOnlyMode.workspaces > 0 && workspaceOnlyMode.tabs === 0 && workspaceOnlyMode.presets === 0 && workspaceOnlyMode.panes === 0, `workspaces only mode wrong: ${JSON.stringify(workspaceOnlyMode)}`);
   await pressKey("Backspace", "Backspace", 8);
-  await waitFor(async () => (await breadcrumb()) === "base - go anywhere", 5000, "backspace pops workspace / preset mode");
+  await waitFor(async () => (await breadcrumb()) === "base - @ workspace" && (await evalJs(`return document.querySelectorAll(".omux-go-tab").length;`)) > 0, 5000, "backspace pops workspaces-only to workspace");
+  await pressKey("Backspace", "Backspace", 8);
+  await waitFor(async () => (await breadcrumb()) === "base - go anywhere", 5000, "backspace pops workspace mode to base");
   await setPromptValue("!");
   await waitFor(async () => (await breadcrumb()) === "base - ! sidebar", 5000, "sidebar trigger");
   const sidebarMode = await evalJs(`return {
@@ -1262,14 +1271,14 @@ try {
     const changed = p.getPickerKeybind("delete");
     return { before, changed };
   `);
-  assert(keybindSetting.before === "both" && keybindSetting.changed === "alt-x", `picker keybind setting did not update: ${JSON.stringify(keybindSetting)}`);
+  assert(keybindSetting.before === "ctrl-backspace" && keybindSetting.changed === "alt-x", `picker keybind setting did not update: ${JSON.stringify(keybindSetting)}`);
   await runCommand("omux:go-anywhere:open-picker");
   const changedInstructions = await waitFor(async () => {
     const text = await evalJs(`return document.querySelector(".prompt-instructions")?.innerText ?? "";`);
     return text.includes("alt x") && !text.includes("ctrl ⌫") ? text : null;
   }, 5000, "cursor keybind instructions reflect configured delete binding");
   await closePrompt();
-  await evalJs(`await app.plugins.plugins.omux.setPickerKeybind("delete", "both"); return true;`);
+  await evalJs(`await app.plugins.plugins.omux.setPickerKeybind("delete", "ctrl-backspace"); return true;`);
   const settingsSubmenu = await evalJs(`
     const setting = app.setting;
     setting.openTabById("omux");
@@ -1284,12 +1293,13 @@ try {
       summary: details?.querySelector("summary")?.textContent ?? "",
       selectCount: selects.length,
       deleteOptions: selects[2] ? [...selects[2].options].map((option) => option.textContent) : [],
+      deleteValue: selects[2]?.value ?? "",
     };
     setting.close();
     return state;
   `);
   assert(settingsSubmenu.exists && settingsSubmenu.summary === "Picker keybinds" && settingsSubmenu.selectCount === 5, `settings picker keybinds submenu wrong: ${JSON.stringify(settingsSubmenu)}`);
-  assert(settingsSubmenu.deleteOptions.includes("Alt+X") && settingsSubmenu.deleteOptions.includes("Ctrl+Backspace"), `delete keybind options missing: ${JSON.stringify(settingsSubmenu)}`);
+  assert(settingsSubmenu.deleteOptions.includes("Alt+X") && settingsSubmenu.deleteOptions.includes("Ctrl+Backspace") && settingsSubmenu.deleteValue === "ctrl-backspace", `delete keybind options/default wrong: ${JSON.stringify(settingsSubmenu)}`);
   const beforeSearchRoute = await evalJs(`
     const p = app.plugins.plugins.omux;
     const activeSidebar = p.sidebars.activePresetName;
@@ -1320,7 +1330,7 @@ try {
   await evalJs(`await app.plugins.plugins.omux.sidebars.select("work"); return true;`);
   await waitFor(async () => (await evalJs(`return app.plugins.plugins.omux.sidebars.activePresetName;`)) === "work", 8000, "restore work sidebar after search route");
   pass("Global search shortcut opens Search in the preset containing it without mutating the active preset", JSON.stringify({ from: beforeSearchRoute.activeSidebar, to: searchRouted.activeSidebar, activeView: searchRouted.activeView, workspace: searchRouted.activeWs }));
-  pass("Unified picker supports base/actions/workspace/sidebar/workspace-preset/individual modes with symbols and backspace breadcrumbs", JSON.stringify({ base: { symbols: baseMode.symbols, closeOpacity: baseMode.closeOpacity }, searchFocus, keybindSetting, keybindSubmenu: { summary: settingsSubmenu.summary, selectCount: settingsSubmenu.selectCount, deleteOptions: settingsSubmenu.deleteOptions }, workspaceMode, workspacePresetMode, sidebarMode, individualMode, actions: { count: actionsState.count }, changedInstructions: changedInstructions.split("\n").slice(-3) }));
+  pass("Unified picker supports base/actions/workspace/sidebar/workspace-preset/individual modes with symbols and backspace breadcrumbs", JSON.stringify({ base: { symbols: baseMode.symbols, closeOpacity: baseMode.closeOpacity }, searchFocus, keybindSetting, keybindSubmenu: { summary: settingsSubmenu.summary, selectCount: settingsSubmenu.selectCount, deleteOptions: settingsSubmenu.deleteOptions, deleteValue: settingsSubmenu.deleteValue }, workspaceMode, workspaceOnlyMode, sidebarMode, individualMode, actions: { count: actionsState.count }, changedInstructions: changedInstructions.split("\n").slice(-3) }));
 
   // Picker tab actions: Alt+Up/Down moves tabs across workspaces; row x closes tab or deletes workspace.
   await evalJs(`
@@ -1339,6 +1349,7 @@ try {
   await waitWorkspace("research");
   const tempTabs = await evalJs(`const p=app.plugins.plugins.omux; return {a:p.workspaces.getTabs("pick-a").map(t=>t.title), b:p.workspaces.getTabs("pick-b").map(t=>t.title)};`);
   assert(tempTabs.a.join(",") === "TabOne" && tempTabs.b.join(",") === "TabTwo", `temp tab workspaces setup failed: ${JSON.stringify(tempTabs)}`);
+  await evalJs(`await app.plugins.plugins.omux.setPickerKeybind("delete", "alt-x"); return true;`);
   await runCommand("omux:go-anywhere:open-picker");
   await setPromptValue("@");
   await waitFor(async () => (await breadcrumb()) === "base - @ workspace", 5000, "workspace mode for tab actions");
@@ -1378,9 +1389,9 @@ try {
     return !names.includes("pick-a") ? names : null;
   }, 8000, "workspace row x deleted workspace");
   await closePrompt();
-  await evalJs(`const p=app.plugins.plugins.omux; if (p.workspaces.names.includes("pick-b")) await p.workspaces.delete("pick-b"); await p.workspaces.load("research"); return true;`);
+  await evalJs(`const p=app.plugins.plugins.omux; await p.setPickerKeybind("delete", "ctrl-backspace"); if (p.workspaces.names.includes("pick-b")) await p.workspaces.delete("pick-b"); await p.workspaces.load("research"); return true;`);
   await waitWorkspace("research");
-  pass("Picker Alt+Up/Down moves tabs across workspaces; Alt+X closes tab, row x deletes workspace", JSON.stringify({ moved: "TabOne", remainingPickB: "TabTwo" }));
+  pass("Picker Alt+Up/Down moves tabs across workspaces; Alt+X override closes tab, row x deletes workspace", JSON.stringify({ moved: "TabOne", remainingPickB: "TabTwo" }));
 
   // Pane picker mode: recency sort + Alt+Up/Down reorder, no rename/delete.
   await runCommand("omux:pane:open-picker");

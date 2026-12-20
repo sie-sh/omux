@@ -80,7 +80,7 @@ export const PICKER_KEYBIND_CONTROLS: PickerKeybindControl[] = [
     action: "delete",
     name: "Delete",
     description: "Close the selected tab or delete the selected workspace/sidebar preset.",
-    defaultOptionId: "both",
+    defaultOptionId: "ctrl-backspace",
     options: [
       {
         id: "both",

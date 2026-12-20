@@ -130,7 +130,7 @@ export default class OmuxPlugin extends Plugin {
   }
 
   openWorkspacePicker(): void {
-    new UnifiedPickerModal(this, { initialModes: ["workspaceOnly"] }).open();
+    new UnifiedPickerModal(this, { initialModes: ["workspace", "workspaceOnly"] }).open();
   }
 
   newWorkspace(): void {
@@ -138,7 +138,7 @@ export default class OmuxPlugin extends Plugin {
   }
 
   moveCurrentTabToWorkspace(): void {
-    new UnifiedPickerModal(this, { initialModes: ["workspaceOnly"], moveTab: true }).open();
+    new UnifiedPickerModal(this, { initialModes: ["workspace", "workspaceOnly"], moveTab: true }).open();
   }
 
   openRenameWorkspaceModal(targetName?: string): void {

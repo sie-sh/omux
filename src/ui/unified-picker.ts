@@ -15,7 +15,6 @@ export type PickerModeKey =
   | "workspaceOnly"
   | "sidebar"
   | "sidebarOnly"
-  | "workspacePreset"
   | "panePicker";
 
 export interface UnifiedPickerOptions {
@@ -54,7 +53,10 @@ const BASE_PICKER_SYMBOLS: Array<{ symbol: string; label: string }> = [
   { symbol: ">", label: "actions" },
   { symbol: "@", label: "workspace" },
   { symbol: "!", label: "sidebar" },
-  { symbol: "#", label: "both" },
+];
+
+const WORKSPACE_PICKER_SYMBOLS: Array<{ symbol: string; label: string }> = [
+  { symbol: "#", label: "workspaces" },
 ];
 
 const SIDEBAR_PICKER_SYMBOLS: Array<{ symbol: string; label: string }> = [
@@ -195,8 +197,10 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       if (ch === ">") return ["actions"];
       if (ch === "@") return ["workspace"];
       if (ch === "!") return ["sidebar"];
-      if (ch === "#") return ["workspacePreset"];
       return null;
+    }
+    if ((mode === "workspace" || mode === "workspaceOnly") && ch === "#") {
+      return ["workspace", "workspaceOnly"];
     }
     if ((mode === "sidebar" || mode === "sidebarOnly") && ch === "$") {
       return ["sidebar", "panePicker"];
@@ -264,13 +268,12 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       case "actions":
         return "base - > omux actions";
       case "workspace":
-      case "workspaceOnly":
         return "base - @ workspace";
+      case "workspaceOnly":
+        return "base - @ workspace - # workspaces only";
       case "sidebar":
       case "sidebarOnly":
         return "base - ! sidebar";
-      case "workspacePreset":
-        return "base - # workspace / preset";
       case "panePicker":
         return "base - ! sidebar - $ individual";
     }
@@ -284,9 +287,11 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       const entries =
         mode === "base"
           ? BASE_PICKER_SYMBOLS
-          : mode === "sidebar" || mode === "sidebarOnly"
-            ? SIDEBAR_PICKER_SYMBOLS
-            : [];
+          : mode === "workspace" || mode === "workspaceOnly"
+            ? WORKSPACE_PICKER_SYMBOLS
+            : mode === "sidebar" || mode === "sidebarOnly"
+              ? SIDEBAR_PICKER_SYMBOLS
+              : [];
       for (const entry of entries) {
         const symbol = document.createElement("span");
         symbol.className = "omux-picker-symbol";
@@ -319,8 +324,6 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
         return "Sidebar anywhere…";
       case "sidebarOnly":
         return "Select sidebar preset… (type a new name to create)";
-      case "workspacePreset":
-        return "Workspace or sidebar preset…";
       case "panePicker":
         return "Pick a sidebar pane to add…";
       default:
@@ -340,8 +343,6 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       case "sidebar":
       case "sidebarOnly":
         return "No sidebar presets";
-      case "workspacePreset":
-        return "No workspaces or sidebar presets";
       case "panePicker":
         return "No available panes";
       default:
@@ -393,18 +394,15 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       (mode === "workspace" ||
         mode === "workspaceOnly" ||
         mode === "sidebar" ||
-        mode === "sidebarOnly" ||
-        mode === "workspacePreset");
+        mode === "sidebarOnly");
     if (management) {
       const isWorkspace = mode === "workspace" || mode === "workspaceOnly";
       const kind = isWorkspace ? "workspace" : "sidebar preset";
       const openPurpose = mode === "workspaceOnly" || mode === "sidebarOnly"
         ? "switch or create"
-        : mode === "workspacePreset"
-          ? "open"
-          : isWorkspace
-            ? "switch or create"
-            : "select or create";
+        : isWorkspace
+          ? "switch or create"
+          : "select or create";
       this.setInstructions([
         { command: "↵", purpose: openPurpose },
         { command: sortHint, purpose: `sort: ${this.sortMode}` },
@@ -533,11 +531,6 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       const includePanes = mode === "sidebar";
       for (const name of this.orderedPresetNames()) this.addPresetBlock(items, name, includePanes);
       items.push({ kind: "newPreset", label: "New sidebar preset" });
-      return items;
-    }
-    if (mode === "workspacePreset") {
-      for (const name of this.orderedWorkspaceNames()) this.addWorkspaceBlock(items, name, false);
-      for (const name of this.orderedPresetNames()) this.addPresetBlock(items, name, false);
       return items;
     }
     return items;
@@ -680,8 +673,11 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       title.createSpan({ cls: "omux-workspace-stacked", text: "stacked" });
     }
     if (active) title.createSpan({ cls: "flair mod-pop", text: "active" });
-    if (item.kind === "workspace") this.workspaceDetails(main, name);
-    else this.presetDetails(main, name);
+    if (item.kind === "workspace") {
+      if (this.currentMode() !== "workspace") this.workspaceDetails(main, name);
+    } else if (this.currentMode() !== "sidebar") {
+      this.presetDetails(main, name);
+    }
     this.appendCloseButton(el, `Delete ${noun} ${name}`, () => void this.deleteItem(item));
   }
 
