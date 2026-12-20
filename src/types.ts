@@ -1,3 +1,5 @@
+import type { PickerKeybindAction } from "./core/picker-keybinds";
+
 export interface WorkspaceTab {
   title: string;
   type: string;
@@ -57,6 +59,7 @@ export interface SidebarPreset {
 export interface OmuxSettings {
   uniqueSidebarPanes?: boolean;
   showNavigationHud?: boolean;
+  pickerKeybinds?: Partial<Record<PickerKeybindAction, string>>;
   /** Legacy setting key from earlier versions. */
   autoSelectSidebarWithPane?: boolean;
 }

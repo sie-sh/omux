@@ -610,6 +610,32 @@ export class ObsidianHost {
   }
 
 
+  hookGlobalSearch(
+    interceptor: (proceed: () => unknown) => unknown,
+  ): () => void {
+    const internal = (this.app as unknown as {
+      internalPlugins?: {
+        getEnabledPluginById?: (id: string) => unknown;
+      };
+    }).internalPlugins;
+    const searchPlugin = internal?.getEnabledPluginById?.("global-search") as
+      | { openGlobalSearch?: (...args: unknown[]) => unknown }
+      | null
+      | undefined;
+    if (!searchPlugin || typeof searchPlugin.openGlobalSearch !== "function") {
+      return () => {};
+    }
+    const original = searchPlugin.openGlobalSearch;
+    const wrapper = (...args: unknown[]): unknown =>
+      interceptor(() => original.apply(searchPlugin, args));
+    searchPlugin.openGlobalSearch = wrapper;
+    return () => {
+      if (searchPlugin.openGlobalSearch === wrapper) {
+        searchPlugin.openGlobalSearch = original;
+      }
+    };
+  }
+
   async revealSidebarPane(type: string, orderedSides: Array<"left" | "right">): Promise<boolean> {
     const ws = this.ws;
     for (const side of orderedSides) {

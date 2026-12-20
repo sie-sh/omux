@@ -12,6 +12,7 @@ import {
   collectSidebarViewTypes,
 } from "../core/sidebars";
 import type { ObsidianHost } from "../host/obsidian-host";
+import { CycleQueue } from "../core/cycle-queue";
 
 function samePreset(a: SidebarPreset, b: SidebarPreset): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
@@ -20,16 +21,21 @@ function samePreset(a: SidebarPreset, b: SidebarPreset): boolean {
 export class SidebarManager {
   private dataSaveTimer: number | null = null;
   private applyingSidebar = false;
-  private pendingCycleDeltas: number[] = [];
-  private plannedCycleTarget: string | null = null;
-  private cyclingSidebar = false;
+  private cycleQueue: CycleQueue;
 
   constructor(
     private host: ObsidianHost,
     private getState: () => OmuxData,
     private persist: () => Promise<void>,
     private onChange: () => void,
-  ) {}
+  ) {
+    this.cycleQueue = new CycleQueue({
+      getNames: () => this.presetNames,
+      getActive: () => this.activePresetName,
+      run: (name) => this.select(name),
+      isBusy: () => this.applyingSidebar,
+    });
+  }
 
   get isApplying(): boolean {
     return this.applyingSidebar;
@@ -178,8 +184,16 @@ export class SidebarManager {
     return false;
   }
 
-  private presetHasType(preset: SidebarPreset, type: string): boolean {
+  presetHasType(preset: SidebarPreset | undefined, type: string): boolean {
+    if (!preset) return false;
     return collectSidebarViewTypes(preset.left).includes(type) || collectSidebarViewTypes(preset.right).includes(type);
+  }
+
+  findPresetWithPane(type: string, excludeName?: string): string | undefined {
+    if (Platform.isMobile) return undefined;
+    return this.recentPresetNames.find(
+      (name) => name !== excludeName && this.presetHasType(this.getPreset(name), type),
+    );
   }
 
   private captureCurrentSidebarPreset(): SidebarPreset {
@@ -476,46 +490,7 @@ export class SidebarManager {
     delta: number,
     onPlanned?: (info: { target: string; exited: string }) => void,
   ): Promise<void> {
-    const names = this.presetNames;
-    if (names.length === 0) return;
-    const stepFrom = (current: string): string | undefined => {
-      const index = Math.max(0, names.indexOf(current));
-      return names[(index + delta + names.length) % names.length];
-    };
-    if (this.cyclingSidebar) {
-      const plannedCurrent =
-        this.plannedCycleTarget && names.includes(this.plannedCycleTarget)
-          ? this.plannedCycleTarget
-          : this.activePresetName;
-      const target = stepFrom(plannedCurrent);
-      if (!target) return;
-      this.plannedCycleTarget = target;
-      this.pendingCycleDeltas.push(delta);
-      onPlanned?.({ target, exited: plannedCurrent });
-      return;
-    }
-    const before = this.activePresetName;
-    const target = stepFrom(before);
-    if (!target) return;
-    this.plannedCycleTarget = target;
-    onPlanned?.({ target, exited: before });
-    this.cyclingSidebar = true;
-    try {
-      await this.select(target);
-      while (this.pendingCycleDeltas.length > 0) {
-        const step = this.pendingCycleDeltas.shift();
-        if (step === undefined) continue;
-        const namesNow = this.presetNames;
-        if (namesNow.length === 0) break;
-        const current = this.activePresetName;
-        const currentIndex = Math.max(0, namesNow.indexOf(current));
-        const next = namesNow[(currentIndex + step + namesNow.length) % namesNow.length];
-        if (next && next !== current) await this.select(next);
-      }
-    } finally {
-      this.cyclingSidebar = false;
-      this.plannedCycleTarget = null;
-    }
+    await this.cycleQueue.cycle(delta, onPlanned);
   }
 
   private async applyCandidate(

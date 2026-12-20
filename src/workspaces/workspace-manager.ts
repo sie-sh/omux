@@ -19,22 +19,28 @@ import {
 } from "../core/workspaces";
 import type { ObsidianHost, WorkspaceBindings } from "../host/obsidian-host";
 import type { CapturedPaneState } from "../host/pane-state";
+import { CycleQueue } from "../core/cycle-queue";
 
 export class WorkspaceManager {
   private loadingWorkspace = false;
   private workspaceSaveTimer: number | null = null;
   private workspacePaneCache = new Map<string, Map<string, CapturedPaneState>>();
   private bindings: WorkspaceBindings = new Map();
-  private pendingCycleDeltas: number[] = [];
-  private plannedCycleTarget: string | null = null;
-  private cyclingWorkspace = false;
+  private cycleQueue: CycleQueue;
 
   constructor(
     private host: ObsidianHost,
     private getState: () => OmuxData,
     private persist: () => Promise<void>,
     private onChange: () => void,
-  ) {}
+  ) {
+    this.cycleQueue = new CycleQueue({
+      getNames: () => this.names,
+      getActive: () => this.activeName,
+      run: (name) => this.load(name),
+      isBusy: () => this.loadingWorkspace,
+    });
+  }
 
   get isLoading(): boolean {
     return this.loadingWorkspace;
@@ -305,48 +311,7 @@ export class WorkspaceManager {
     delta: number,
     onPlanned?: (info: { target: string; exited: string }) => void,
   ): Promise<void> {
-    const names = this.names;
-    if (names.length === 0) return;
-    if (this.cyclingWorkspace) {
-      const plannedCurrent =
-        this.plannedCycleTarget && names.includes(this.plannedCycleTarget)
-          ? this.plannedCycleTarget
-          : this.activeName;
-      const plannedIndex = Math.max(0, names.indexOf(plannedCurrent));
-      const target = names[(plannedIndex + delta + names.length) % names.length];
-      if (!target) return;
-      this.plannedCycleTarget = target;
-      this.pendingCycleDeltas.push(delta);
-      onPlanned?.({ target, exited: plannedCurrent });
-      return;
-    }
-    const before = this.activeName;
-    const index = Math.max(0, names.indexOf(before));
-    const target = names[(index + delta + names.length) % names.length];
-    if (!target) return;
-    this.cyclingWorkspace = true;
-    this.plannedCycleTarget = target;
-    onPlanned?.({ target, exited: before });
-    try {
-      while (this.loadingWorkspace) await new Promise((resolve) => setTimeout(resolve, 16));
-      await this.load(target);
-      while (this.pendingCycleDeltas.length > 0) {
-        const step = this.pendingCycleDeltas.shift();
-        if (step === undefined) continue;
-        const namesNow = this.names;
-        if (namesNow.length === 0) break;
-        const current = this.activeName;
-        const currentIndex = Math.max(0, namesNow.indexOf(current));
-        const next = namesNow[(currentIndex + step + namesNow.length) % namesNow.length];
-        if (next && next !== current) {
-          while (this.loadingWorkspace) await new Promise((resolve) => setTimeout(resolve, 16));
-          await this.load(next);
-        }
-      }
-    } finally {
-      this.cyclingWorkspace = false;
-      this.plannedCycleTarget = null;
-    }
+    await this.cycleQueue.cycle(delta, onPlanned);
   }
 
   async loadMostRecent(): Promise<void> {

@@ -1,0 +1,75 @@
+export interface CycleQueueOptions {
+  getNames: () => string[];
+  getActive: () => string;
+  run: (name: string) => Promise<void>;
+  isBusy?: () => boolean;
+}
+
+/**
+ * Serializes Next/Previous hits so rapid repeats are never dropped, and reports
+ * the planned target/exited item immediately for the navigation HUD.
+ */
+export class CycleQueue {
+  private pendingDeltas: number[] = [];
+  private plannedTarget: string | null = null;
+  private cycling = false;
+
+  constructor(private options: CycleQueueOptions) {}
+
+  async cycle(
+    delta: number,
+    onPlanned?: (info: { target: string; exited: string }) => void,
+  ): Promise<void> {
+    const names = this.options.getNames();
+    if (names.length === 0) return;
+    const stepFrom = (current: string, list: string[]): string | undefined => {
+      const index = Math.max(0, list.indexOf(current));
+      return list[(index + delta + list.length) % list.length];
+    };
+    if (this.cycling) {
+      const plannedCurrent =
+        this.plannedTarget && names.includes(this.plannedTarget)
+          ? this.plannedTarget
+          : this.options.getActive();
+      const target = stepFrom(plannedCurrent, names);
+      if (!target) return;
+      this.plannedTarget = target;
+      this.pendingDeltas.push(delta);
+      onPlanned?.({ target, exited: plannedCurrent });
+      return;
+    }
+    const before = this.options.getActive();
+    const target = stepFrom(before, names);
+    if (!target) return;
+    this.cycling = true;
+    this.plannedTarget = target;
+    onPlanned?.({ target, exited: before });
+    try {
+      await this.waitForIdle();
+      await this.options.run(target);
+      while (this.pendingDeltas.length > 0) {
+        const step = this.pendingDeltas.shift();
+        if (step === undefined) continue;
+        const namesNow = this.options.getNames();
+        if (namesNow.length === 0) break;
+        const current = this.options.getActive();
+        const currentIndex = Math.max(0, namesNow.indexOf(current));
+        const next = namesNow[(currentIndex + step + namesNow.length) % namesNow.length];
+        if (next && next !== current) {
+          await this.waitForIdle();
+          await this.options.run(next);
+        }
+      }
+    } finally {
+      this.cycling = false;
+      this.plannedTarget = null;
+      this.pendingDeltas = [];
+    }
+  }
+
+  private async waitForIdle(): Promise<void> {
+    while (this.options.isBusy?.()) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 16));
+    }
+  }
+}

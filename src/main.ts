@@ -1,4 +1,4 @@
-import { Plugin } from "obsidian";
+import { Platform, Plugin } from "obsidian";
 import type { OmuxData } from "./types";
 import { nextWorkspaceName } from "./utils";
 import { WorkspaceManager } from "./workspaces/workspace-manager";
@@ -10,6 +10,7 @@ import { UnifiedPickerModal } from "./ui/unified-picker";
 import { StatusBarController } from "./ui/status-bar";
 import { NavigationHud } from "./ui/navigation-hud";
 import { ObsidianHost } from "./host/obsidian-host";
+import { resolvePickerKeybind, type PickerKeybindAction } from "./core/picker-keybinds";
 
 export default class OmuxPlugin extends Plugin {
   state: OmuxData = {};
@@ -18,6 +19,7 @@ export default class OmuxPlugin extends Plugin {
   sidebars!: SidebarManager;
   private statusBar!: StatusBarController;
   private navigationHud!: NavigationHud;
+  private unhookSearch: (() => void) | null = null;
   private dataSaveChain: Promise<void> = Promise.resolve();
 
   onload(): void {
@@ -57,14 +59,31 @@ export default class OmuxPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.handleLayoutChange()));
     this.app.workspace.onLayoutReady(() => {
       void this.initialize();
+      this.unhookSearch = host.hookGlobalSearch((proceed) => this.routeSearchOpen(proceed));
     });
   }
 
   onunload(): void {
+    this.unhookSearch?.();
+    this.unhookSearch = null;
     this.workspaces.onUnload();
     this.sidebars.onUnload();
     this.statusBar.remove();
     this.navigationHud.destroy();
+  }
+
+  private routeSearchOpen(proceed: () => unknown): unknown {
+    if (Platform.isMobile || !this.initialized) return proceed();
+    const active = this.sidebars.activePresetName;
+    if (this.sidebars.presetHasType(this.sidebars.getPreset(active), "search")) {
+      return proceed();
+    }
+    const target = this.sidebars.findPresetWithPane("search", active);
+    if (!target) return proceed();
+    return (async () => {
+      await this.sidebars.select(target);
+      return proceed();
+    })();
   }
 
   private async initialize(): Promise<void> {
@@ -159,7 +178,7 @@ export default class OmuxPlugin extends Plugin {
   }
 
   openAddPaneFlow(): void {
-    new UnifiedPickerModal(this, { initialModes: ["panePicker"] }).open();
+    new UnifiedPickerModal(this, { initialModes: ["sidebar", "panePicker"] }).open();
   }
 
   openGoAnywherePicker(): void {
@@ -180,20 +199,32 @@ export default class OmuxPlugin extends Plugin {
     await this.persistData();
   }
 
+  getPickerKeybind(action: PickerKeybindAction): string {
+    return resolvePickerKeybind(action, this.state.settings?.pickerKeybinds?.[action]).id;
+  }
+
+  async setPickerKeybind(action: PickerKeybindAction, optionId: string): Promise<void> {
+    const resolved = resolvePickerKeybind(action, optionId);
+    this.state.settings = {
+      ...(this.state.settings ?? {}),
+      pickerKeybinds: {
+        ...(this.state.settings?.pickerKeybinds ?? {}),
+        [action]: resolved.id,
+      },
+    };
+    await this.persistData();
+  }
+
   async cycleWorkspace(delta: number): Promise<void> {
-    await this.workspaces.cycle(delta, ({ target, exited }) => {
-      if (this.getNavigationHudEnabled()) {
-        this.showNavigationHud("workspace", target, exited, this.workspaces.names);
-      }
-    });
+    await this.workspaces.cycle(delta, (info) =>
+      this.showNavigationHud("workspace", info.target, info.exited),
+    );
   }
 
   async cycleSidebar(delta: number): Promise<void> {
-    await this.sidebars.cycle(delta, ({ target, exited }) => {
-      if (this.getNavigationHudEnabled()) {
-        this.showNavigationHud("sidebar", target, exited, this.sidebars.presetNames);
-      }
-    });
+    await this.sidebars.cycle(delta, (info) =>
+      this.showNavigationHud("sidebar", info.target, info.exited),
+    );
   }
 
   private showNavigationHud(
@@ -208,6 +239,8 @@ export default class OmuxPlugin extends Plugin {
   }
 }
 
+export { CycleQueue } from "./core/cycle-queue";
+export { PICKER_KEYBIND_CONTROLS, resolvePickerKeybind } from "./core/picker-keybinds";
 export { cleanSidebarPreset, appendSidebarPane, collectSidebarViewTypes, getAvailablePanes } from "./core/sidebars";
 export { normalizeWorkspaceTree, serializeWorkspaceTree, collectWorkspaceTabs, collectWorkspaceTabEntries, emptyWorkspaceTree, moveLeafBetweenTrees } from "./core/workspaces";
 export { swapRecordKeys, uniqueName, nextWorkspaceName } from "./utils";

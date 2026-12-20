@@ -2,6 +2,11 @@ import { FuzzyMatch, FuzzySuggestModal, setIcon } from "obsidian";
 import type OmuxPlugin from "../main";
 import type { PaneOption, SidebarPreset } from "../types";
 import { collectSidebarViewTypes, paneLabel } from "../core/sidebars";
+import {
+  PICKER_KEYBIND_CONTROLS,
+  resolvePickerKeybind,
+  type PickerKeybindAction,
+} from "../core/picker-keybinds";
 import { NameModal } from "./name-modal";
 
 export type PickerModeKey =
@@ -25,7 +30,6 @@ type ItemKind =
   | "pane"
   | "availablePane"
   | "action"
-  | "side"
   | "newWorkspace"
   | "newPreset"
   | "createWorkspace"
@@ -41,18 +45,20 @@ interface PickItem {
   viewType?: string;
   pane?: PaneOption;
   actionId?: string;
-  side?: "left" | "right";
   active?: boolean;
   indent?: number;
   queryName?: string;
 }
 
-const PICKER_SYMBOLS: Array<{ symbol: string; label: string }> = [
-  { symbol: ">", label: "omux actions" },
+const BASE_PICKER_SYMBOLS: Array<{ symbol: string; label: string }> = [
+  { symbol: ">", label: "actions" },
   { symbol: "@", label: "workspace" },
   { symbol: "!", label: "sidebar" },
-  { symbol: "#", label: "workspace / preset" },
-  { symbol: "$", label: "individual (sidebar panes)" },
+  { symbol: "#", label: "both" },
+];
+
+const SIDEBAR_PICKER_SYMBOLS: Array<{ symbol: string; label: string }> = [
+  { symbol: "$", label: "individual" },
 ];
 
 interface ChooserLike<T> {
@@ -105,33 +111,42 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   }
 
   private registerScopeKeys(): void {
-    this.scope.register(["Alt"], "E", () => {
-      const selected = this.getSelectedItem();
-      this.sortMode = this.sortMode === "recent" ? "alphabetical" : "recent";
-      this.updateModeUi();
-      this.refreshList(selected ? this.itemKey(selected) : undefined);
-      return false;
-    });
-    this.scope.register(["Alt"], "ArrowUp", () => {
-      this.moveSelected(-1);
-      return false;
-    });
-    this.scope.register(["Alt"], "ArrowDown", () => {
-      this.moveSelected(1);
-      return false;
-    });
-    this.scope.register(["Ctrl"], "R", () => {
-      this.renameSelected();
-      return false;
-    });
-    this.scope.register(["Ctrl"], "Backspace", () => {
-      this.deleteSelected();
-      return false;
-    });
-    this.scope.register(["Shift"], "Delete", () => {
-      this.deleteSelected();
-      return false;
-    });
+    for (const control of PICKER_KEYBIND_CONTROLS) {
+      const option = resolvePickerKeybind(
+        control.action,
+        this.plugin.getPickerKeybind(control.action),
+      );
+      for (const spec of option.specs) {
+        this.scope.register(spec.modifiers, spec.key, () => {
+          this.runKeybindAction(control.action);
+          return false;
+        });
+      }
+    }
+  }
+
+  private runKeybindAction(action: PickerKeybindAction): void {
+    switch (action) {
+      case "sort": {
+        const selected = this.getSelectedItem();
+        this.sortMode = this.sortMode === "recent" ? "alphabetical" : "recent";
+        this.updateModeUi();
+        this.refreshList(selected ? this.itemKey(selected) : undefined);
+        return;
+      }
+      case "rename":
+        this.renameSelected();
+        return;
+      case "delete":
+        this.deleteSelected();
+        return;
+      case "moveUp":
+        this.moveSelected(-1);
+        return;
+      case "moveDown":
+        this.moveSelected(1);
+        return;
+    }
   }
 
   onOpen(): void {
@@ -175,12 +190,17 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   }
 
   private triggerTransition(ch: string): PickerModeKey[] | null {
-    if (this.currentMode() !== "base") return null;
-    if (ch === ">") return ["actions"];
-    if (ch === "@") return ["workspace"];
-    if (ch === "!") return ["sidebar"];
-    if (ch === "#") return ["workspacePreset"];
-    if (ch === "$") return ["panePicker"];
+    const mode = this.currentMode();
+    if (mode === "base") {
+      if (ch === ">") return ["actions"];
+      if (ch === "@") return ["workspace"];
+      if (ch === "!") return ["sidebar"];
+      if (ch === "#") return ["workspacePreset"];
+      return null;
+    }
+    if ((mode === "sidebar" || mode === "sidebarOnly") && ch === "$") {
+      return ["sidebar", "panePicker"];
+    }
     return null;
   }
 
@@ -203,27 +223,31 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     } else {
       this.updateBreadcrumb();
     }
+    this.focusFirstMatchingItem();
+  }
+
+  private focusFirstMatchingItem(): void {
+    if (!this.inputEl.value.trim()) return;
+    const chooser = this.getChooser();
+    const values = chooser?.values;
+    if (!chooser || !Array.isArray(values) || values.length === 0) return;
+    const hasRealMatch = (value: FuzzyMatch<PickItem>): boolean =>
+      Array.isArray(value.match?.matches) && value.match.matches.length > 0;
+    let index = values.findIndex(
+      (value) =>
+        hasRealMatch(value) &&
+        (value.item.kind === "tab" ||
+          value.item.kind === "pane" ||
+          value.item.kind === "availablePane"),
+    );
+    if (index < 0) index = values.findIndex(hasRealMatch);
+    if (index < 0 || index === chooser.selectedItem) return;
+    if (typeof chooser.setSelectedItem === "function") chooser.setSelectedItem(index, null);
+    else chooser.selectedItem = index;
   }
 
   private handleKeyDown(evt: KeyboardEvent): void {
     if (evt.ctrlKey || evt.metaKey || evt.altKey || evt.shiftKey) return;
-    if (evt.key === "x" && this.inputEl.value === "") {
-      const item = this.getSelectedItem();
-      if (!item || this.moveTab) return;
-      if (item.kind === "tab") {
-        evt.preventDefault();
-        evt.stopPropagation();
-        this.closeTabItem(item);
-        return;
-      }
-      if (item.kind === "workspace" || item.kind === "preset") {
-        evt.preventDefault();
-        evt.stopPropagation();
-        void this.deleteItem(item);
-        return;
-      }
-      return;
-    }
     if (evt.key !== "Backspace") return;
     if (this.inputEl.value !== "" || this.modeStack.length === 0) return;
     evt.preventDefault();
@@ -248,7 +272,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       case "workspacePreset":
         return "base - # workspace / preset";
       case "panePicker":
-        return "base - $ individual";
+        return "base - ! sidebar - $ individual";
     }
   }
 
@@ -256,15 +280,27 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     if (this.breadcrumbPathEl) this.breadcrumbPathEl.textContent = this.breadcrumbPath();
     if (this.symbolsEl) {
       this.symbolsEl.replaceChildren();
-      if (this.currentMode() === "base") {
-        for (const entry of PICKER_SYMBOLS) {
-          const symbol = document.createElement("span");
-          symbol.className = "omux-picker-symbol";
-          symbol.textContent = entry.symbol;
-          symbol.title = `${entry.symbol} ${entry.label}`;
-          symbol.setAttribute("aria-label", `${entry.symbol} ${entry.label}`);
-          this.symbolsEl.appendChild(symbol);
-        }
+      const mode = this.currentMode();
+      const entries =
+        mode === "base"
+          ? BASE_PICKER_SYMBOLS
+          : mode === "sidebar" || mode === "sidebarOnly"
+            ? SIDEBAR_PICKER_SYMBOLS
+            : [];
+      for (const entry of entries) {
+        const symbol = document.createElement("span");
+        symbol.className = "omux-picker-symbol";
+        symbol.title = `${entry.symbol} ${entry.label}`;
+        symbol.setAttribute("aria-label", `${entry.symbol} ${entry.label}`);
+        const glyph = document.createElement("span");
+        glyph.className = "omux-picker-symbol-char";
+        glyph.textContent = entry.symbol;
+        const label = document.createElement("span");
+        label.className = "omux-picker-symbol-label";
+        label.textContent = entry.label;
+        symbol.appendChild(glyph);
+        symbol.appendChild(label);
+        this.symbolsEl.appendChild(symbol);
       }
     }
   }
@@ -313,15 +349,32 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     }
   }
 
+  private keybindHint(action: PickerKeybindAction): string {
+    return resolvePickerKeybind(action, this.plugin.getPickerKeybind(action)).hint;
+  }
+
+  private moveHint(): string {
+    const up = this.keybindHint("moveUp");
+    const down = this.keybindHint("moveDown");
+    if (up.endsWith("↑") && down.endsWith("↓") && up.slice(0, -1) === down.slice(0, -1)) {
+      return `${up.slice(0, -1)}↑↓`;
+    }
+    return `${up} / ${down}`;
+  }
+
   private updateInstructions(): void {
     const mode = this.currentMode();
+    const sortHint = this.keybindHint("sort");
+    const moveHint = this.moveHint();
+    const renameHint = this.keybindHint("rename");
+    const deleteHint = this.keybindHint("delete");
     if (mode === "base") {
       this.setInstructions([
         { command: "↵", purpose: "open" },
-        { command: "alt e", purpose: `sort: ${this.sortMode}` },
-        { command: "alt ↑↓", purpose: "reorder" },
-        { command: "ctrl r", purpose: "rename" },
-        { command: "x", purpose: "delete" },
+        { command: sortHint, purpose: `sort: ${this.sortMode}` },
+        { command: moveHint, purpose: "reorder" },
+        { command: renameHint, purpose: "rename" },
+        { command: deleteHint, purpose: "delete" },
         { command: "esc", purpose: "cancel" },
       ]);
       return;
@@ -329,8 +382,8 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     if (mode === "panePicker") {
       this.setInstructions([
         { command: "↵", purpose: "add pane" },
-        { command: "alt e", purpose: `sort: ${this.sortMode}` },
-        { command: "alt ↑↓", purpose: "reorder" },
+        { command: sortHint, purpose: `sort: ${this.sortMode}` },
+        { command: moveHint, purpose: "reorder" },
         { command: "esc", purpose: "cancel" },
       ]);
       return;
@@ -354,10 +407,10 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
             : "select or create";
       this.setInstructions([
         { command: "↵", purpose: openPurpose },
-        { command: "alt e", purpose: `sort: ${this.sortMode}` },
-        { command: "alt ↑↓", purpose: "reorder" },
-        { command: "ctrl r", purpose: "rename" },
-        { command: "x", purpose: `delete ${kind}` },
+        { command: sortHint, purpose: `sort: ${this.sortMode}` },
+        { command: moveHint, purpose: "reorder" },
+        { command: renameHint, purpose: "rename" },
+        { command: deleteHint, purpose: `delete ${kind}` },
         { command: "esc", purpose: "cancel" },
       ]);
       return;
@@ -520,8 +573,6 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
         return `availablePane:${item.pane?.type ?? item.label}`;
       case "action":
         return `action:${item.actionId ?? item.label}`;
-      case "side":
-        return `side:${item.side ?? ""}`;
     }
   }
 
@@ -666,14 +717,6 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       const icon = row.createSpan({ cls: "omux-pane-icon" });
       setIcon(icon, "lucide-command");
       row.createSpan({ text: item.label });
-      return;
-    }
-    if (item.kind === "side") {
-      const side = item.side ?? "left";
-      const row = el.createDiv({ cls: "omux-side-row" });
-      const icon = row.createSpan({ cls: "omux-pane-icon" });
-      setIcon(icon, side === "left" ? "panel-left" : "panel-right");
-      row.createSpan({ text: side === "left" ? "Left sidebar" : "Right sidebar" });
       return;
     }
     if (item.kind === "workspace") {
@@ -891,7 +934,6 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   }
 
   onChooseItem(item: PickItem): void {
-    const itemMode = this.currentMode();
     switch (item.kind) {
       case "workspace": {
         const name = item.workspaceName ?? item.label;
@@ -947,9 +989,6 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       case "createPreset":
         this.close();
         if (item.queryName) void this.plugin.sidebars.create(item.queryName);
-        return;
-      case "side":
-        if (itemMode !== "panePicker") return;
         return;
     }
   }

@@ -1,5 +1,6 @@
 import { App, Platform, PluginSettingTab, Setting } from "obsidian";
 import type OmuxPlugin from "./main";
+import { PICKER_KEYBIND_CONTROLS, resolvePickerKeybind } from "./core/picker-keybinds";
 
 export class OmuxSettingTab extends PluginSettingTab {
   plugin: OmuxPlugin;
@@ -36,5 +37,24 @@ export class OmuxSettingTab extends PluginSettingTab {
             await this.plugin.setNavigationHudEnabled(value);
           }),
       );
+
+    const keybindSubmenu = containerEl.createEl("details", { cls: "omux-settings-submenu" });
+    keybindSubmenu.createEl("summary", { text: "Picker keybinds" });
+    const keybindContent = keybindSubmenu.createDiv({ cls: "omux-settings-submenu-content" });
+    for (const control of PICKER_KEYBIND_CONTROLS) {
+      const current = resolvePickerKeybind(
+        control.action,
+        this.plugin.getPickerKeybind(control.action),
+      ).id;
+      new Setting(keybindContent)
+        .setName(control.name)
+        .setDesc(control.description)
+        .addDropdown((dropdown) => {
+          for (const option of control.options) dropdown.addOption(option.id, option.label);
+          dropdown.setValue(current).onChange(async (value) => {
+            await this.plugin.setPickerKeybind(control.action, value);
+          });
+        });
+    }
   }
 }

@@ -1178,17 +1178,40 @@ try {
   const baseMode = await evalJs(`
     return {
       breadcrumb: document.querySelector(".omux-picker-breadcrumb-path")?.textContent ?? "",
-      symbols: [...document.querySelectorAll(".omux-picker-symbol")].map(e => e.textContent).join(""),
+      symbols: [...document.querySelectorAll(".omux-picker-symbol")].map(e => ({
+        symbol: e.querySelector(".omux-picker-symbol-char")?.textContent ?? "",
+        label: e.querySelector(".omux-picker-symbol-label")?.textContent ?? "",
+      })),
       workspaces: document.querySelectorAll(".omux-go-workspace").length,
       tabs: document.querySelectorAll(".omux-go-tab").length,
       presets: document.querySelectorAll(".omux-go-sidebar-preset").length,
       panes: document.querySelectorAll(".omux-go-sidebar-pane").length,
       instructions: document.querySelector(".prompt-instructions")?.innerText ?? "",
+      closeOpacity: (() => {
+        const close = document.querySelector(".omux-workspace-close");
+        return close ? getComputedStyle(close).opacity : null;
+      })(),
     };
   `);
   assert(baseMode.breadcrumb === "base - go anywhere" && baseMode.workspaces > 0 && baseMode.tabs > 0 && baseMode.presets > 0 && baseMode.panes > 0, `unified base go anywhere rows wrong: ${JSON.stringify(baseMode)}`);
-  assert(baseMode.symbols === ">@!#$", `available picker symbols should be at far right of picker text: ${JSON.stringify(baseMode.symbols)}`);
+  assert(baseMode.symbols.map((entry) => entry.symbol).join("") === ">@!#", `available base picker symbols should be at far right of picker text: ${JSON.stringify(baseMode.symbols)}`);
+  assert(baseMode.symbols.every((entry) => entry.label && !/\s/.test(entry.label)), `picker symbol annotations should be one word: ${JSON.stringify(baseMode.symbols)}`);
   assert(baseMode.instructions.includes("sort: recent") && baseMode.instructions.includes("reorder") && baseMode.instructions.includes("rename") && baseMode.instructions.includes("delete"), `base go anywhere should include picker binds: ${baseMode.instructions}`);
+  assert(baseMode.closeOpacity === "0", `row close x should stay hidden until hover: ${baseMode.closeOpacity}`);
+  await setPromptValue("Gamma");
+  const searchFocus = await waitFor(async () => {
+    const state = await evalJs(`
+      const selected = document.querySelector(".suggestion-item.is-selected");
+      return {
+        selectedClasses: selected?.className ?? "",
+        selectedLabel: selected?.querySelector(".omux-go-label")?.textContent ?? "",
+        workspaceRows: [...document.querySelectorAll(".omux-go-workspace")].map(r => r.querySelector(".omux-go-label")?.textContent ?? ""),
+      };
+    `);
+    return state.selectedClasses.includes("omux-go-tab") && state.selectedLabel === "Gamma" ? state : null;
+  }, 5000, "search focuses matching tab over context workspace row");
+  assert(searchFocus.workspaceRows.includes("research"), `matching tab search should keep parent workspace row visible: ${JSON.stringify(searchFocus)}`);
+  await setPromptValue("");
   await setPromptValue("@");
   await waitFor(async () => (await breadcrumb()) === "base - @ workspace", 5000, "workspace trigger");
   const workspaceMode = await evalJs(`return { value: document.querySelector(".prompt-input")?.value ?? "x", workspaces: document.querySelectorAll(".omux-workspace-row").length, tabs: document.querySelectorAll(".omux-go-tab").length, symbols: document.querySelectorAll(".omux-picker-symbol").length };`);
@@ -1203,16 +1226,25 @@ try {
   await waitFor(async () => (await breadcrumb()) === "base - go anywhere", 5000, "backspace pops workspace / preset mode");
   await setPromptValue("!");
   await waitFor(async () => (await breadcrumb()) === "base - ! sidebar", 5000, "sidebar trigger");
-  const sidebarMode = await evalJs(`return { value: document.querySelector(".prompt-input")?.value ?? "x", presets: document.querySelectorAll(".omux-preset-row").length, panes: document.querySelectorAll(".omux-go-sidebar-pane").length };`);
+  const sidebarMode = await evalJs(`return {
+    value: document.querySelector(".prompt-input")?.value ?? "x",
+    presets: document.querySelectorAll(".omux-preset-row").length,
+    panes: document.querySelectorAll(".omux-go-sidebar-pane").length,
+    symbols: [...document.querySelectorAll(".omux-picker-symbol")].map(e => ({
+      symbol: e.querySelector(".omux-picker-symbol-char")?.textContent ?? "",
+      label: e.querySelector(".omux-picker-symbol-label")?.textContent ?? "",
+    })),
+  };`);
   assert(sidebarMode.value === "" && sidebarMode.presets > 0 && sidebarMode.panes > 0, `sidebar mode wrong: ${JSON.stringify(sidebarMode)}`);
-  await pressKey("Backspace", "Backspace", 8);
-  await waitFor(async () => (await breadcrumb()) === "base - go anywhere", 5000, "backspace pops sidebar mode");
+  assert(sidebarMode.symbols.length === 1 && sidebarMode.symbols[0].symbol === "$" && sidebarMode.symbols[0].label === "individual", `sidebar mode should offer individual pane symbol: ${JSON.stringify(sidebarMode.symbols)}`);
   await setPromptValue("$");
-  await waitFor(async () => (await breadcrumb()) === "base - $ individual", 5000, "individual pane trigger");
-  const individualMode = await evalJs(`return { value: document.querySelector(".prompt-input")?.value ?? "x", panes: document.querySelectorAll(".omux-pane-row").length, placeholder: document.querySelector(".prompt-input")?.placeholder ?? "" };`);
-  assert(individualMode.value === "" && individualMode.panes > 0 && individualMode.placeholder.includes("sidebar pane"), `individual pane mode wrong: ${JSON.stringify(individualMode)}`);
+  await waitFor(async () => (await breadcrumb()) === "base - ! sidebar - $ individual", 5000, "individual pane trigger nested under sidebar");
+  const individualMode = await evalJs(`return { value: document.querySelector(".prompt-input")?.value ?? "x", panes: document.querySelectorAll(".omux-pane-row").length, placeholder: document.querySelector(".prompt-input")?.placeholder ?? "", symbols: document.querySelectorAll(".omux-picker-symbol").length };`);
+  assert(individualMode.value === "" && individualMode.panes > 0 && individualMode.placeholder.includes("sidebar pane") && individualMode.symbols === 0, `individual pane mode wrong: ${JSON.stringify(individualMode)}`);
   await pressKey("Backspace", "Backspace", 8);
-  await waitFor(async () => (await breadcrumb()) === "base - go anywhere", 5000, "backspace pops individual pane mode");
+  await waitFor(async () => (await breadcrumb()) === "base - ! sidebar", 5000, "backspace pops individual pane mode to sidebar");
+  await pressKey("Backspace", "Backspace", 8);
+  await waitFor(async () => (await breadcrumb()) === "base - go anywhere", 5000, "backspace pops sidebar mode to base");
   await setPromptValue(">");
   await waitFor(async () => (await breadcrumb()) === "base - > omux actions", 5000, "actions trigger");
   const actionsState = await evalJs(`return { value: document.querySelector(".prompt-input")?.value ?? "x", count: document.querySelectorAll(".omux-action-row").length, text: [...document.querySelectorAll(".omux-action-row")].map(e=>e.innerText.trim()) };`);
@@ -1223,7 +1255,72 @@ try {
   await runCommand("omux:commands");
   await waitFor(async () => (await breadcrumb()) === "base - > omux actions", 5000, "omux:commands opens actions mode");
   await closePrompt();
-  pass("Unified picker supports base/actions/workspace/sidebar/workspace-preset/individual modes with symbols and backspace breadcrumbs", JSON.stringify({ base: baseMode, workspaceMode, workspacePresetMode, sidebarMode, individualMode, actions: { count: actionsState.count } }));
+  const keybindSetting = await evalJs(`
+    const p = app.plugins.plugins.omux;
+    const before = p.getPickerKeybind("delete");
+    await p.setPickerKeybind("delete", "alt-x");
+    const changed = p.getPickerKeybind("delete");
+    return { before, changed };
+  `);
+  assert(keybindSetting.before === "both" && keybindSetting.changed === "alt-x", `picker keybind setting did not update: ${JSON.stringify(keybindSetting)}`);
+  await runCommand("omux:go-anywhere:open-picker");
+  const changedInstructions = await waitFor(async () => {
+    const text = await evalJs(`return document.querySelector(".prompt-instructions")?.innerText ?? "";`);
+    return text.includes("alt x") && !text.includes("ctrl ⌫") ? text : null;
+  }, 5000, "cursor keybind instructions reflect configured delete binding");
+  await closePrompt();
+  await evalJs(`await app.plugins.plugins.omux.setPickerKeybind("delete", "both"); return true;`);
+  const settingsSubmenu = await evalJs(`
+    const setting = app.setting;
+    setting.openTabById("omux");
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const scope = setting.modalEl ?? document;
+    const details = scope.querySelector(".omux-settings-submenu");
+    const selects = details
+      ? [...details.querySelectorAll("select")].filter((select) => !select.classList.contains("is-measuring"))
+      : [];
+    const state = {
+      exists: !!details,
+      summary: details?.querySelector("summary")?.textContent ?? "",
+      selectCount: selects.length,
+      deleteOptions: selects[2] ? [...selects[2].options].map((option) => option.textContent) : [],
+    };
+    setting.close();
+    return state;
+  `);
+  assert(settingsSubmenu.exists && settingsSubmenu.summary === "Picker keybinds" && settingsSubmenu.selectCount === 5, `settings picker keybinds submenu wrong: ${JSON.stringify(settingsSubmenu)}`);
+  assert(settingsSubmenu.deleteOptions.includes("Alt+X") && settingsSubmenu.deleteOptions.includes("Ctrl+Backspace"), `delete keybind options missing: ${JSON.stringify(settingsSubmenu)}`);
+  const beforeSearchRoute = await evalJs(`
+    const p = app.plugins.plugins.omux;
+    const activeSidebar = p.sidebars.activePresetName;
+    return {
+      activeSidebar,
+      activeWs: p.workspaces.activeName,
+      target: p.sidebars.findPresetWithPane("search", activeSidebar) ?? "",
+      activeHasSearch: p.sidebars.presetHasType(p.sidebars.getPreset(activeSidebar), "search"),
+    };
+  `);
+  assert(beforeSearchRoute.activeSidebar === "work" && !beforeSearchRoute.activeHasSearch && beforeSearchRoute.target, `search route test setup wrong: ${JSON.stringify(beforeSearchRoute)}`);
+  await runCommand("global-search:open");
+  const searchRouted = await waitFor(async () => {
+    const state = await evalJs(`
+      const p = app.plugins.plugins.omux;
+      const leaf = app.workspace.activeLeaf;
+      return {
+        activeSidebar: p.sidebars.activePresetName,
+        activeWs: p.workspaces.activeName,
+        activeView: leaf?.view?.getViewType?.() ?? leaf?.getViewType?.() ?? "",
+        searchLeaves: app.workspace.getLeavesOfType("search").length,
+        workHasSearch: p.sidebars.presetHasType(p.sidebars.getPreset("work"), "search"),
+      };
+    `);
+    return state.activeSidebar === beforeSearchRoute.target && state.activeView === "search" ? state : null;
+  }, 10000, "global search opens in preset containing Search");
+  assert(searchRouted.activeWs === beforeSearchRoute.activeWs && searchRouted.searchLeaves >= 1 && !searchRouted.workHasSearch, `search shortcut mutated active preset or workspace: ${JSON.stringify({ beforeSearchRoute, searchRouted })}`);
+  await evalJs(`await app.plugins.plugins.omux.sidebars.select("work"); return true;`);
+  await waitFor(async () => (await evalJs(`return app.plugins.plugins.omux.sidebars.activePresetName;`)) === "work", 8000, "restore work sidebar after search route");
+  pass("Global search shortcut opens Search in the preset containing it without mutating the active preset", JSON.stringify({ from: beforeSearchRoute.activeSidebar, to: searchRouted.activeSidebar, activeView: searchRouted.activeView, workspace: searchRouted.activeWs }));
+  pass("Unified picker supports base/actions/workspace/sidebar/workspace-preset/individual modes with symbols and backspace breadcrumbs", JSON.stringify({ base: { symbols: baseMode.symbols, closeOpacity: baseMode.closeOpacity }, searchFocus, keybindSetting, keybindSubmenu: { summary: settingsSubmenu.summary, selectCount: settingsSubmenu.selectCount, deleteOptions: settingsSubmenu.deleteOptions }, workspaceMode, workspacePresetMode, sidebarMode, individualMode, actions: { count: actionsState.count }, changedInstructions: changedInstructions.split("\n").slice(-3) }));
 
   // Picker tab actions: Alt+Up/Down moves tabs across workspaces; row x closes tab or deletes workspace.
   await evalJs(`
@@ -1268,11 +1365,11 @@ try {
   }, 8000, "Alt+Down reordered tab after next tab");
   const selectedAfterMove = await evalJs(`return document.querySelector(".suggestion-item.is-selected.omux-go-tab .omux-go-label")?.textContent ?? "";`);
   assert(selectedAfterMove === "TabOne", `tab should still be selected before x: ${selectedAfterMove}`);
-  await pressKey("x", "KeyX", 88);
+  await pressKey("x", "KeyX", 88, 1);
   await waitFor(async () => {
     const titles = await evalJs(`const p=app.plugins.plugins.omux; return p.workspaces.getTabs("pick-b").map(t=>t.title);`);
     return titles.join(",") === "TabTwo" ? titles : null;
-  }, 8000, "x closed selected tab");
+  }, 8000, "Alt+X closed selected tab");
   await setPromptValue("pick-a");
   await waitFor(async () => (await evalJs(`return document.querySelector(".suggestion-item.is-selected.omux-workspace-row")?.innerText.includes("pick-a") ?? false;`)), 5000, "pick-a workspace selected");
   await evalJs(`document.querySelector(".suggestion-item.is-selected.omux-workspace-row .omux-workspace-close")?.click(); return true;`);
@@ -1283,11 +1380,11 @@ try {
   await closePrompt();
   await evalJs(`const p=app.plugins.plugins.omux; if (p.workspaces.names.includes("pick-b")) await p.workspaces.delete("pick-b"); await p.workspaces.load("research"); return true;`);
   await waitWorkspace("research");
-  pass("Picker Alt+Up/Down moves tabs across workspaces; x closes tab or deletes workspace", JSON.stringify({ moved: "TabOne", remainingPickB: "TabTwo" }));
+  pass("Picker Alt+Up/Down moves tabs across workspaces; Alt+X closes tab, row x deletes workspace", JSON.stringify({ moved: "TabOne", remainingPickB: "TabTwo" }));
 
   // Pane picker mode: recency sort + Alt+Up/Down reorder, no rename/delete.
   await runCommand("omux:pane:open-picker");
-  await waitFor(async () => (await breadcrumb()) === "base - $ individual", 5000, "pane picker initial mode");
+  await waitFor(async () => (await breadcrumb()) === "base - ! sidebar - $ individual", 5000, "pane picker initial mode");
   const paneModeState = async () => evalJs(`
     const p = app.plugins.plugins.omux;
     const recent = p.sidebars.getOrderedAvailablePanes("recent");
@@ -1348,6 +1445,14 @@ try {
       probe.remove();
       return color;
     };
+    const backgroundColorOf = (name) => {
+      const probe = document.createElement("div");
+      probe.style.backgroundColor = "var(" + name + ")";
+      document.body.appendChild(probe);
+      const color = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color;
+    };
     const radiusProbe = document.createElement("div");
     radiusProbe.style.borderRadius = "var(--radius-m)";
     document.body.appendChild(radiusProbe);
@@ -1370,7 +1475,10 @@ try {
       normalColor: colorOf("--text-normal"),
       faintColor: colorOf("--text-faint"),
       containerBackground: getComputedStyle(el).backgroundColor,
+      primaryBackground: backgroundColorOf("--background-primary"),
       prevBackground: prev ? getComputedStyle(prev).backgroundColor : null,
+      currentBackground: cur ? getComputedStyle(cur).backgroundColor : null,
+      nextBackground: next ? getComputedStyle(next).backgroundColor : null,
       borderRadius: getComputedStyle(el).borderRadius,
       outerRadius,
     };
@@ -1386,7 +1494,9 @@ try {
   assert(hudNext.currentColor === hudNext.accentColor, `HUD current should use accent: ${JSON.stringify(hudNext)}`);
   assert(hudNext.prevColor === hudNext.faintColor, `HUD exited row should use deeper/faint text: ${JSON.stringify(hudNext)}`);
   assert(hudNext.nextColor === hudNext.normalColor, `HUD next row should use normal primary text: ${JSON.stringify(hudNext)}`);
-  assert(hudNext.containerBackground === "rgba(0, 0, 0, 0)" && (hudNext.prevBackground === "rgba(0, 0, 0, 0)" || hudNext.prevBackground === "transparent"), `HUD should have no backgrounds: ${JSON.stringify(hudNext)}`);
+  assert(hudNext.containerBackground === hudNext.primaryBackground, `HUD container should use the theme background: ${JSON.stringify(hudNext)}`);
+  const rowBackgrounds = [hudNext.prevBackground, hudNext.currentBackground, hudNext.nextBackground];
+  assert(rowBackgrounds.every((bg) => bg === "rgba(0, 0, 0, 0)" || bg === "transparent"), `HUD rows should have no separate backgrounds: ${JSON.stringify(hudNext)}`);
   assert(hudNext.borderRadius === hudNext.outerRadius, `HUD outer rounding should use next radius step: ${JSON.stringify(hudNext)}`);
   const immediate = await evalJs(`
     const p = app.plugins.plugins.omux;
@@ -1463,7 +1573,7 @@ try {
     return s && s.kind === "sidebar" && s.prev === "default" && s.current === "work" && s.next === "complex" ? s : null;
   }, 5000, "sidebar previous HUD");
   assert(hudSidebarPrev.nextClass.includes("is-exited"), `sidebar previous HUD exited row wrong: ${JSON.stringify(hudSidebarPrev)}`);
-  pass("Navigation HUD appears immediately, sits 96px above main workspace, uses accent/primary/faint text and no backgrounds", JSON.stringify({ workspace: { prev: hudNext.prev, current: hudNext.current, next: hudNext.next, centerDiff: hudNext.centerDiff, bottomDiff: hudNext.bottomDiff, immediate: immediate.current }, sidebar: { prev: hudSidebarNext.prev, current: hudSidebarNext.current, next: hudSidebarNext.next } }));
+  pass("Navigation HUD appears immediately, sits 96px above main workspace, uses theme background, accent/primary/faint text, and no row backgrounds", JSON.stringify({ workspace: { prev: hudNext.prev, current: hudNext.current, next: hudNext.next, centerDiff: hudNext.centerDiff, bottomDiff: hudNext.bottomDiff, immediate: immediate.current }, sidebar: { prev: hudSidebarNext.prev, current: hudSidebarNext.current, next: hudSidebarNext.next } }));
 
   await evalJs(`await app.plugins.plugins.omux.setNavigationHudEnabled(false); return true;`);
   await waitFor(async () => !(await evalJs(`return !!document.querySelector(".omux-navigation-hud.is-visible");`)), 5000, "HUD hidden after disabling");

@@ -188,4 +188,40 @@ assert.equal(namesById["commands"], "Commands…");
 assert.equal(namesById["sidebar:next"], "Next Sidebar");
 assert.equal(namesById["sidebar:previous"], "Previous Sidebar");
 assert.equal(namesById["pane:open-picker"], "Open Pane…");
+// Picker keybind options resolve defaults and validate fallbacks.
+const deleteBind = mod.resolvePickerKeybind("delete", "");
+assert.equal(deleteBind.id, "both");
+assert.deepEqual(
+  deleteBind.specs.map((spec) => `${spec.modifiers.join("+")}:${spec.key}`),
+  ["Ctrl:Backspace", "Alt:X"],
+);
+assert.equal(mod.resolvePickerKeybind("delete", "missing").id, "both");
+assert.equal(mod.resolvePickerKeybind("delete", "alt-x").hint, "alt x");
+
+// CycleQueue serializes rapid Next hits and reports planned targets in order.
+{
+  const order = [];
+  const planned = [];
+  let active = "a";
+  let busy = false;
+  const queue = new mod.CycleQueue({
+    getNames: () => ["a", "b", "c"],
+    getActive: () => active,
+    run: async (name) => {
+      busy = true;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      active = name;
+      busy = false;
+      order.push(name);
+    },
+    isBusy: () => busy,
+  });
+  await Promise.all([
+    queue.cycle(1, (info) => planned.push(`${info.exited}>${info.target}`)),
+    queue.cycle(1, (info) => planned.push(`${info.exited}>${info.target}`)),
+  ]);
+  assert.deepEqual(order, ["b", "c"]);
+  assert.deepEqual(planned, ["a>b", "b>c"]);
+  assert.equal(active, "c");
+}
 console.log(`PASS mock unit: ${ids.length} commands registered, helpers verified`);
