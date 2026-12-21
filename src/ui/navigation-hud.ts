@@ -11,15 +11,22 @@ export interface NavigationHudState {
 
 export class NavigationHud {
   private el: HTMLElement | null = null;
+  private track: HTMLElement | null = null;
   private previousRow: HTMLElement | null = null;
   private currentRow: HTMLElement | null = null;
   private nextRow: HTMLElement | null = null;
   private timer: number | null = null;
+  private lastKind: NavigationHudKind | null = null;
+  private lastCurrent: string | null = null;
 
   constructor(private app: App) {}
 
   show(state: NavigationHudState): void {
     const el = this.ensureElement();
+    const wasVisible = el.classList.contains("is-visible");
+    const previousKind = this.lastKind;
+    const previousCurrent = this.lastCurrent;
+    const direction = this.directionOf(state, previousCurrent);
     const index = state.names.indexOf(state.current);
     const count = state.names.length;
     const previous = index >= 0 && count > 1 ? state.names[(index - 1 + count) % count] ?? "" : "";
@@ -31,6 +38,12 @@ export class NavigationHud {
     el.dataset.kind = state.kind;
     this.position(el);
     el.classList.add("is-visible");
+    if (previousCurrent !== state.current) {
+      const repeat = wasVisible && previousKind === state.kind;
+      this.animate(direction, repeat);
+    }
+    this.lastKind = state.kind;
+    this.lastCurrent = state.current;
     if (this.timer !== null) window.clearTimeout(this.timer);
     this.timer = window.setTimeout(() => {
       this.timer = null;
@@ -44,12 +57,17 @@ export class NavigationHud {
       this.timer = null;
     }
     this.el?.classList.remove("is-visible");
+    this.track?.classList.remove("is-animating");
+    if (this.track) this.track.style.transform = "";
+    this.lastKind = null;
+    this.lastCurrent = null;
   }
 
   destroy(): void {
     this.hide();
     this.el?.remove();
     this.el = null;
+    this.track = null;
     this.previousRow = null;
     this.currentRow = null;
     this.nextRow = null;
@@ -69,10 +87,13 @@ export class NavigationHud {
     el.className = "omux-navigation-hud";
     el.setAttribute("role", "status");
     el.setAttribute("aria-live", "polite");
+    const track = document.createElement("div");
+    track.className = "omux-navigation-hud-track";
+    el.appendChild(track);
     const makeRow = (cls: string): HTMLElement => {
       const row = document.createElement("div");
       row.className = `omux-navigation-hud-row ${cls}`;
-      el.appendChild(row);
+      track.appendChild(row);
       return row;
     };
     this.previousRow = makeRow("omux-navigation-hud-previous");
@@ -80,7 +101,31 @@ export class NavigationHud {
     this.nextRow = makeRow("omux-navigation-hud-next");
     document.body.appendChild(el);
     this.el = el;
+    this.track = track;
     return el;
+  }
+
+  private directionOf(state: NavigationHudState, previousCurrent: string | null): 1 | -1 {
+    const count = state.names.length;
+    if (count <= 1) return 1;
+    const from = state.exited && state.names.includes(state.exited) ? state.exited : previousCurrent;
+    if (!from) return 1;
+    const fromIndex = state.names.indexOf(from);
+    const toIndex = state.names.indexOf(state.current);
+    if (fromIndex < 0 || toIndex < 0) return 1;
+    return toIndex === (fromIndex + 1) % count ? 1 : -1;
+  }
+
+  private animate(direction: 1 | -1, repeat: boolean): void {
+    const track = this.track;
+    if (!track) return;
+    const rowHeight = this.currentRow?.offsetHeight ?? 24;
+    const distance = repeat ? rowHeight + 2 : 16;
+    track.classList.remove("is-animating");
+    track.style.transform = `translateY(${direction * distance}px)`;
+    void track.offsetWidth;
+    track.classList.add("is-animating");
+    track.style.transform = "translateY(0)";
   }
 
   private position(el: HTMLElement): void {

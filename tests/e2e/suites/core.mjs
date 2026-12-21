@@ -69,6 +69,43 @@ export async function run(ctx) {
     await sleep(150);
   });
 
+  await time("hud: revolver animation on first and repeat cycles", async () => {
+    const result = await actionEval("hud.cycle", `
+      const p = app.plugins.plugins.omux;
+      const original = p.workspaces.activeName;
+      const first = p.cycleWorkspace(1);
+      const hud = document.querySelector(".omux-navigation-hud");
+      const track = hud?.querySelector(".omux-navigation-hud-track");
+      const firstState = {
+        visible: !!hud?.classList.contains("is-visible"),
+        track: !!track,
+        animating: !!track?.classList.contains("is-animating"),
+        overflow: hud ? getComputedStyle(hud).overflow : "",
+        transition: track ? getComputedStyle(track).transitionProperty : "",
+        willChange: track ? getComputedStyle(track).willChange : "",
+      };
+      const second = p.cycleWorkspace(1);
+      const repeatState = {
+        visible: !!hud?.classList.contains("is-visible"),
+        animating: !!track?.classList.contains("is-animating"),
+        sameNode: hud === document.querySelector(".omux-navigation-hud"),
+      };
+      await Promise.all([first, second]);
+      p.navigationHud.hide();
+      await p.workspaces.load(original);
+      return { firstState, repeatState };
+    `);
+    assert.equal(result.firstState.visible, true);
+    assert.equal(result.firstState.track, true);
+    assert.equal(result.firstState.animating, true);
+    assert.equal(result.firstState.overflow, "hidden");
+    assert.ok(result.firstState.transition.includes("transform"), `track transition: ${result.firstState.transition}`);
+    assert.equal(result.firstState.willChange, "transform");
+    assert.equal(result.repeatState.visible, true);
+    assert.equal(result.repeatState.animating, true);
+    assert.equal(result.repeatState.sameNode, true);
+  });
+
   await time("state: no error entries after core flows", async () => {
     const errors = await actionEval("state.readErrors", `const p=app.plugins.plugins.omux; return JSON.parse(p.getErrorBundle()).entries.filter(e=>e.level==="error");`);
     assert.deepEqual(errors, []);
