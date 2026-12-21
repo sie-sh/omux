@@ -480,7 +480,6 @@ export class ObsidianHost {
         desiredRoot,
         matchedLeaves: matched,
         createLeaf: (tabs, index, desired) => this.createWorkspaceLeaf(tabs, index, desired),
-        loadDeferred: false,
       });
     }
     const bindings: WorkspaceBindings = new Map();
@@ -710,7 +709,6 @@ export class ObsidianHost {
           applyDimensions: true,
           sidedockWidth: surface.width,
           preserveUnmatched,
-          loadDeferred: false,
           requestResize: false,
         });
       }
