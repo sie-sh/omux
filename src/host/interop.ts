@@ -92,6 +92,129 @@ export class WorkspaceInterop {
     timer = window.setTimeout(cleanup, 800);
   }
 
+  private sidebarLeafIds(): Set<string> {
+    const ids = new Set<string>();
+    const walk = (node: unknown): void => {
+      if (!node || typeof node !== "object") return;
+      const live = node as { type?: string; id?: string; children?: unknown[]; view?: unknown };
+      if (live.type === "leaf" || "view" in live) {
+        if (typeof live.id === "string") ids.add(live.id);
+        return;
+      }
+      if (Array.isArray(live.children)) {
+        for (const child of live.children) walk(child);
+      }
+    };
+    walk(this.ws.leftSplit);
+    walk(this.ws.rightSplit);
+    return ids;
+  }
+
+  hookSidebarOpenTracing(): () => void {
+    const ws = this.ws;
+    const restores: Array<() => void> = [];
+    const methods = [
+      "ensureSideLeaf",
+      "getLeftLeaf",
+      "getRightLeaf",
+      "getLeaf",
+      "getUnpinnedLeaf",
+      "createLeafInParent",
+      "createLeafInTabGroup",
+      "createLeafBySplit",
+      "splitActiveLeaf",
+      "splitLeafOrActive",
+      "duplicateLeaf",
+    ];
+    const captureStack = (): string => new Error().stack?.split("\n").slice(2, 16).join("\n") ?? "";
+    const summarize = (value: unknown): unknown => {
+      if (value === null || typeof value !== "object") return value;
+      if (Array.isArray(value)) return value.slice(0, 6).map(summarize);
+      const out: Record<string, unknown> = {};
+      for (const [key, entry] of Object.entries(value).slice(0, 8)) {
+        out[key] = entry !== null && typeof entry === "object" ? "[object]" : entry;
+      }
+      return out;
+    };
+    const leafSide = (leaf: unknown): "left" | "right" | null => {
+      if (!leaf || typeof leaf !== "object") return null;
+      let root: unknown;
+      try {
+        const getRoot = (leaf as { getRoot?: () => unknown }).getRoot;
+        root = typeof getRoot === "function" ? getRoot.call(leaf) : (leaf as { parent?: unknown }).parent;
+      } catch {
+        root = (leaf as { parent?: unknown }).parent;
+      }
+      if (root === ws.leftSplit) return "left";
+      if (root === ws.rightSplit) return "right";
+      return null;
+    };
+    const leafViewType = (leaf: unknown): string => {
+      try {
+        const view = (leaf as { view?: { getViewType?: () => string } }).view;
+        return view?.getViewType?.() ?? "";
+      } catch {
+        return "";
+      }
+    };
+    const leafId = (leaf: unknown): string => {
+      const id = leaf && typeof leaf === "object" ? (leaf as { id?: unknown }).id : undefined;
+      return typeof id === "string" ? id : "";
+    };
+    let traceDepth = 0;
+    for (const method of methods) {
+      const target = ws as unknown as Record<string, unknown>;
+      const original = target[method];
+      if (typeof original !== "function") continue;
+      const hadOwn = Object.prototype.hasOwnProperty.call(ws, method);
+      const interop = this;
+      const wrapped = function (this: unknown, ...args: unknown[]): unknown {
+        const nested = traceDepth > 0;
+        const stack = captureStack();
+        const before = nested ? new Set<string>() : interop.sidebarLeafIds();
+        traceDepth += 1;
+        let result: unknown;
+        try {
+          result = Reflect.apply(original, this, args);
+        } finally {
+          traceDepth -= 1;
+        }
+        const logLeaf = (leaf: unknown): void => {
+          if (nested) return;
+          const side = leafSide(leaf);
+          if (!side) return;
+          const id = leafId(leaf);
+          debugLog("sidebar-open", method, () => ({
+            side,
+            viewType: leafViewType(leaf),
+            leafId: id,
+            newLeaf: !!id && !before.has(id),
+            args: args.map(summarize),
+            stack,
+          }));
+        };
+        if (result && typeof (result as { then?: unknown }).then === "function") {
+          return Promise.resolve(result).then((leaf) => {
+            logLeaf(leaf);
+            return leaf;
+          });
+        }
+        logLeaf(result);
+        return result;
+      };
+      target[method] = wrapped;
+      restores.push(() => {
+        if (target[method] === wrapped) {
+          if (hadOwn) target[method] = original;
+          else delete target[method];
+        }
+      });
+    }
+    return () => {
+      for (const restore of restores) restore();
+    };
+  }
+
   hookSidebarToggle(onToggle: () => void): () => void {
     const ws = this.ws;
     const restores: Array<() => void> = [];

@@ -159,6 +159,10 @@ export class ObsidianHost {
     return this.interop.hookSidebarToggle(onToggle);
   }
 
+  hookSidebarOpenTracing(): () => void {
+    return this.interop.hookSidebarOpenTracing();
+  }
+
   hookGlobalSearch(interceptor: (proceed: () => unknown) => unknown): () => void {
     return this.interop.hookGlobalSearch(interceptor);
   }

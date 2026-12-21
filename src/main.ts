@@ -25,6 +25,7 @@ export default class OmuxPlugin extends Plugin {
   private navigationHud!: NavigationHud;
   private unhookSearch: (() => void) | null = null;
   private unhookSidebarToggle: (() => void) | null = null;
+  private unhookSidebarOpenTracing: (() => void) | null = null;
   private dataSaveChain: Promise<void> = Promise.resolve();
   private readyListeners = new Set<() => void>();
 
@@ -72,6 +73,7 @@ export default class OmuxPlugin extends Plugin {
     this.navigationHud = new NavigationHud(this.app);
     this.host = new ObsidianHost(this.app);
     const host = this.host;
+    this.unhookSidebarOpenTracing = host.hookSidebarOpenTracing();
     this.workspaces = new WorkspaceManager(host, () => this.state, () => this.persistData(), () => this.updateStatusBar());
     this.sidebars = new SidebarManager(host, () => this.state, () => this.persistData(), () => this.updateStatusBar());
     this.statusBar = new StatusBarController(this, {
@@ -112,6 +114,8 @@ export default class OmuxPlugin extends Plugin {
     this.unhookSearch = null;
     this.unhookSidebarToggle?.();
     this.unhookSidebarToggle = null;
+    this.unhookSidebarOpenTracing?.();
+    this.unhookSidebarOpenTracing = null;
     this.workspaces?.onUnload();
     this.sidebars?.onUnload();
     this.statusBar?.remove();
