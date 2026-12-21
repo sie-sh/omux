@@ -1,5 +1,5 @@
 import type { App, Workspace, WorkspaceLeaf } from "obsidian";
-import { debugLog } from "../logging";
+import { debugLog, logger } from "../logging";
 
 function leafContainer(leaf: WorkspaceLeaf): HTMLElement | undefined {
   if ("containerEl" in leaf && leaf.containerEl instanceof HTMLElement) return leaf.containerEl;
@@ -184,14 +184,14 @@ export class WorkspaceInterop {
           const side = leafSide(leaf);
           if (!side) return;
           const id = leafId(leaf);
-          debugLog("sidebar-open", method, () => ({
+          logger.debugAlways("sidebar-open", method, {
             side,
             viewType: leafViewType(leaf),
             leafId: id,
             newLeaf: !!id && !before.has(id),
             args: args.map(summarize),
             stack,
-          }));
+          });
         };
         if (result && typeof (result as { then?: unknown }).then === "function") {
           return Promise.resolve(result).then((leaf) => {

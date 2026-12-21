@@ -52,6 +52,10 @@ class SessionLogger {
     this.record("debug", scope, event, details);
   }
 
+  debugAlways(scope: string, event: string, details?: unknown): void {
+    this.record("debug", scope, event, details);
+  }
+
   error(scope: string, event: string, details?: unknown): void {
     this.record("error", scope, event, details);
   }
