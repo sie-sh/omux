@@ -2,7 +2,7 @@
 
 ## Implemented workspace/sidebar optimizations
 
-- **No forced deferred loading:** `reconcileTree` never loads deferred tabs. Only the focused main leaf is loaded with `loadIfDeferred()` before activation.
+- **No forced deferred loading:** `reconcileTree` never loads deferred tabs. Only the focused main leaf is loaded with `loadIfDeferred()` before activation. Loading every deferred tab would instantiate CodeMirror/plugin views for inactive tabs and makes switches visibly slower; keeping non-focused tabs deferred preserves Obsidian's lazy loading and keeps switches instantaneous.
 - **Fast path:** `applyWorkspace` scans live leaves and compares canonical workspace shape. If the target tree already matches, it skips `reconcileTree` and only updates bindings/focus.
 - **Reuse policy:** `applyWorkspace` accepts `reuse: "exact" | "signature" | "viewType"` (default `"viewType"`). Stable-ID matches run first, then exact `type|file` signature fallback, then same-`viewType` leaf reuse with parallel `setViewState` updates.
 - **Batched side effects:** `reconcileTree` has `requestResize?: boolean` (default `true`). Workspace uses the default; sidebar passes `false` for both side reconciles and requests resize once after apply.

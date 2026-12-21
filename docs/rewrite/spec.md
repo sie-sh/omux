@@ -121,6 +121,7 @@ type CapturedPaneState = {
 - Session-only, shared by both domains, keyed by stable leaf ID.
 - Rekey on rename/move; never merge outgoing item state into incoming slots.
 - Captures/restores cursor/selection and DOM scroll snapshots. No plugin internals or native history in the first implementation.
+- Deferred-load rule: `reconcileTree` never calls `loadIfDeferred()`. Only the focused main leaf is loaded and awaited before activation; non-focused tabs remain deferred until Obsidian loads them normally.
 
 ## Persistence and migration
 
@@ -202,7 +203,7 @@ Shared operation coordinator:
 3. Resolve target layout/preset and policy (mask optional fields; dimensions always active).
 4. Plan desired roots, leaf matches (exact reuse only when stable ID and `viewType` match; no occurrence fallback), create/update specs, active/focus, sidebar open actions, cache lookups, and view-creator preflight. Only leaves represented in the target preset are changed; unrepresented live leaves are preserved.
 5. Host adapter creates/updates represented leaves and calls `reconcileTree` per surface. Missing view creators are skipped and reported; apply continues with the rest.
-6. Apply open/width/focus; await deferred/working leaves; restore cache scroll/ephemeral state. Sidebar apply preserves main-note keyboard focus/cursor.
+6. Apply open/width/focus; await only the focused main leaf; leave non-focused deferred tabs deferred. Restore cache scroll/ephemeral state where the view is mounted. Sidebar apply preserves main-note keyboard focus/cursor.
 7. Verify live result against target/plan.
 8. Persist plugin data; write native workspaces mirror after successful verification.
 9. Update bindings/active/recency and request save/resize.
