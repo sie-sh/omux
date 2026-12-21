@@ -121,7 +121,7 @@ type CapturedPaneState = {
 - Session-only, shared by both domains, keyed by stable leaf ID.
 - Rekey on rename/move; never merge outgoing item state into incoming slots.
 - Captures/restores cursor/selection and DOM scroll snapshots. Native per-leaf navigation history is captured from `leaf.history` (`backHistory`/`forwardHistory`) and restored with `history.deserialize()`; history is session-only in this cache, never persisted to `data.json`.
-- Deferred-load rule: `reconcileTree` never calls `loadIfDeferred()`. Only the focused main leaf is loaded and awaited before activation; non-focused tabs remain deferred until Obsidian loads them normally.
+- Deferred-load rule: `reconcileTree` loads the current leaf of each tabs group after reconcile by default (`loadDeferred` default `true`); the focused main leaf is loaded and awaited before activation. Apply wraps mutations with `.app-container.no-transition` and removes it after two animation frames to suppress tab-row transitions.
 
 ## Persistence and migration
 
@@ -204,7 +204,7 @@ Shared operation coordinator:
 3. Resolve target layout/preset and policy (mask optional fields; dimensions always active).
 4. Plan desired roots, leaf matches (exact reuse only when stable ID and `viewType` match; no occurrence fallback), create/update specs, active/focus, sidebar open actions, cache lookups, and view-creator preflight. Only leaves represented in the target preset are changed; unrepresented live leaves are preserved.
 5. Host adapter creates/updates represented leaves and calls `reconcileTree` per surface. Missing view creators are skipped and reported; apply continues with the rest.
-6. Apply open/width/focus; await only the focused main leaf; leave non-focused deferred tabs deferred. Restore cache scroll/ephemeral state where the view is mounted. Sidebar apply preserves main-note keyboard focus/cursor.
+6. Apply open/width/focus; load the current leaf of each tabs group (`loadDeferred` default true) and await the focused main leaf; restore cache scroll/ephemeral state where the view is mounted. Apply suppresses transitions via `.app-container.no-transition`. Sidebar apply preserves main-note keyboard focus/cursor.
 7. Verify live result against target/plan.
 8. Persist plugin data; write native workspaces mirror after successful verification.
 9. Update bindings/active/recency and request save/resize.

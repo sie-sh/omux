@@ -42,6 +42,7 @@ import {
   restorePaneState,
   type CapturedPaneState,
 } from "./pane-state";
+import { beginNoTransitions } from "./transitions";
 import { WorkspaceInterop } from "./interop";
 import {
   activateLeaf,
@@ -392,6 +393,20 @@ export class ObsidianHost {
     restoreStates?: Map<string, CapturedPaneState>,
     options: WorkspaceApplyOptions = {},
   ): Promise<{ bindings: WorkspaceBindings; activeLeaf: WorkspaceLeaf | null }> {
+    const release = beginNoTransitions();
+    try {
+      return await this.applyWorkspaceInner(item, currentBindings, restoreStates, options);
+    } finally {
+      release();
+    }
+  }
+
+  private async applyWorkspaceInner(
+    item: WorkspaceItem,
+    currentBindings: WorkspaceBindings,
+    restoreStates?: Map<string, CapturedPaneState>,
+    options: WorkspaceApplyOptions = {},
+  ): Promise<{ bindings: WorkspaceBindings; activeLeaf: WorkspaceLeaf | null }> {
     const reuse = options.reuse ?? "viewType";
     const ws = this.ws;
     const target = canonicalizeWorkspaceItem(item);
@@ -653,6 +668,20 @@ export class ObsidianHost {
   }
 
   async applySidebarPreset(
+    preset: SidebarPreset,
+    currentBindings: SidebarBindings,
+    cache?: { get(id: string): CapturedPaneState | undefined },
+    managedLeafIds: Set<string> = new Set(),
+  ): Promise<{ bindings: SidebarBindings; failedViewTypes: string[]; preservedLeafIds: string[] }> {
+    const release = beginNoTransitions();
+    try {
+      return await this.applySidebarPresetInner(preset, currentBindings, cache, managedLeafIds);
+    } finally {
+      release();
+    }
+  }
+
+  private async applySidebarPresetInner(
     preset: SidebarPreset,
     currentBindings: SidebarBindings,
     cache?: { get(id: string): CapturedPaneState | undefined },

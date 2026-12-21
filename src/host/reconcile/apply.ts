@@ -249,6 +249,21 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
   }
   if (typeof root.recomputeChildrenDimensions === "function") root.recomputeChildrenDimensions();
   if (plans.splits.length > 0 && wasCollapsed === false && rootState.collapsed === true) rootState.expand?.();
+  if (options.loadDeferred !== false) {
+    const loads: Promise<void>[] = [];
+    for (const tabsPlan of plans.tabs) {
+      const tabs = tabsPlan.live;
+      if (!tabs || !Array.isArray(tabs.children) || tabs.children.length === 0) continue;
+      const index = Math.max(0, Math.min(tabs.children.length - 1, tabs.currentTab ?? 0));
+      const current = tabs.children[index];
+      if (current && typeof current.loadIfDeferred === "function") {
+        loads.push(Promise.resolve(current.loadIfDeferred()).catch((err) => {
+          console.error("omux: failed to load deferred leaf", err);
+        }));
+      }
+    }
+    if (loads.length > 0) await Promise.all(loads);
+  }
   if (options.requestResize !== false) requestWorkspaceResize(ws);
   return matched;
 }

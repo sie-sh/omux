@@ -52,6 +52,8 @@ export interface ReconcileTreeOptions {
   sidedockWidth?: number;
   /** Preserve live leaves that are not represented in the desired tree. */
   preserveUnmatched?: boolean | ((leaf: WorkspaceLeaf) => boolean);
+  /** Load the current leaf of each tabs group after reconcile. Default true. */
+  loadDeferred?: boolean;
   /** Request a workspace resize after reconcile. Default true. */
   requestResize?: boolean;
 }
