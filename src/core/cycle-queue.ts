@@ -5,10 +5,6 @@ export interface CycleQueueOptions {
   isBusy?: () => boolean;
 }
 
-/**
- * Serializes Next/Previous hits so rapid repeats are never dropped, and reports
- * the planned target/exited item immediately for the navigation HUD.
- */
 export class CycleQueue {
   private pendingDeltas: number[] = [];
   private plannedTarget: string | null = null;
@@ -30,16 +26,14 @@ export class CycleQueue {
     const runStep = async (target: string): Promise<boolean> => {
       try {
         return (await this.options.run(target)) !== false;
-      } catch (err) {
-        console.error("omux: failed to switch during cycle", err);
+      } catch {
         return false;
       }
     };
     if (this.cycling) {
-      const plannedCurrent =
-        this.plannedTarget && names.includes(this.plannedTarget)
-          ? this.plannedTarget
-          : this.options.getActive();
+      const plannedCurrent = this.plannedTarget && names.includes(this.plannedTarget)
+        ? this.plannedTarget
+        : this.options.getActive();
       const target = stepFrom(plannedCurrent, names);
       if (!target) return;
       this.plannedTarget = target;
@@ -84,7 +78,9 @@ export class CycleQueue {
 
   private async waitForIdle(): Promise<void> {
     while (this.options.isBusy?.()) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 16));
+      const { promise, resolve } = Promise.withResolvers<void>();
+      setTimeout(resolve, 16);
+      await promise;
     }
   }
 }

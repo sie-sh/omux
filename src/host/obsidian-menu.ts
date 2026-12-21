@@ -18,13 +18,8 @@ export function openSubmenuLeft(parentMenu: Menu, anchorEl: HTMLElement, submenu
     const original = parent.openSubmenu;
     if (typeof original === "function") {
       const originalOpen = original as (this: Menu, item: { submenu?: Menu | null }) => void;
-      parent.openSubmenu = function openSubmenuPatched(
-        this: Menu,
-        item: { submenu?: Menu | null },
-      ): void {
+      parent.openSubmenu = function openSubmenuPatched(this: Menu, item: { submenu?: Menu | null }): void {
         const self = this as unknown as MenuInternals;
-        // Obsidian's hover timer calls openSubmenu(item) with no submenu and closes
-        // any current submenu. Keep our right-click submenu open while hovering.
         if (self.omuxCustomSubmenu && item?.submenu !== self.omuxCustomSubmenu) return;
         originalOpen.call(this, item);
       };

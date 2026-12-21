@@ -1,0 +1,24 @@
+# Workspaces
+
+Omux keeps workspaces as its own source of truth in plugin `data.json` and drives live main-area leaves open/close to switch instead of applying layouts through the built-in Workspaces plugin. Changes are mirrored as a copy to `.obsidian/workspaces.json`.
+
+Each workspace stores its main-area tree: splits, tab groups, tab order, stacked state, active tab, active leaf, and pane view state. Split flex sizing (`dimension`) is captured and restored as part of the tree.
+
+## Commands (`omux:workspace:*`)
+
+- `Open Workspace…` (`Alt+Y`) — fuzzy vertical list of workspaces with their open tabs listed below each; type a new name to create one. While open: `Alt+E` toggles recent/alphabetical sorting, `Alt+Up/Down` reorders the selected workspace, `Ctrl+R` renames it, `Ctrl+Backspace` (or the row X button on hover) deletes it. All picker keybinds are configurable in Settings.
+- `Next Workspace` / `Previous Workspace` (`Alt+P` / `Alt+U`)
+- `New Workspace` — immediately creates and switches to the next auto-named `workspace N` (no prompt) with all main tabs cleared and the current sidebars kept.
+- `Recent Workspace` — switch to the most recently used other workspace.
+- `Rename Workspace` (`Alt+Shift+N`)
+- `Close Workspace` — closing the last open tab of a workspace also closes that workspace and switches to the next (including when the tab is closed just before a switch, unload, or debounced autosave).
+- `Move Tab to Workspace…` — move the current main tab to another workspace; if the source workspace loses its last tab it is closed and the target workspace becomes active.
+- `Commands…` (`omux:commands`) — opens the unified picker in `>` Omux actions mode.
+
+## Behavior
+
+Layouts autosave as you work, and switching workspaces preserves the current sidebar configuration, pane scroll, cursor position, and the focused tab in stacked groups. Plugin disable/enable and app restart keep workspaces intact.
+
+The status bar shows the current workspace; clicking it opens a menu anchored above it with `Open Workspace Picker…`, workspace entries, and `New Workspace`. Right-click an entry for a submenu on its left with Rename and Delete.
+
+Moving the last tab out of a workspace closes that workspace and activates the target workspace. Moving the current tab uses the most recent main-area leaf.

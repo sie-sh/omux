@@ -19,3 +19,4 @@ data.json
 # Local test output
 artifacts/
 .test-profile/
+.compliance/

@@ -1,0 +1,43 @@
+# Picker, HUD, settings, and mobile
+
+## Unified picker
+
+All pickers use one modal with a breadcrumb path above the input. The symbols available in the current mode sit at the far right of that line, each with a one-word annotation (`actions`, `workspace`, `sidebar`; then `workspaces` under workspace and `individual` under sidebar). The input starts empty in the base mode; typing a symbol enters that mode (the symbol is consumed into the breadcrumb), and `Backspace` in an empty input goes up one level. When a search matches a tab or pane, that matching row is focused while its parent workspace/preset row stays visible for context. Row X buttons stay hidden until the row is hovered.
+
+- base (`Open…`, `omux:go-anywhere:open-picker`) — **go anywhere**: workspaces, their tabs, sidebar presets and their panes; shows the shared picker bind hints. On mobile it lists workspaces and their tabs only. A workspace containing stacked tabs carries the `stacked` marker on its workspace row, not on individual tabs.
+- `>` — **omux actions**: run any registered Omux command, including `Commands…` and `New Sidebar Preset…`.
+- `@` — **workspace**: workspaces and their tabs. Inside workspace mode, `#` enters its child mode **workspaces only** (top-level workspace rows only, no tab rows).
+- `!` — **sidebar**: sidebar presets and their panes. Inside sidebar mode, `$` enters its child mode **individual**: available sidebar panes only (sidebar panes, then sidebar choice).
+- Base symbols are `>` actions, `@` workspace, and `!` sidebar; `#` is only offered inside `@` workspace and `$` only inside `!` sidebar.
+- `Open Workspace…` starts in `@` workspace → `#` workspaces only; `Open Sidebar…` starts in `!` sidebar mode; `Open Pane…` starts in `!` sidebar → `$` individual; `Move Tab to Workspace…` starts in workspace → workspaces-only move mode; `Commands…` starts in `>` actions mode.
+
+Picker binds: by default `Alt+E` toggles recent/alphabetical sorting, `Alt+Up/Down` reorders the selected workspace/preset/pane and moves a selected tab before the previous or after the next tab across workspaces, `Ctrl+R` renames a workspace/preset, and `Ctrl+Backspace` (or the row X button on hover) closes a tab or deletes a workspace/preset; `Esc` cancels. All picker keybinds are configurable under **Settings → Picker keybinds** (Delete offers `Ctrl+Backspace`, `Alt+X`, `Shift+Delete`, or both). Pane mode has no rename/delete.
+
+## Navigation HUD
+
+Cycling workspaces or sidebar presets with the `Next`/`Previous` commands immediately shows a single reusable HUD 96px above the bottom center of the main workspace, before workspace loading finishes. Repeat hits update it in place and keep it open without spawning a new element; entry is instant, it stays active for 400ms after the last hit, then fades out over 100ms. The centered target item uses the accent color, the item just exited uses the deeper faint text color, and other/next items use normal primary text; the container uses the theme background color (`--background-primary`) with no separate row backgrounds. The outer container uses the next rounded radius step (`--radius-m`). If a switch fails, the HUD is retracted instead of showing a rejected target. Toggle it in Settings under **Navigation HUD** (enabled by default).
+
+## Settings
+
+- **Navigation HUD** — show the HUD when cycling workspaces or sidebar presets (default on).
+- **Unique Sidebar Panes** — picks the sidebar preset with the desired pane when picked (default on).
+- **Save Sidebar Dimensions** — capture and restore sidebar widths and split dimensions in presets (default off).
+- **Capture Open Sidebars** — store and restore which sidebars are open or collapsed in each preset (default on).
+- **Debug Logging** — write verbose Omux lifecycle, migration, layout, workspace, sidebar, reconcile, interop, and picker events to the developer console (default off).
+- **Picker keybinds** — collapsible submenu to choose the picker bindings for Sort, Rename, Delete, Move Up, and Move Down. Delete defaults to `Ctrl+Backspace`; `Alt+X` is available as an override.
+
+## Hotkeys
+
+Workspace: `Alt+Y` picker, `Alt+U` previous, `Alt+P` next, `Alt+Shift+N` rename.
+
+Sidebar presets: `Alt+Ctrl+Y` preset picker, `Alt+Ctrl+U` previous, `Alt+Ctrl+P` next.
+
+New workspace creates the next auto-named `workspace N` immediately; use rename to name it.
+
+## Mobile
+
+The plugin loads on mobile for workspace switching, but sidebar preset UI, commands, picker entries/mutations, and desktop preset capture are disabled there; the go-anywhere picker lists workspaces only and does not offer `!` sidebar or sidebar rows.
+
+Mobile keeps its own reserved primary sidebar preset (`sidebars.mobile` in plugin data), automatically applied on startup and saved from native mobile sidebar changes; desktop sidebar presets never touch it, and mobile workspace switches preserve it.
+
+Desktop and mobile both apply sidebar presets through the same leaf reconciler path.

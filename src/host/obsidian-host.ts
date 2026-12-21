@@ -1,76 +1,160 @@
-import { App, Workspace, WorkspaceLeaf, ViewState } from "obsidian";
+import type { App, Workspace, WorkspaceLeaf, ViewState } from "obsidian";
 import type {
-  OwnedWorkspace,
   PaneOption,
   SerializedLayout,
   SidebarPreset,
+  SidebarSurface,
   TreeLeafNode,
+  TreeSplitNode,
+  TreeTabsNode,
   TreeNode,
+  WorkspaceItem,
+  WorkspaceTab,
   ViewRegistryLike,
 } from "../types";
-import { deepClone, hasOwn } from "../utils";
+import { deepClone, randomId } from "../core/utils";
 import {
+  canonicalizeRoot,
   collectLeaves,
+  findLeafById,
   firstLeafId,
+  isLeaf,
+  isSplit,
+  isTabs,
+  leafViewTypeFromLive,
+  serializeWorkspaceTree,
   walkLeaves,
 } from "../core/tree";
 import {
-  normalizeWorkspaceTree,
-  serializeWorkspaceTree,
-} from "../core/workspaces";
-import {
-  FILE_BOUND_PANE_TYPES,
-  cleanSidebarPreset,
-  getAvailablePanes,
-  sameSidebarPreset,
-  selectedSidebarLeaves,
-  sidebarRootForPreset,
+  canonicalizeSidebarPreset,
+  discoverPanes,
+  sidebarRootForSide,
+  type SidebarSideId,
 } from "../core/sidebars";
-import { capturePaneState, restorePaneScrolls, restorePaneState, type CapturedPaneState } from "./pane-state";
+import {
+  canonicalizeWorkspaceItem,
+  collectWorkspaceTabEntries,
+  resolveActiveLeafId,
+} from "../core/workspaces";
+import { capturePaneState, restorePaneState, type CapturedPaneState } from "./pane-state";
+import { WorkspaceInterop } from "./interop";
 import {
   activateLeaf,
   collectLiveLeaves,
   createLeafInTabs,
-  findDesiredLeaf,
-  findDesiredLeafById,
   reconcileTree,
-} from "./obsidian-reconciler";
+} from "./reconcile";
+import { debugLog, logError } from "../logging";
 
 export type WorkspaceBindings = Map<string, WorkspaceLeaf>;
-
-function viewStateSignature(viewState: Record<string, unknown> | undefined): string {
-  const type = typeof viewState?.type === "string" ? viewState.type : "";
-  const state = viewState?.state as Record<string, unknown> | undefined;
-  const file = typeof state?.file === "string" ? state.file : "";
-  return `${type}|${file}`;
+export type WorkspaceReuseMode = "exact" | "signature" | "viewType";
+export interface WorkspaceApplyOptions {
+  reuse?: WorkspaceReuseMode;
+}
+export interface SidebarBindings {
+  left: Map<string, WorkspaceLeaf>;
+  right: Map<string, WorkspaceLeaf>;
 }
 
-interface NativeWorkspaceFile {
+interface NativeWorkspaceData {
   workspaces?: Record<string, unknown>;
   active?: string;
 }
 
-interface VaultConfigIO {
-  readConfigJson?(id: string): Promise<unknown>;
-  writeConfigJson?(id: string, data: unknown, options?: unknown): Promise<void>;
+type NativeRead =
+  | { status: "missing" }
+  | { status: "corrupt" }
+  | { status: "ok"; data: NativeWorkspaceData };
+
+function sideWidth(layoutSide: unknown, root: unknown): number | undefined {
+  if (layoutSide && typeof layoutSide === "object" && "width" in layoutSide && typeof (layoutSide as { width?: unknown }).width === "number") {
+    return (layoutSide as { width: number }).width;
+  }
+  if (root && typeof root === "object" && "size" in root && typeof (root as { size?: unknown }).size === "number") {
+    return (root as { size: number }).size;
+  }
+  return undefined;
 }
 
-interface SidebarPaneSlot {
-  state: Record<string, unknown>;
-  capture?: CapturedPaneState;
+function isMobileDrawer(root: unknown): boolean {
+  return !!root && typeof root === "object" && (root as { type?: string }).type === "mobile-drawer";
+}
+
+type TreeSplitNodeChild = TreeTabsNode | TreeSplitNode;
+
+function workspaceMatchSignature(viewState: Record<string, unknown> | undefined, viewType: string): string {
+  const type = typeof viewState?.type === "string" && viewState.type ? viewState.type : viewType;
+  const state = viewState?.state && typeof viewState.state === "object" && !Array.isArray(viewState.state)
+    ? viewState.state as Record<string, unknown>
+    : {};
+  const file = typeof state.file === "string" ? state.file : "";
+  return `${type}|${file}`;
+}
+
+function workspaceTreeShape(node: TreeNode): unknown {
+  if (isLeaf(node)) return ["leaf", workspaceMatchSignature(node.viewState, node.viewType), node.pinned === true];
+  if (isTabs(node)) {
+    return [
+      "tabs",
+      node.currentTab ?? 0,
+      node.stacked === true,
+      node.dimension ?? null,
+      node.children.map(workspaceTreeShape),
+    ];
+  }
+  return ["split", node.direction, node.dimension ?? null, node.children.map(workspaceTreeShape)];
+}
+
+function filterMissingViews(
+  node: TreeNode,
+  failed: Set<string>,
+  canCreate: (viewType: string) => boolean,
+): TreeNode | null {
+  if (isLeaf(node)) {
+    if (!canCreate(node.viewType)) {
+      failed.add(node.viewType);
+      return null;
+    }
+    return node;
+  }
+  if (isTabs(node)) {
+    const children = node.children.filter((child) => {
+      const ok = canCreate(child.viewType);
+      if (!ok) failed.add(child.viewType);
+      return ok;
+    });
+    if (children.length === 0) return null;
+    return { ...node, children };
+  }
+  const children = node.children
+    .map((child) => filterMissingViews(child, failed, canCreate))
+    .filter((child): child is TreeSplitNodeChild => !!child);
+  if (children.length === 0) return null;
+  return { ...node, children };
 }
 
 export class ObsidianHost {
-  private paneSlots: Record<"left" | "right", Map<string, SidebarPaneSlot[]>> = {
-    left: new Map(),
-    right: new Map(),
-  };
+  readonly interop: WorkspaceInterop;
   private nativeWriteChain: Promise<void> = Promise.resolve();
 
-  constructor(private app: App) {}
+  constructor(private app: App) {
+    this.interop = new WorkspaceInterop(app);
+  }
 
   private get ws(): Workspace {
     return this.app.workspace;
+  }
+
+  cancelFocusGuard(): void {
+    this.interop.cancelFocusGuard();
+  }
+
+  hookSidebarToggle(onToggle: () => void): () => void {
+    return this.interop.hookSidebarToggle(onToggle);
+  }
+
+  hookGlobalSearch(interceptor: (proceed: () => unknown) => unknown): () => void {
+    return this.interop.hookGlobalSearch(interceptor);
   }
 
   getLiveLayout(): SerializedLayout {
@@ -81,33 +165,20 @@ export class ObsidianHost {
     this.ws.requestSaveLayout();
   }
 
-  private requestResize(): void {
-    const requestResize = (this.ws as unknown as { requestResize?: () => void }).requestResize;
-    if (typeof requestResize !== "function") return;
-    try {
-      requestResize.call(this.ws);
-    } catch (err) {
-      console.error("omux: failed to request workspace resize", err);
-    }
-  }
-
   getMostRecentMainLeaf(): WorkspaceLeaf | null {
-    return this.ws.getMostRecentLeaf(this.ws.rootSplit);
+    const getter = (this.ws as unknown as { getMostRecentLeaf?: (root: unknown) => WorkspaceLeaf | null }).getMostRecentLeaf;
+    return typeof getter === "function" ? getter.call(this.ws, this.ws.rootSplit) : null;
   }
 
   getOpenMainLeaves(): WorkspaceLeaf[] {
     return collectLiveLeaves(this.ws.rootSplit).filter(
-      (leaf) => (leaf.view?.getViewType?.() ?? "") !== "empty",
+      (leaf) => leafViewTypeFromLive(leaf) !== "empty",
     );
   }
 
   getAvailablePanes(): PaneOption[] {
     const registry = (this.app as unknown as { viewRegistry?: ViewRegistryLike }).viewRegistry;
-    return getAvailablePanes(registry);
-  }
-
-  captureLeafPaneState(leaf: WorkspaceLeaf): CapturedPaneState | null {
-    return capturePaneState(leaf);
+    return discoverPanes(registry);
   }
 
   async revealAndActivateLeaf(leaf: WorkspaceLeaf): Promise<void> {
@@ -116,113 +187,167 @@ export class ObsidianHost {
     } catch (err) {
       console.error("omux: failed to reveal tab", err);
     }
-    await this.loadDeferredLeaf(leaf);
+    await this.waitForLeafReady(leaf);
     activateLeaf(this.ws, leaf, true);
   }
 
-  async readNativeWorkspaceConfig(): Promise<NativeWorkspaceFile | null> {
-    const vault = this.app.vault as unknown as VaultConfigIO;
-    if (typeof vault.readConfigJson !== "function") return null;
+  private canCreateView(viewType: string): boolean {
+    if (!viewType || viewType === "empty") return true;
+    const registry = (this.app as unknown as { viewRegistry?: ViewRegistryLike }).viewRegistry;
+    if (!registry?.viewByType) return true;
+    if (Object.prototype.hasOwnProperty.call(registry.viewByType, viewType)) return true;
+    const extensionTypes = Object.values(registry.typeByExtension ?? {});
+    return extensionTypes.includes(viewType);
+  }
+
+  private async readNativeWorkspaceConfig(): Promise<NativeRead> {
+    const vault = this.app.vault as unknown as {
+      configDir?: string;
+      adapter?: { exists?(path: string): Promise<boolean>; read?(path: string): Promise<string> };
+      readConfigJson?(id: string): Promise<unknown>;
+    };
+    const configDir = vault.configDir ?? ".obsidian";
+    const path = `${configDir}/workspaces.json`;
     try {
-      return (await vault.readConfigJson("workspaces")) as NativeWorkspaceFile | null;
+      if (vault.adapter?.exists && !(await vault.adapter.exists(path))) return { status: "missing" };
+    } catch {
+      // Fall through to the read attempt.
+    }
+    try {
+      const raw = typeof vault.readConfigJson === "function"
+        ? await vault.readConfigJson("workspaces")
+        : vault.adapter?.read
+          ? JSON.parse(await vault.adapter.read(path))
+          : null;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { status: "corrupt" };
+      return { status: "ok", data: raw as NativeWorkspaceData };
     } catch (err) {
-      console.error("omux: failed to read native workspace copy", err);
-      return null;
+      logError("workspace-host", "read native workspaces failed", () => ({ error: String(err) }));
+      return { status: "corrupt" };
     }
   }
 
-  async writeNativeWorkspaceCopy(
-    activeName: string,
-    items: Record<string, OwnedWorkspace>,
-  ): Promise<void> {
-    const vault = this.app.vault as unknown as VaultConfigIO;
-    if (typeof vault.writeConfigJson !== "function") return;
-    const live = deepClone(this.getLiveLayout());
-    const workspaces: Record<string, SerializedLayout> = {};
-    for (const [name, owned] of Object.entries(items)) {
-      const copy = deepClone(live);
-      copy.main = serializeWorkspaceTree(owned.main);
-      if (owned.activeLeafId) copy.active = owned.activeLeafId;
-      else delete copy.active;
-      workspaces[name] = copy;
+  async readNativeWorkspaces(): Promise<NativeRead> {
+    return this.readNativeWorkspaceConfig();
+  }
+
+  async writeNativeWorkspaceCopy(activeName: string, items: Record<string, WorkspaceItem>): Promise<void> {
+    debugLog("workspace-host", "write native copy", () => ({ activeName, workspaces: Object.keys(items).length }));
+    const vault = this.app.vault as unknown as {
+      configDir?: string;
+      adapter?: { write?(path: string, data: string): Promise<void> };
+      writeConfigJson?(id: string, data: unknown): Promise<void>;
+    };
+    const workspaces: Record<string, unknown> = {};
+    for (const [name, item] of Object.entries(items)) {
+      const main = item.surfaces.main;
+      workspaces[name] = {
+        main: serializeWorkspaceTree(main.root),
+        ...(main.activeLeafId ? { active: main.activeLeafId } : {}),
+      };
     }
     const payload = { workspaces, active: activeName };
-    this.nativeWriteChain = this.nativeWriteChain
-      .then(() => vault.writeConfigJson?.("workspaces", payload))
-      .then(() => undefined)
-      .catch((err) => {
-        console.error("omux: failed to write native workspace copy", err);
-      });
+    const write = async (): Promise<void> => {
+      if (typeof vault.writeConfigJson === "function") {
+        await vault.writeConfigJson("workspaces", payload);
+        return;
+      }
+      if (vault.adapter?.write) {
+        const configDir = vault.configDir ?? ".obsidian";
+        await vault.adapter.write(`${configDir}/workspaces.json`, JSON.stringify(payload, null, 2));
+      }
+    };
+    this.nativeWriteChain = this.nativeWriteChain.then(write);
     await this.nativeWriteChain;
   }
 
-  captureWorkspace(currentBindings: WorkspaceBindings): {
-    owned: OwnedWorkspace;
-    bindings: WorkspaceBindings;
-  } {
+  captureWorkspace(currentBindings: WorkspaceBindings): { item: WorkspaceItem; bindings: WorkspaceBindings } {
     const ws = this.ws;
-    const live = ws.getLayout() as SerializedLayout;
-    const tree = normalizeWorkspaceTree(live.main);
+    const layout = ws.getLayout() as SerializedLayout;
+    const root = canonicalizeRoot(layout.main, { rootDirection: "vertical" });
     const reverse = new Map<WorkspaceLeaf, string>();
-    for (const [stableId, leaf] of currentBindings) reverse.set(leaf, stableId);
+    for (const [id, leaf] of currentBindings) reverse.set(leaf, id);
     const nextBindings: WorkspaceBindings = new Map();
     const rawToStable = new Map<string, string>();
-    walkLeaves(tree, (leaf) => {
+    walkLeaves(root, (leaf) => {
       const rawId = leaf.id;
       const liveLeaf = rawId ? ws.getLeafById(rawId) : null;
-      const stableId = (liveLeaf ? reverse.get(liveLeaf) : undefined) ?? rawId ?? "";
-      const id = stableId || rawId || (leaf.id as string);
-      leaf.id = id;
-      if (rawId) rawToStable.set(rawId, id);
+      const stableId = (liveLeaf ? reverse.get(liveLeaf) : undefined) ?? rawId ?? randomId();
+      leaf.id = stableId;
+      if (rawId) rawToStable.set(rawId, stableId);
       if (liveLeaf) {
-        nextBindings.set(id, liveLeaf);
-        if (!reverse.has(liveLeaf)) reverse.set(liveLeaf, id);
+        nextBindings.set(stableId, liveLeaf);
+        if (!reverse.has(liveLeaf)) reverse.set(liveLeaf, stableId);
       }
     });
     let activeLeafId = "";
     const active = ws.activeLeaf;
     if (active && active.getRoot() === ws.rootSplit) {
-      const activeId = (active as unknown as { id?: string }).id;
-      if (typeof activeId === "string") activeLeafId = rawToStable.get(activeId) ?? reverse.get(active) ?? "";
+      const rawId = (active as unknown as { id?: string }).id;
+      if (typeof rawId === "string") activeLeafId = rawToStable.get(rawId) ?? reverse.get(active) ?? "";
     }
     if (!activeLeafId) {
-      const recent = ws.getMostRecentLeaf(ws.rootSplit);
-      const recentId = recent ? (recent as unknown as { id?: string }).id : undefined;
-      if (recent && typeof recentId === "string") activeLeafId = rawToStable.get(recentId) ?? reverse.get(recent) ?? "";
+      const recent = this.getMostRecentMainLeaf();
+      const rawId = recent ? (recent as unknown as { id?: string }).id : undefined;
+      if (recent && typeof rawId === "string") activeLeafId = rawToStable.get(rawId) ?? reverse.get(recent) ?? "";
     }
-    if (!activeLeafId) activeLeafId = firstLeafId(tree) ?? "";
-    return {
-      owned: { main: tree, ...(activeLeafId ? { activeLeafId } : {}) },
-      bindings: nextBindings,
+    if (!activeLeafId) activeLeafId = firstLeafId(root) ?? "";
+    const item: WorkspaceItem = {
+      surfaces: {
+        main: {
+          root,
+          ...(activeLeafId ? { activeLeafId } : {}),
+        },
+      },
     };
+    debugLog("workspace-host", "capture", () => ({ leaves: nextBindings.size, activeLeafId: activeLeafId || null }));
+    return { item, bindings: nextBindings };
   }
 
   captureWorkspacePaneStates(bindings: WorkspaceBindings): Map<string, CapturedPaneState> {
     const ws = this.ws;
     const states = new Map<string, CapturedPaneState>();
-    for (const [stableId, leaf] of bindings) {
+    for (const [id, leaf] of bindings) {
       if (leaf.getRoot() !== ws.rootSplit) continue;
       const state = capturePaneState(leaf);
-      if (state) states.set(stableId, state);
+      if (state) states.set(id, state);
     }
     return states;
   }
 
-  private async waitForWorkingLeaf(leaf: WorkspaceLeaf): Promise<void> {
-    const holder = leaf as unknown as { working?: boolean };
-    const deadline = Date.now() + 5000;
-    while (holder.working === true && Date.now() < deadline) {
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 10));
-    }
+  private scheduleCloseLocalGraphSettings(leaf: WorkspaceLeaf): void {
+    const close = (): void => {
+      try {
+        const root = (leaf as unknown as { containerEl?: HTMLElement }).containerEl;
+        if (!root) return;
+        const button = root.querySelector<HTMLElement>(".graph-controls-button.mod-close");
+        if (!button) return;
+        const style = window.getComputedStyle(button);
+        if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return;
+        button.click();
+      } catch (err) {
+        debugLog("sidebar-host", "local graph close failed", () => ({ error: String(err) }));
+      }
+    };
+    window.setTimeout(close, 0);
+    window.setTimeout(close, 100);
+    window.setTimeout(close, 300);
   }
 
-  private async loadDeferredLeaf(leaf: WorkspaceLeaf): Promise<void> {
+  private async waitForLeafReady(leaf: WorkspaceLeaf): Promise<void> {
     try {
       await leaf.loadIfDeferred?.();
     } catch (err) {
       console.error("omux: failed to load deferred leaf", err);
     }
-    await this.waitForWorkingLeaf(leaf);
+    const deadline = Date.now() + 5000;
+    let working = "working" in leaf && (leaf as unknown as { working?: boolean }).working === true;
+    while (working && Date.now() < deadline) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      window.setTimeout(resolve, 10);
+      await promise;
+      working = "working" in leaf && (leaf as unknown as { working?: boolean }).working === true;
+    }
   }
 
   private async createWorkspaceLeaf(
@@ -230,20 +355,19 @@ export class ObsidianHost {
     index: number,
     desired: TreeLeafNode,
   ): Promise<WorkspaceLeaf> {
-    const ws = this.ws;
-    const leaf = createLeafInTabs(ws, tabs, index);
+    const leaf = createLeafInTabs(this.ws, tabs, index);
+    const viewState = {
+      ...deepClone(desired.viewState ?? { type: desired.viewType || "empty", state: {} }),
+      active: false,
+    };
     try {
-      const viewState = {
-        ...deepClone(desired.viewState ?? { type: desired.viewType || "empty", state: {} }),
-        active: false,
-      };
       await leaf.setViewState(viewState as unknown as ViewState);
     } catch (err) {
-      console.error("omux: failed to open workspace leaf", err);
+      logError("workspace-host", "failed to open workspace leaf", () => ({ viewType: desired.viewType, error: String(err) }));
       try {
         await leaf.setViewState({ type: "empty", state: {}, active: false });
       } catch {
-        // The empty view is a best-effort fallback.
+        // Best-effort fallback.
       }
     }
     if (desired.pinned) {
@@ -253,150 +377,220 @@ export class ObsidianHost {
         console.error("omux: failed to restore pinned leaf", err);
       }
     }
+    if (desired.viewType === "localgraph") this.scheduleCloseLocalGraphSettings(leaf);
     return leaf;
   }
 
   async applyWorkspace(
-    owned: OwnedWorkspace,
+    item: WorkspaceItem,
     currentBindings: WorkspaceBindings,
     restoreStates?: Map<string, CapturedPaneState>,
+    options: WorkspaceApplyOptions = {},
   ): Promise<{ bindings: WorkspaceBindings; activeLeaf: WorkspaceLeaf | null }> {
+    const reuse = options.reuse ?? "viewType";
     const ws = this.ws;
-    const desiredRoot = normalizeWorkspaceTree(owned.main);
+    const target = canonicalizeWorkspaceItem(item);
+    const main = target.surfaces.main;
+    const desiredRoot = main.root;
     const liveLeaves = collectLiveLeaves(ws.rootSplit);
     const liveSet = new Set(liveLeaves);
     const desiredLeaves = collectLeaves(desiredRoot);
     const matched = new Map<TreeLeafNode, WorkspaceLeaf>();
-    const remainingLive = new Set<WorkspaceLeaf>(liveLeaves);
-    for (const desired of desiredLeaves) {
-      if (!desired.id) continue;
-      const bound = currentBindings.get(desired.id);
-      if (bound && liveSet.has(bound)) {
-        matched.set(desired, bound);
-        remainingLive.delete(bound);
+    const usedLive = new Set<WorkspaceLeaf>();
+    const stateUpdates = new Map<TreeLeafNode, WorkspaceLeaf>();
+    const liveSignature = (leaf: WorkspaceLeaf): string => {
+      try {
+        const state = leaf.getViewState() as unknown as Record<string, unknown>;
+        return workspaceMatchSignature(state, leafViewTypeFromLive(leaf));
+      } catch {
+        return "";
       }
+    };
+    for (const desired of desiredLeaves) {
+      const bound = currentBindings.get(desired.id);
+      if (!bound || !liveSet.has(bound)) continue;
+      if (liveSignature(bound) !== workspaceMatchSignature(desired.viewState, desired.viewType)) continue;
+      matched.set(desired, bound);
+      usedLive.add(bound);
     }
-    // Reuse still-live views from the previous workspace when they open the
-    // same view type and file, avoiding teardown/remount on workspace switches.
-    if (remainingLive.size > 0 && matched.size < desiredLeaves.length) {
-      const liveBySignature = new Map<string, WorkspaceLeaf[]>();
-      for (const leaf of remainingLive) {
-        let signature = "";
-        try {
-          signature = viewStateSignature(leaf.getViewState() as unknown as Record<string, unknown>);
-        } catch {
-          continue;
-        }
+    const liveBySignature = new Map<string, WorkspaceLeaf[]>();
+    if (reuse !== "exact") {
+      for (const leaf of liveLeaves) {
+        if (usedLive.has(leaf)) continue;
+        const signature = liveSignature(leaf);
         const queue = liveBySignature.get(signature) ?? [];
         queue.push(leaf);
         liveBySignature.set(signature, queue);
       }
       for (const desired of desiredLeaves) {
         if (matched.has(desired)) continue;
-        const signature = viewStateSignature(desired.viewState ?? { type: desired.viewType, state: {} });
-        const queue = liveBySignature.get(signature);
-        if (!queue || queue.length === 0) continue;
-        const leaf = queue.shift();
-        if (leaf) matched.set(desired, leaf);
+        const queue = liveBySignature.get(workspaceMatchSignature(desired.viewState, desired.viewType));
+        const leaf = queue?.shift();
+        if (!leaf) continue;
+        matched.set(desired, leaf);
+        usedLive.add(leaf);
       }
     }
+    const identicalLayout = matched.size === desiredLeaves.length &&
+      JSON.stringify(workspaceTreeShape(desiredRoot)) === JSON.stringify(
+        workspaceTreeShape(canonicalizeRoot((ws.getLayout() as SerializedLayout).main, { rootDirection: "vertical" })),
+      );
     const localStates = new Map<string, CapturedPaneState>();
-    for (const [stableId, leaf] of currentBindings) {
+    for (const [id, leaf] of currentBindings) {
       if (!liveSet.has(leaf)) continue;
       const state = capturePaneState(leaf);
-      if (state) localStates.set(stableId, state);
+      if (state) localStates.set(id, state);
     }
-    await reconcileTree({
-      workspace: ws,
-      root: ws.rootSplit,
-      desiredRoot,
-      matchedLeaves: matched,
-      createLeaf: (tabs, index, desired) => this.createWorkspaceLeaf(tabs, index, desired),
-    });
-    this.requestResize();
+    if (!identicalLayout) {
+      if (reuse === "viewType") {
+        const liveByType = new Map<string, WorkspaceLeaf[]>();
+        for (const leaf of liveLeaves) {
+          if (usedLive.has(leaf)) continue;
+          const type = leafViewTypeFromLive(leaf);
+          const queue = liveByType.get(type) ?? [];
+          queue.push(leaf);
+          liveByType.set(type, queue);
+        }
+        for (const desired of desiredLeaves) {
+          if (matched.has(desired)) continue;
+          const queue = liveByType.get(desired.viewType);
+          const leaf = queue?.shift();
+          if (!leaf) continue;
+          matched.set(desired, leaf);
+          usedLive.add(leaf);
+          stateUpdates.set(desired, leaf);
+        }
+        if (stateUpdates.size > 0) {
+          await Promise.all([...stateUpdates].map(async ([desired, leaf]) => {
+            try {
+              await leaf.setViewState({
+                ...deepClone(desired.viewState ?? { type: desired.viewType, state: {} }),
+                active: false,
+              } as unknown as ViewState);
+            } catch (err) {
+              logError("workspace-host", "failed to update reused workspace leaf", () => ({ viewType: desired.viewType, error: String(err) }));
+            }
+          }));
+        }
+      }
+      await reconcileTree({
+        workspace: ws,
+        root: ws.rootSplit,
+        desiredRoot,
+        matchedLeaves: matched,
+        createLeaf: (tabs, index, desired) => this.createWorkspaceLeaf(tabs, index, desired),
+        loadDeferred: false,
+      });
+    }
     const bindings: WorkspaceBindings = new Map();
     for (const desired of desiredLeaves) {
-      if (!desired.id) continue;
       const actual = matched.get(desired);
       if (actual) bindings.set(desired.id, actual);
     }
     const activeDesired =
-      (owned.activeLeafId ? findDesiredLeafById(desiredRoot, owned.activeLeafId) : null) ??
-      findDesiredLeaf(desiredRoot, (leaf) => leaf.viewType !== "empty") ??
-      findDesiredLeaf(desiredRoot, () => true);
+      (main.activeLeafId ? findLeafById(desiredRoot, main.activeLeafId) : null) ??
+      desiredLeaves.find((leaf) => leaf.viewType !== "empty") ??
+      desiredLeaves[0];
     let activeLeaf = activeDesired ? matched.get(activeDesired) : undefined;
-    if (!activeLeaf) activeLeaf = ws.getMostRecentLeaf(ws.rootSplit) ?? undefined;
-    if (activeLeaf) {
-      await this.loadDeferredLeaf(activeLeaf);
-      activateLeaf(ws, activeLeaf, true);
-    }
+    if (!activeLeaf) activeLeaf = this.getMostRecentMainLeaf() ?? undefined;
     const restoreByLeaf = new Map<WorkspaceLeaf, CapturedPaneState>();
     for (const desired of desiredLeaves) {
       const actual = matched.get(desired);
       if (!actual) continue;
-      const cached = desired.id ? restoreStates?.get(desired.id) ?? localStates.get(desired.id) : undefined;
-      if (cached) restoreByLeaf.set(actual, cached);
+      const state = restoreStates?.get(desired.id) ?? localStates.get(desired.id);
+      if (state) restoreByLeaf.set(actual, state);
     }
-    await Promise.all(
-      [...restoreByLeaf.keys()]
-        .filter((leaf) => leaf !== activeLeaf)
-        .map((leaf) => this.waitForWorkingLeaf(leaf)),
-    );
+    if (activeLeaf) {
+      await this.waitForLeafReady(activeLeaf);
+      activateLeaf(ws, activeLeaf, true);
+      const activeState = restoreByLeaf.get(activeLeaf);
+      if (activeState) restorePaneState(activeLeaf, activeState, true);
+    }
     for (const [leaf, state] of restoreByLeaf) {
-      restorePaneState(leaf, state, leaf === activeLeaf);
+      if (leaf !== activeLeaf) restorePaneState(leaf, state, false);
     }
+    ws.requestSaveLayout();
+    debugLog("workspace-host", "apply complete", () => ({ bindings: bindings.size, identicalLayout }));
     return { bindings, activeLeaf: activeLeaf ?? null };
   }
 
-  captureSidebarPreset(): SidebarPreset {
-    const layout = this.getLiveLayout();
-    return cleanSidebarPreset({ left: layout.left, right: layout.right });
-  }
-
-  private matchSidebarLeaves(
-    desiredRoot: TreeNode,
-    liveLeaves: WorkspaceLeaf[],
-  ): Map<TreeLeafNode, WorkspaceLeaf> {
-    const queues = new Map<string, WorkspaceLeaf[]>();
-    for (const leaf of liveLeaves) {
-      const viewType = leaf.view?.getViewType?.() ?? "";
-      const queue = queues.get(viewType) ?? [];
-      queue.push(leaf);
-      queues.set(viewType, queue);
-    }
-    const matched = new Map<TreeLeafNode, WorkspaceLeaf>();
-    for (const desired of collectLeaves(desiredRoot)) {
-      const queue = queues.get(desired.viewType);
-      if (queue && queue.length > 0) {
-        const leaf = queue.shift();
-        if (leaf) matched.set(desired, leaf);
+  captureSidebarPreset(currentBindings: SidebarBindings): { preset: SidebarPreset; bindings: SidebarBindings } {
+    const ws = this.ws;
+    const layout = ws.getLayout() as SerializedLayout;
+    const nextBindings: SidebarBindings = { left: new Map(), right: new Map() };
+    const captureSide = (side: SidebarSideId): SidebarSurface => {
+      const root = canonicalizeRoot(layout[side], { sidebar: true });
+      const reverse = new Map<WorkspaceLeaf, string>();
+      for (const [id, leaf] of currentBindings[side]) reverse.set(leaf, id);
+      const sideBindings = nextBindings[side];
+      const rawToStable = new Map<string, string>();
+      walkLeaves(root, (leaf) => {
+        const rawId = leaf.id;
+        const liveLeaf = rawId ? ws.getLeafById(rawId) : null;
+        const stableId = (liveLeaf ? reverse.get(liveLeaf) : undefined) ?? rawId ?? randomId();
+        leaf.id = stableId;
+        if (rawId) rawToStable.set(rawId, stableId);
+        if (liveLeaf) {
+          sideBindings.set(stableId, liveLeaf);
+          if (!reverse.has(liveLeaf)) reverse.set(liveLeaf, stableId);
+        }
+      });
+      const split = side === "left" ? ws.leftSplit : ws.rightSplit;
+      const surface: SidebarSurface = {
+        root,
+        open: !split.collapsed,
+        ...(typeof sideWidth(layout[side], split) === "number" ? { width: sideWidth(layout[side], split) } : {}),
+      };
+      const active = ws.activeLeaf;
+      if (active && active.getRoot() === split) {
+        const rawId = (active as unknown as { id?: string }).id;
+        const activeId = typeof rawId === "string"
+          ? rawToStable.get(rawId) ?? reverse.get(active)
+          : reverse.get(active);
+        if (activeId) surface.activeLeafId = activeId;
       }
-    }
-    return matched;
+      return surface;
+    };
+    const preset: SidebarPreset = {
+      surfaces: { left: captureSide("left"), right: captureSide("right") },
+    };
+    debugLog("sidebar-host", "capture", () => ({
+      left: nextBindings.left.size,
+      right: nextBindings.right.size,
+    }));
+    return { preset, bindings: nextBindings };
   }
 
-  private isMobileDrawer(root: unknown): boolean {
-    return !!root && typeof root === "object" && (root as { type?: string }).type === "mobile-drawer";
-  }
-
-  private presetCurrentTab(node: TreeNode | null): number {
-    if (!node) return 0;
-    if (node.type === "tabs") return typeof node.currentTab === "number" ? node.currentTab : 0;
-    if (node.type === "split") {
-      for (const child of node.children) {
-        if (child.type === "tabs") return typeof child.currentTab === "number" ? child.currentTab : 0;
+  private async createSidebarLeaf(
+    sideRoot: unknown,
+    desired: TreeLeafNode,
+    tabs: unknown,
+    index: number,
+  ): Promise<WorkspaceLeaf> {
+    const leaf = createLeafInTabs(this.ws, tabs, index);
+    try {
+      await this.interop.suppressSidebarActivation(() =>
+        leaf.setViewState({ type: desired.viewType, state: {}, active: false } as unknown as ViewState),
+      );
+    } catch (err) {
+      try {
+        leaf.detach();
+      } catch {
+        // Ignore cleanup failure.
       }
+      logError("sidebar-host", "failed to create sidebar leaf", () => ({ viewType: desired.viewType, error: String(err) }));
+      throw err;
     }
-    return 0;
+    if (desired.viewType === "localgraph") this.scheduleCloseLocalGraphSettings(leaf);
+    return leaf;
   }
 
   private async applyMobileDrawerSide(
     drawer: unknown,
     desiredRoot: TreeNode,
-    presetNode: TreeNode | null,
     matched: Map<TreeLeafNode, WorkspaceLeaf>,
     createLeaf: (tabs: unknown, index: number, desired: TreeLeafNode) => Promise<WorkspaceLeaf>,
-    onMovedLeaf?: (leaf: WorkspaceLeaf) => void,
+    preserveUnmatched: (leaf: WorkspaceLeaf) => boolean,
   ): Promise<void> {
     const live = drawer as unknown as {
       children?: WorkspaceLeaf[];
@@ -408,336 +602,224 @@ export class ObsidianHost {
     };
     if (!Array.isArray(live.children)) return;
     const desiredLeaves = collectLeaves(desiredRoot);
-    const desiredActual: WorkspaceLeaf[] = [];
+    const actual: WorkspaceLeaf[] = [];
     for (const desired of desiredLeaves) {
       let leaf = matched.get(desired);
       if (!leaf) {
         leaf = await createLeaf(drawer, live.children.length, desired);
         matched.set(desired, leaf);
       }
-      desiredActual.push(leaf);
+      actual.push(leaf);
       if ((leaf as unknown as { parent?: unknown }).parent !== drawer) {
         (leaf as unknown as { setDimension?: (dimension: number | null) => void }).setDimension?.(null);
         live.insertChild?.(live.children.length, leaf);
-        onMovedLeaf?.(leaf);
       }
     }
-    const desiredSet = new Set<WorkspaceLeaf>(desiredActual);
+    const desiredSet = new Set(actual);
+    for (const child of live.children) {
+      if (!desiredSet.has(child) && preserveUnmatched(child)) actual.push(child);
+    }
+    const finalSet = new Set(actual);
     for (const child of live.children.slice()) {
-      if (desiredSet.has(child)) continue;
+      if (finalSet.has(child)) continue;
       try {
         child.detach();
       } catch (err) {
         console.error("omux: failed to close old mobile drawer leaf", err);
       }
     }
-    for (let index = 0; index < desiredActual.length; index += 1) {
-      const target = desiredActual[index];
+    for (let index = 0; index < actual.length; index += 1) {
+      const target = actual[index];
       if (!target || live.children[index] === target) continue;
       if (live.children.includes(target)) live.removeChild?.(target);
       live.insertChild?.(Math.min(index, live.children.length), target);
     }
-    const count = desiredActual.length;
-    const desiredCurrent = count > 0
-      ? Math.max(0, Math.min(count - 1, this.presetCurrentTab(presetNode)))
-      : 0;
-    if (typeof live.selectTabIndex === "function") {
-      if ((live.currentTab ?? 0) !== desiredCurrent) live.selectTabIndex(desiredCurrent);
-      else live.recomputeChildrenDimensions?.();
-    } else {
-      live.currentTab = desiredCurrent;
-      live.recomputeChildrenDimensions?.();
-    }
-    const current = live.children[desiredCurrent];
-    if (current) await this.loadDeferredLeaf(current);
+    const count = actual.length;
+    const desiredCurrent = count > 0 ? Math.max(0, Math.min(count - 1, 0)) : 0;
+    if (typeof live.selectTabIndex === "function") live.selectTabIndex(desiredCurrent);
+    else live.currentTab = desiredCurrent;
+    live.recomputeChildrenDimensions?.();
   }
 
-  async applySidebarPreset(preset: SidebarPreset): Promise<boolean> {
+  async applySidebarPreset(
+    preset: SidebarPreset,
+    currentBindings: SidebarBindings,
+    cache?: { get(id: string): CapturedPaneState | undefined },
+    managedLeafIds: Set<string> = new Set(),
+  ): Promise<{ bindings: SidebarBindings; failedViewTypes: string[]; preservedLeafIds: string[] }> {
     const ws = this.ws;
-    try {
-      const target = cleanSidebarPreset(preset);
-      const oldActive = ws.activeLeaf;
-      const oldActiveRoot = oldActive?.getRoot?.();
-      const oldActiveSide: "left" | "right" | null =
-        oldActiveRoot === ws.leftSplit ? "left" : oldActiveRoot === ws.rightSplit ? "right" : null;
-      const sideRoots: Record<"left" | "right", unknown> = {
-        left: ws.leftSplit,
-        right: ws.rightSplit,
+    const target = canonicalizeSidebarPreset(preset);
+    const failed = new Set<string>();
+    const preservedLeafIds = new Set<string>();
+    const nextBindings: SidebarBindings = { left: new Map(), right: new Map() };
+    const oldActive = ws.activeLeaf;
+    const oldActiveRoot = oldActive?.getRoot?.();
+    const oldActiveMain = !!oldActive && oldActiveRoot === ws.rootSplit;
+    for (const side of ["left", "right"] as const) {
+      const surface = target.surfaces[side];
+      const sideRoot = side === "left" ? ws.leftSplit : ws.rightSplit;
+      const desiredFiltered = filterMissingViews(surface.root, failed, (type) => this.canCreateView(type));
+      const desiredRoot = desiredFiltered
+        ? canonicalizeRoot(desiredFiltered, { sidebar: true })
+        : { type: "split" as const, direction: "horizontal" as const, children: [] };
+      const liveLeaves = collectLiveLeaves(sideRoot);
+      const liveSet = new Set(liveLeaves);
+      const sideBindings = new Map<string, WorkspaceLeaf>();
+      const reverseBindings = new Map<WorkspaceLeaf, string>();
+      for (const [id, leaf] of currentBindings[side]) {
+        if (!liveSet.has(leaf)) continue;
+        sideBindings.set(id, leaf);
+        reverseBindings.set(leaf, id);
+      }
+      const preserveUnmatched = (leaf: WorkspaceLeaf): boolean => {
+        const id = reverseBindings.get(leaf);
+        return !id || !managedLeafIds.has(id);
       };
-
-      const defaults: Record<string, Record<string, unknown>> = {};
-      const liveSlots: Record<"left" | "right", Map<string, SidebarPaneSlot[]>> = {
-        left: new Map(),
-        right: new Map(),
-      };
-      const capturedByLeaf = new Map<WorkspaceLeaf, CapturedPaneState>();
-
-      for (const side of ["left", "right"] as const) {
-        for (const leaf of collectLiveLeaves(sideRoots[side])) {
-          let viewState: ViewState;
+      const desiredLeaves = collectLeaves(desiredRoot);
+      const matched = new Map<TreeLeafNode, WorkspaceLeaf>();
+      const matchedLive = new Set<WorkspaceLeaf>();
+      for (const desired of desiredLeaves) {
+        const bound = sideBindings.get(desired.id);
+        if (!bound || !liveSet.has(bound)) continue;
+        const liveType = leafViewTypeFromLive(bound);
+        if (liveType !== desired.viewType) {
           try {
-            viewState = leaf.getViewState();
+            bound.detach();
           } catch (err) {
-            console.error("omux: failed to read sidebar leaf state", err);
-            continue;
+            console.error("omux: failed to detach mismatched sidebar leaf", err);
           }
-          const viewType = typeof viewState.type === "string" ? viewState.type : "";
-          const state = viewState.state && typeof viewState.state === "object"
-            ? deepClone(viewState.state as Record<string, unknown>)
-            : {};
-          const capture = capturePaneState(leaf) ?? undefined;
-          if (capture) capturedByLeaf.set(leaf, capture);
-          const slot: SidebarPaneSlot = { state, ...(capture ? { capture } : {}) };
-          const slots = liveSlots[side].get(viewType) ?? [];
-          slots.push(slot);
-          liveSlots[side].set(viewType, slots);
-          if (viewType && !hasOwn(defaults, viewType)) defaults[viewType] = deepClone(state);
+          sideBindings.delete(desired.id);
+          continue;
         }
-        // Merge live occurrences into the cache, retaining trailing slots for
-        // panes that are absent from the current preset.
-        for (const [viewType, slots] of liveSlots[side]) {
-          const cached = this.paneSlots[side].get(viewType) ?? [];
-          for (let index = 0; index < slots.length; index += 1) {
-            const slot = slots[index];
-            if (slot) cached[index] = slot;
-          }
-          this.paneSlots[side].set(viewType, cached);
-        }
+        matched.set(desired, bound);
+        matchedLive.add(bound);
       }
-
-      const cachedSlots: Record<"left" | "right", Map<string, SidebarPaneSlot[]>> = {
-        left: new Map(),
-        right: new Map(),
-      };
-      for (const side of ["left", "right"] as const) {
-        for (const [viewType, slots] of this.paneSlots[side]) {
-          cachedSlots[side].set(viewType, slots.map((slot) => ({
-            state: deepClone(slot.state),
-            ...(slot.capture ? { capture: slot.capture } : {}),
-          })));
-        }
-      }
-
-      let activeFilePath = ws.getActiveFile()?.path;
-      if (!activeFilePath) {
-        for (const leaf of collectLiveLeaves(ws.rootSplit)) {
-          const file = (leaf.view as unknown as { file?: { path?: string } }).file;
-          if (typeof file?.path === "string") {
-            activeFilePath = file.path;
-            break;
-          }
-        }
-      }
-
-      const desiredLeft = sidebarRootForPreset(target.left);
-      const desiredRight = sidebarRootForPreset(target.right);
-      const occurrenceByLeaf = new Map<TreeLeafNode, number>();
-      const indexOccurrences = (root: TreeNode): void => {
-        const counts = new Map<string, number>();
-        walkLeaves(root, (leaf) => {
-          const occurrence = counts.get(leaf.viewType) ?? 0;
-          occurrenceByLeaf.set(leaf, occurrence);
-          counts.set(leaf.viewType, occurrence + 1);
-        });
-      };
-      indexOccurrences(desiredLeft);
-      indexOccurrences(desiredRight);
-
-      const liveLeavesBySide: Record<"left" | "right", WorkspaceLeaf[]> = {
-        left: collectLiveLeaves(ws.leftSplit),
-        right: collectLiveLeaves(ws.rightSplit),
-      };
-      const matchedLeft = this.matchSidebarLeaves(desiredLeft, liveLeavesBySide.left);
-      const matchedRight = this.matchSidebarLeaves(desiredRight, liveLeavesBySide.right);
-      const createdCaptures = new Map<WorkspaceLeaf, CapturedPaneState>();
-      const movedLeaves = new Set<WorkspaceLeaf>();
-      const markMoved = (leaf: WorkspaceLeaf): void => {
-        movedLeaves.add(leaf);
-      };
-
-      const makeCreateLeaf = (side: "left" | "right") => {
-        return async (tabs: unknown, index: number, desired: TreeLeafNode): Promise<WorkspaceLeaf> => {
-          const viewType = desired.viewType || "empty";
-          const occurrence = occurrenceByLeaf.get(desired) ?? 0;
-          const cachedSlot = cachedSlots[side].get(viewType)?.[occurrence];
-          let state: Record<string, unknown>;
-          if (cachedSlot) {
-            state = deepClone(cachedSlot.state);
-          } else if (defaults[viewType]) {
-            state = deepClone(defaults[viewType] as Record<string, unknown>);
-          } else {
-            state = {};
-          }
-          if (FILE_BOUND_PANE_TYPES.has(viewType)) {
-            if (activeFilePath) state.file = activeFilePath;
-            else delete state.file;
-          }
-          const leaf = createLeafInTabs(ws, tabs, index);
-          try {
-            await leaf.setViewState(
-              { type: viewType, state, active: false } as unknown as ViewState,
-              cachedSlot?.capture?.ephemeral,
-            );
-          } catch (err) {
-            console.error("omux: failed to create sidebar leaf", err);
-            try {
-              leaf.detach();
-            } catch (detachErr) {
-              console.error("omux: failed to detach sidebar leaf after create error", detachErr);
-            }
-            throw err;
-          }
-          if (cachedSlot?.capture) createdCaptures.set(leaf, cachedSlot.capture);
-          return leaf;
-        };
-      };
-
-      const createLeft = makeCreateLeaf("left");
-      const createRight = makeCreateLeaf("right");
-      if (this.isMobileDrawer(ws.leftSplit)) {
-        await this.applyMobileDrawerSide(ws.leftSplit, desiredLeft, target.left, matchedLeft, createLeft, markMoved);
+      const preservedBefore = liveLeaves.filter((leaf) => !matchedLive.has(leaf) && preserveUnmatched(leaf));
+      const createLeaf = (tabs: unknown, index: number, desired: TreeLeafNode) =>
+        this.createSidebarLeaf(sideRoot, desired, tabs, index);
+      if (isMobileDrawer(sideRoot)) {
+        await this.applyMobileDrawerSide(sideRoot, desiredRoot, matched, createLeaf, preserveUnmatched);
       } else {
         await reconcileTree({
           workspace: ws,
-          root: ws.leftSplit,
-          desiredRoot: desiredLeft,
-          matchedLeaves: matchedLeft,
-          createLeaf: createLeft,
-          onMovedLeaf: markMoved,
+          root: sideRoot,
+          desiredRoot,
+          matchedLeaves: matched,
+          createLeaf,
+          applyDimensions: true,
+          sidedockWidth: surface.width,
+          preserveUnmatched,
+          loadDeferred: false,
+          requestResize: false,
         });
       }
-      if (this.isMobileDrawer(ws.rightSplit)) {
-        await this.applyMobileDrawerSide(ws.rightSplit, desiredRight, target.right, matchedRight, createRight, markMoved);
-      } else {
-        await reconcileTree({
-          workspace: ws,
-          root: ws.rightSplit,
-          desiredRoot: desiredRight,
-          matchedLeaves: matchedRight,
-          createLeaf: createRight,
-          onMovedLeaf: markMoved,
-        });
+      const liveAfter = collectLiveLeaves(sideRoot);
+      const reverse = new Map<WorkspaceLeaf, string>();
+      for (const [id, leaf] of sideBindings) reverse.set(leaf, id);
+      for (const desired of desiredLeaves) {
+        const leaf = matched.get(desired);
+        if (!leaf) continue;
+        sideBindings.set(desired.id, leaf);
+        reverse.set(leaf, desired.id);
       }
-
-      if (oldActiveSide) {
-        const sideRoot = oldActiveSide === "left" ? ws.leftSplit : ws.rightSplit;
-        const desiredSide = oldActiveSide === "left" ? desiredLeft : desiredRight;
-        const matchedSide = oldActiveSide === "left" ? matchedLeft : matchedRight;
-        const sideLeaves = collectLiveLeaves(sideRoot);
-        const liveSet = new Set(sideLeaves);
-        const selected = selectedSidebarLeaves(desiredSide)
-          .map((desired) => matchedSide.get(desired))
-          .filter((leaf): leaf is WorkspaceLeaf => !!leaf && liveSet.has(leaf));
-        let targetLeaf: WorkspaceLeaf | null = null;
-        if (oldActive && liveSet.has(oldActive)) {
-          if (selected.includes(oldActive)) {
-            targetLeaf = oldActive;
-          } else {
-            const parent = (oldActive as unknown as {
-              parent?: {
-                type?: string;
-                currentTab?: number;
-                children?: WorkspaceLeaf[];
-              } | null;
-            }).parent;
-            const groupSelected =
-              parent?.type === "tabs" && Array.isArray(parent.children) && parent.children.length > 0
-                ? parent.children[Math.max(0, Math.min(parent.children.length - 1, parent.currentTab ?? 0))]
-                : null;
-            if (groupSelected && liveSet.has(groupSelected)) targetLeaf = groupSelected;
-          }
+      for (const leaf of liveAfter) {
+        if (reverse.has(leaf)) continue;
+        const id = randomId();
+        sideBindings.set(id, leaf);
+        reverse.set(leaf, id);
+      }
+      for (const leaf of preservedBefore) {
+        const id = reverse.get(leaf);
+        if (id) preservedLeafIds.add(id);
+      }
+      nextBindings[side] = sideBindings;
+      if (typeof surface.open === "boolean") {
+        if (surface.open && sideRoot.collapsed) sideRoot.expand();
+        else if (!surface.open && !sideRoot.collapsed) sideRoot.collapse();
+      }
+    }
+    // Preserve main-note focus and restore cached cursor/scroll for represented and preserved leaves.
+    if (oldActiveMain && oldActive && ws.activeLeaf !== oldActive && oldActive.getRoot() === ws.rootSplit) {
+      activateLeaf(ws, oldActive, true);
+    } else if (ws.activeLeaf && (ws.activeLeaf.getRoot() === ws.leftSplit || ws.activeLeaf.getRoot() === ws.rightSplit)) {
+      const mainLeaf = this.getMostRecentMainLeaf();
+      if (mainLeaf) activateLeaf(ws, mainLeaf, true);
+    }
+    const allSidebarLeaves: WorkspaceLeaf[] = [
+      ...collectLiveLeaves(ws.leftSplit),
+      ...collectLiveLeaves(ws.rightSplit),
+    ];
+    for (const leaf of allSidebarLeaves) {
+      if (leafViewTypeFromLive(leaf) === "localgraph") this.scheduleCloseLocalGraphSettings(leaf);
+    }
+    const restore = new Map<WorkspaceLeaf, CapturedPaneState>();
+    for (const side of ["left", "right"] as const) {
+      for (const [id, leaf] of nextBindings[side]) {
+        const state = cache?.get(id);
+        if (state) restore.set(leaf, state);
+      }
+    }
+    for (const [leaf, state] of restore) restorePaneState(leaf, state, false);
+    // Verify represented leaves and open state.
+    for (const side of ["left", "right"] as const) {
+      const surface = target.surfaces[side];
+      const sideRoot = side === "left" ? ws.leftSplit : ws.rightSplit;
+      if (typeof surface.open === "boolean" && sideRoot.collapsed === surface.open) {
+        throw new Error(`omux: sidebar ${side} open state did not match`);
+      }
+      const desiredFiltered = filterMissingViews(surface.root, new Set(), (type) => this.canCreateView(type));
+      if (!desiredFiltered) continue;
+      const desiredLeaves = collectLeaves(desiredFiltered);
+      const bindings = nextBindings[side];
+      for (const desired of desiredLeaves) {
+        const leaf = bindings.get(desired.id);
+        if (!leaf || !collectLiveLeaves(sideRoot).includes(leaf)) {
+          throw new Error(`omux: sidebar ${side} leaf ${desired.id} was not applied`);
         }
-        if (!targetLeaf) targetLeaf = selected[0] ?? sideLeaves[0] ?? null;
-        if (!targetLeaf) targetLeaf = ws.getMostRecentLeaf(ws.rootSplit);
-        if (targetLeaf) activateLeaf(ws, targetLeaf, true);
-      } else if (
-        oldActive &&
-        ws.activeLeaf !== oldActive &&
-        oldActive.getRoot() === ws.rootSplit
-      ) {
-        activateLeaf(ws, oldActive, true);
+        if (leafViewTypeFromLive(leaf) !== desired.viewType) {
+          throw new Error(`omux: sidebar ${side} leaf ${desired.id} has wrong view type`);
+        }
       }
-
-      for (const leaf of movedLeaves) {
-        const captured = capturedByLeaf.get(leaf);
-        if (captured) restorePaneScrolls(leaf, captured);
-      }
-      for (const [leaf, captured] of createdCaptures) restorePaneScrolls(leaf, captured);
-
-      this.requestResize();
-      const actual = this.captureSidebarPreset();
-      if (!sameSidebarPreset(actual, target)) {
-        console.error("omux: sidebar layout did not match preset after apply");
-        return false;
-      }
-      ws.requestSaveLayout();
-      return true;
-    } catch (err) {
-      console.error("omux: failed to apply sidebar preset", err);
-      return false;
     }
+    this.interop.requestResize();
+    ws.requestSaveLayout();
+    debugLog("sidebar-host", "apply complete", () => ({ failed: [...failed], preserved: [...preservedLeafIds] }));
+    return { bindings: nextBindings, failedViewTypes: [...failed], preservedLeafIds: [...preservedLeafIds] };
   }
 
-  hookGlobalSearch(
-    interceptor: (proceed: () => unknown) => unknown,
-  ): () => void {
-    const internal = (this.app as unknown as {
-      internalPlugins?: {
-        getEnabledPluginById?: (id: string) => unknown;
-      };
-    }).internalPlugins;
-    const searchPlugin = internal?.getEnabledPluginById?.("global-search") as
-      | { openGlobalSearch?: (...args: unknown[]) => unknown }
-      | null
-      | undefined;
-    if (!searchPlugin || typeof searchPlugin.openGlobalSearch !== "function") {
-      return () => {};
-    }
-    const original = searchPlugin.openGlobalSearch;
-    let active = true;
-    const wrapper = (...args: unknown[]): unknown => {
-      if (!active) return original.apply(searchPlugin, args);
-      return interceptor(() => original.apply(searchPlugin, args));
-    };
-    searchPlugin.openGlobalSearch = wrapper;
-    return () => {
-      active = false;
-      if (searchPlugin.openGlobalSearch === wrapper) {
-        searchPlugin.openGlobalSearch = original;
-      }
-    };
-  }
-
-  async revealSidebarPane(type: string, orderedSides: Array<"left" | "right">): Promise<boolean> {
+  async revealSidebarPane(
+    type: string,
+    orderedSides: Array<"left" | "right">,
+  ): Promise<boolean> {
     const ws = this.ws;
     for (const side of orderedSides) {
       const split = side === "left" ? ws.leftSplit : ws.rightSplit;
-      const matches = ws.getLeavesOfType(type).filter((leaf) => (leaf.getRoot() as unknown) === split);
-      const target = matches[0];
+      const target = ws.getLeavesOfType(type).find((leaf) => leaf.getRoot() === split);
       if (!target) continue;
-      const root = target.getRoot() as unknown as { collapsed?: boolean; expand?: () => void };
-      if (root?.collapsed && typeof root.expand === "function") root.expand();
+      if (split.collapsed) split.expand();
       const parent = target.parent as unknown as {
         type?: string;
         children?: WorkspaceLeaf[];
-        selectTabIndex?(index: number): void;
         selectTab?(leaf: WorkspaceLeaf): void;
+        selectTabIndex?(index: number): void;
       };
       if (parent?.type === "tabs") {
-        const tabsParent = parent;
-        if (typeof tabsParent.selectTab === "function") tabsParent.selectTab(target);
-        else if (typeof tabsParent.selectTabIndex === "function" && Array.isArray(tabsParent.children)) {
-          const index = tabsParent.children.indexOf(target);
-          if (index >= 0) tabsParent.selectTabIndex(index);
+        if (typeof parent.selectTab === "function") parent.selectTab(target);
+        else if (typeof parent.selectTabIndex === "function" && Array.isArray(parent.children)) {
+          const index = parent.children.indexOf(target);
+          if (index >= 0) parent.selectTabIndex(index);
         }
       }
-      try {
-        await target.loadIfDeferred?.();
-      } catch (err) {
-        console.error("omux: failed to load sidebar pane", err);
-      }
+      await this.waitForLeafReady(target);
+      if (type === "localgraph") this.scheduleCloseLocalGraphSettings(target);
       return true;
     }
     return false;
   }
+
+  getSidebarBindingsEmpty(): SidebarBindings {
+    return { left: new Map(), right: new Map() };
+  }
 }
+
+export type { SidebarSideId };

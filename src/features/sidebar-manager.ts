@@ -1,0 +1,754 @@
+import { Notice, Platform } from "obsidian";
+import type { WorkspaceLeaf } from "obsidian";
+import type {
+  OmuxData,
+  OmuxSettings,
+  PaneOption,
+  SidebarPreset,
+  SurfaceLayout,
+} from "../types";
+import { deepClone, hasOwn, swapRecordKeys, uniqueName } from "../core/utils";
+import { collectLeaves } from "../core/tree";
+import {
+  appendSidebarPane,
+  applySidebarCapturePolicy,
+  collectSidebarViewTypes,
+  emptySidebarPreset,
+  filterSidebarTree,
+  paneLabel,
+  presetHasSidebarPane,
+  sidebarTreeContainsType,
+  type SidebarSideId,
+} from "../core/sidebars";
+import { CycleQueue } from "../core/cycle-queue";
+import type { ObsidianHost, SidebarBindings } from "../host/obsidian-host";
+import { capturePaneState } from "../host/pane-state";
+import { LeafCache } from "./leaf-cache";
+import { reportError } from "../errors";
+import { debugLog } from "../logging";
+
+function sideOf(preset: SidebarPreset, side: SidebarSideId): SurfaceLayout {
+  return preset.surfaces[side];
+}
+
+function isPresetEmpty(preset: SidebarPreset): boolean {
+  return preset.surfaces.left.root.children.length === 0 &&
+    preset.surfaces.right.root.children.length === 0;
+}
+
+export class SidebarManager {
+  private bindings: SidebarBindings;
+  private paneCache = new LeafCache();
+  private queue: Promise<void> = Promise.resolve();
+  private applying = false;
+  private saveTimer: number | null = null;
+  private lastApplyAt = 0;
+  private unmanagedLeafIds = new Set<string>();
+  private cycleQueue: CycleQueue;
+
+  constructor(
+    private host: ObsidianHost,
+    private getState: () => OmuxData,
+    private persist: () => Promise<void>,
+    private onChange: () => void,
+  ) {
+    this.bindings = host.getSidebarBindingsEmpty();
+    this.cycleQueue = new CycleQueue({
+      getNames: () => this.presetNames,
+      getActive: () => this.activePresetName,
+      run: (name) => this.select(name),
+      isBusy: () => this.applying,
+    });
+  }
+
+  get isApplying(): boolean {
+    return this.applying;
+  }
+
+  private runExclusive<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(task);
+    this.queue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  get activePresetName(): string {
+    if (Platform.isMobile) return "mobile";
+    return this.getState().sidebars?.active ?? "";
+  }
+
+  get presetNames(): string[] {
+    return Object.keys(this.getState().sidebars?.presets ?? {});
+  }
+
+  get recentPresetNames(): string[] {
+    const state = this.getState();
+    const names = this.presetNames;
+    const stored = Array.isArray(state.sidebars?.recent) ? state.sidebars.recent : [];
+    const out: string[] = [];
+    for (const name of stored) if (names.includes(name) && !out.includes(name)) out.push(name);
+    for (const name of names) if (!out.includes(name)) out.push(name);
+    return out;
+  }
+
+  private touchPresetRecent(name: string): void {
+    const sidebars = this.getState().sidebars;
+    if (!sidebars || !hasOwn(sidebars.presets, name)) return;
+    sidebars.recent = [name, ...this.recentPresetNames.filter((item) => item !== name)];
+  }
+
+  getPreset(name: string): SidebarPreset | undefined {
+    return this.getState().sidebars?.presets[name];
+  }
+
+  getPresetViews(name: string): { left: string[]; right: string[] } {
+    const preset = this.getPreset(name);
+    return {
+      left: collectSidebarViewTypes(preset?.surfaces.left.root),
+      right: collectSidebarViewTypes(preset?.surfaces.right.root),
+    };
+  }
+
+  getAvailablePanes(): PaneOption[] {
+    return this.host.getAvailablePanes();
+  }
+
+  private recentPaneTypes(): string[] {
+    const state = this.getState();
+    const available = this.getAvailablePanes().map((pane) => pane.type);
+    const stored = Array.isArray(state.paneRecency) ? state.paneRecency : [];
+    const out: string[] = [];
+    for (const type of stored) if (available.includes(type) && !out.includes(type)) out.push(type);
+    for (const type of available) if (!out.includes(type)) out.push(type);
+    return out;
+  }
+
+  getOrderedAvailablePanes(sortMode: "recent" | "alphabetical"): PaneOption[] {
+    const available = this.getAvailablePanes();
+    if (sortMode === "alphabetical") return [...available].sort((a, b) => a.label.localeCompare(b.label));
+    const byType = new Map(available.map((pane) => [pane.type, pane]));
+    return this.recentPaneTypes().map((type) => byType.get(type)).filter((pane): pane is PaneOption => !!pane);
+  }
+
+  private touchPaneRecent(type: string): void {
+    if (!type) return;
+    const state = this.getState();
+    const ordered = this.recentPaneTypes();
+    if (!ordered.includes(type)) ordered.unshift(type);
+    state.paneRecency = [type, ...ordered.filter((item) => item !== type)];
+  }
+
+  async reorderPane(type: string, neighborType: string): Promise<void> {
+    if (Platform.isMobile || type === neighborType) return;
+    await this.runExclusive(async () => {
+      const state = this.getState();
+      const ordered = this.recentPaneTypes();
+      const first = ordered.indexOf(type);
+      const second = ordered.indexOf(neighborType);
+      if (first < 0 || second < 0) return;
+      const previous = state.paneRecency;
+      [ordered[first], ordered[second]] = [ordered[second] as string, ordered[first] as string];
+      state.paneRecency = ordered;
+      try {
+        await this.persist();
+      } catch (err) {
+        if (previous) state.paneRecency = previous;
+        else delete state.paneRecency;
+        reportError("Failed to save pane order.", "sidebar", "pane reorder failed", { error: String(err) });
+        return;
+      }
+      this.onChange();
+    });
+  }
+
+  getOrderedSides(): Array<"left" | "right"> {
+    const state = this.getState();
+    const recency = Array.isArray(state.sidebarSideRecency) ? state.sidebarSideRecency : [];
+    const out: Array<"left" | "right"> = [];
+    for (const side of recency) {
+      if ((side === "left" || side === "right") && !out.includes(side)) out.push(side);
+    }
+    for (const side of ["right", "left"] as const) if (!out.includes(side)) out.push(side);
+    return out;
+  }
+
+  getUniqueSidebarPanes(): boolean {
+    return this.getState().settings?.uniqueSidebarPanes !== false;
+  }
+
+  getSaveSidebarWidth(): boolean {
+    return this.getState().settings?.saveSidebarWidth === true;
+  }
+
+  getCaptureSidebarOpenState(): boolean {
+    return this.getState().settings?.captureSidebarOpenState !== false;
+  }
+
+  private async updateSetting(patch: Partial<OmuxSettings>): Promise<void> {
+    if (Platform.isMobile) return;
+    await this.runExclusive(async () => {
+      const state = this.getState();
+      const previous = state.settings;
+      state.settings = { ...(state.settings ?? {}), ...patch };
+      try {
+        await this.persist();
+      } catch (err) {
+        if (previous) state.settings = previous;
+        else delete state.settings;
+        reportError("Failed to save sidebar setting.", "sidebar", "setting persist failed", { error: String(err) });
+      }
+    });
+  }
+
+  async setUniqueSidebarPanes(value: boolean): Promise<void> {
+    await this.updateSetting({ uniqueSidebarPanes: value });
+  }
+
+  async setSaveSidebarWidth(value: boolean): Promise<void> {
+    await this.updateSetting({ saveSidebarWidth: value });
+  }
+
+  async setCaptureSidebarOpenState(value: boolean): Promise<void> {
+    await this.updateSetting({ captureSidebarOpenState: value });
+  }
+
+  presetHasType(preset: SidebarPreset | undefined, type: string): boolean {
+    return presetHasSidebarPane(preset, type);
+  }
+
+  findPresetWithPane(type: string, excludeName?: string): string | undefined {
+    if (Platform.isMobile) return undefined;
+    return this.recentPresetNames.find((name) => name !== excludeName && this.presetHasType(this.getPreset(name), type));
+  }
+
+  private captureCurrent(): { preset: SidebarPreset; raw: SidebarPreset; bindings: SidebarBindings } {
+    const captured = this.host.captureSidebarPreset(this.bindings);
+    this.bindings = captured.bindings;
+    for (const side of ["left", "right"] as const) {
+      for (const [id, leaf] of captured.bindings[side]) {
+        this.paneCache.set(id, capturePaneState(leaf));
+      }
+    }
+    const liveIds = new Set([
+      ...captured.bindings.left.keys(),
+      ...captured.bindings.right.keys(),
+    ]);
+    this.unmanagedLeafIds = new Set([...this.unmanagedLeafIds].filter((id) => liveIds.has(id)));
+    const preset = applySidebarCapturePolicy(captured.preset, this.getState().settings);
+    if (this.unmanagedLeafIds.size > 0) {
+      preset.surfaces.left.root = filterSidebarTree(preset.surfaces.left.root, this.unmanagedLeafIds);
+      preset.surfaces.right.root = filterSidebarTree(preset.surfaces.right.root, this.unmanagedLeafIds);
+    }
+    return {
+      preset,
+      raw: captured.preset,
+      bindings: captured.bindings,
+    };
+  }
+
+  private captureActivePreset(): SidebarPreset {
+    const captured = this.captureCurrent();
+    const state = this.getState();
+    if (Platform.isMobile) {
+      if (state.sidebars) state.sidebars.mobile = captured.preset;
+    } else if (state.sidebars?.active) {
+      state.sidebars.presets[state.sidebars.active] = captured.preset;
+    }
+    return captured.preset;
+  }
+
+  private bindLiveToTarget(
+    target: SidebarPreset,
+    live: { preset: SidebarPreset; bindings: SidebarBindings },
+  ): SidebarBindings {
+    const bindings: SidebarBindings = {
+      left: new Map(live.bindings.left),
+      right: new Map(live.bindings.right),
+    };
+    for (const side of ["left", "right"] as const) {
+      const queues = new Map<string, Array<{ liveId: string; leaf: WorkspaceLeaf }>>();
+      for (const leaf of collectLeaves(live.preset.surfaces[side].root)) {
+        const bound = bindings[side].get(leaf.id);
+        if (!bound) continue;
+        const queue = queues.get(leaf.viewType) ?? [];
+        queue.push({ liveId: leaf.id, leaf: bound });
+        queues.set(leaf.viewType, queue);
+      }
+      for (const targetLeaf of collectLeaves(target.surfaces[side].root)) {
+        const queue = queues.get(targetLeaf.viewType);
+        if (!queue || queue.length === 0) continue;
+        const match = queue.shift();
+        if (!match) continue;
+        if (match.liveId !== targetLeaf.id) bindings[side].delete(match.liveId);
+        bindings[side].set(targetLeaf.id, match.leaf);
+      }
+    }
+    return bindings;
+  }
+
+  async initialize(): Promise<void> {
+    const state = this.getState();
+    debugLog("sidebar", "initialize", () => ({ mobile: Platform.isMobile }));
+    if (Platform.isMobile) {
+      const current = this.captureCurrent();
+      const existing = state.sidebars?.mobile;
+      if (!existing || isPresetEmpty(existing)) {
+        state.sidebars = {
+          active: state.sidebars?.active ?? "",
+          presets: state.sidebars?.presets ?? {},
+          recent: state.sidebars?.recent,
+          mobile: current.preset,
+        };
+        await this.persist();
+        return;
+      }
+      this.bindings = this.bindLiveToTarget(existing, current);
+      await this.applyPresetObject(existing, "mobile").catch((err) => {
+        reportError("Failed to restore mobile sidebar preset.", "sidebar", "initialize mobile failed", { error: String(err) });
+      });
+      await this.persist();
+      this.onChange();
+      return;
+    }
+    if (!state.sidebars || !state.sidebars.active || this.presetNames.length === 0) {
+      const name = "default";
+      const current = this.captureCurrent();
+      state.sidebars = {
+        active: name,
+        presets: { ...(state.sidebars?.presets ?? {}), [name]: current.preset },
+        recent: [name],
+        ...(state.sidebars?.mobile ? { mobile: state.sidebars.mobile } : {}),
+      };
+      await this.persist();
+      this.onChange();
+      return;
+    }
+    const active = state.sidebars.active;
+    const target = this.getPreset(active);
+    if (target) {
+      const current = this.captureCurrent();
+      this.bindings = this.bindLiveToTarget(target, current);
+      try {
+        await this.applyPresetObject(target, active);
+      } catch (err) {
+        reportError(`Failed to restore sidebar preset "${active}".`, "sidebar", "initialize apply failed", { error: String(err) });
+      }
+      this.touchPresetRecent(active);
+    }
+    await this.persist();
+    this.onChange();
+  }
+
+  private managedLeafIds(): Set<string> {
+    const ids = new Set<string>();
+    const sidebars = this.getState().sidebars;
+    if (!sidebars) return ids;
+    const presets = [...Object.values(sidebars.presets)];
+    if (sidebars.mobile) presets.push(sidebars.mobile);
+    for (const preset of presets) {
+      for (const side of ["left", "right"] as const) {
+        for (const leaf of collectLeaves(preset.surfaces[side].root)) ids.add(leaf.id);
+      }
+    }
+    return ids;
+  }
+
+  private async applyPresetObject(preset: SidebarPreset, label: string): Promise<void> {
+    this.applying = true;
+    try {
+      const result = await this.host.applySidebarPreset(
+        preset,
+        this.bindings,
+        this.paneCache,
+        this.managedLeafIds(),
+      );
+      this.bindings = result.bindings;
+      this.unmanagedLeafIds = new Set(result.preservedLeafIds);
+      this.lastApplyAt = Date.now();
+      if (result.failedViewTypes.length > 0) {
+        new Notice(`Could not open sidebar panes: ${result.failedViewTypes.join(", ")}`);
+      }
+      debugLog("sidebar", "apply complete", () => ({ label, failed: result.failedViewTypes }));
+    } finally {
+      this.applying = false;
+    }
+  }
+
+  private async applyCurrentPreset(): Promise<void> {
+    const active = this.activePresetName;
+    const preset = Platform.isMobile ? this.getState().sidebars?.mobile : this.getPreset(active);
+    if (preset) await this.applyPresetObject(preset, active);
+  }
+
+  private async restoreLivePreset(preset: SidebarPreset, bindings: SidebarBindings): Promise<void> {
+    try {
+      const result = await this.host.applySidebarPreset(preset, bindings, this.paneCache, this.managedLeafIds());
+      this.bindings = result.bindings;
+    } catch (err) {
+      console.error("omux: failed to restore sidebar preset", err);
+    }
+  }
+
+  onLayoutChange(): void {
+    if (this.applying) return;
+    if (Date.now() - this.lastApplyAt < 120) return;
+    if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
+    this.saveTimer = window.setTimeout(() => {
+      this.saveTimer = null;
+      if (this.applying) return;
+      const current = this.captureCurrent();
+      const state = this.getState();
+      if (Platform.isMobile) {
+        if (!state.sidebars) return;
+        if (JSON.stringify(state.sidebars.mobile) === JSON.stringify(current.preset)) return;
+        state.sidebars.mobile = current.preset;
+      } else {
+        const active = state.sidebars?.active;
+        if (!state.sidebars || !active) return;
+        const existing = state.sidebars.presets[active];
+        if (JSON.stringify(existing) === JSON.stringify(current.preset)) return;
+        state.sidebars.presets[active] = current.preset;
+      }
+      void this.persist().catch((err) => {
+        reportError("Failed to autosave sidebar preset.", "sidebar", "autosave failed", { error: String(err) });
+      });
+    }, 150);
+  }
+
+  onUnload(): void {
+    if (this.saveTimer !== null) {
+      window.clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    if (!this.applying) this.captureActivePreset();
+    void this.persist().catch((err) => console.error("omux: failed to save sidebar state on unload", err));
+  }
+
+  async select(name: string, options: { captureCurrent?: boolean } = {}): Promise<boolean> {
+    if (Platform.isMobile) return false;
+    return this.runExclusive(() => this.selectUnlocked(name, options));
+  }
+
+  private async selectUnlocked(name: string, options: { captureCurrent?: boolean } = {}): Promise<boolean> {
+    const state = this.getState();
+      const sidebars = state.sidebars;
+      if (!sidebars || !hasOwn(sidebars.presets, name)) return false;
+      if (sidebars.active === name) return true;
+      const target = this.getPreset(name);
+      if (!target) return false;
+      const snapshot = deepClone(sidebars);
+      const previousRecency = state.paneRecency;
+      const previousBindings = new Map(this.bindings.left);
+      const previousBindingsRight = new Map(this.bindings.right);
+      const previousRaw = this.captureCurrent();
+    if (options.captureCurrent !== false) {
+      sidebars.presets[sidebars.active] = previousRaw.preset;
+    }
+    sidebars.active = name;
+    try {
+      await this.applyPresetObject(target, name);
+      await this.persist();
+      this.touchPresetRecent(name);
+      this.onChange();
+      return true;
+    } catch (err) {
+      const latest = this.getState().sidebars;
+      if (latest) {
+        latest.active = snapshot.active;
+        latest.presets = snapshot.presets;
+        if (snapshot.recent) latest.recent = snapshot.recent;
+        else delete latest.recent;
+      }
+      if (previousRecency) state.paneRecency = previousRecency;
+      else delete state.paneRecency;
+      this.bindings = { left: previousBindings, right: previousBindingsRight };
+      await this.restoreLivePreset(previousRaw.raw, previousRaw.bindings);
+      reportError(`Failed to switch to sidebar preset "${name}".`, "sidebar", "select failed", { name, error: String(err) });
+      this.onChange();
+      return false;
+    }
+  }
+
+  async create(rawName: string): Promise<boolean> {
+    if (Platform.isMobile) return false;
+    return this.runExclusive(async () => {
+      const state = this.getState();
+      const name = rawName.trim();
+      if (!name || !state.sidebars) return false;
+      if (hasOwn(state.sidebars.presets, name)) {
+        new Notice(`Sidebar preset "${name}" already exists.`);
+        return false;
+      }
+      const snapshot = deepClone(state.sidebars);
+      const previousBindings = this.bindings;
+      const previousRaw = this.captureCurrent();
+      state.sidebars.presets[state.sidebars.active] = previousRaw.preset;
+      const previous = state.sidebars.active;
+      state.sidebars.presets[name] = emptySidebarPreset();
+      state.sidebars.active = name;
+      try {
+        await this.applyPresetObject(state.sidebars.presets[name]!, name);
+        this.touchPresetRecent(name);
+        await this.persist();
+        this.onChange();
+        new Notice(`Created sidebar preset "${name}"`);
+        return true;
+      } catch (err) {
+        const latest = this.getState().sidebars;
+        if (latest) {
+          latest.active = snapshot.active;
+          latest.presets = snapshot.presets;
+          if (snapshot.recent) latest.recent = snapshot.recent;
+          else delete latest.recent;
+        }
+        this.bindings = previousBindings;
+        await this.restoreLivePreset(previousRaw.raw, previousRaw.bindings);
+        reportError(`Failed to create sidebar preset "${name}".`, "sidebar", "create failed", { name, error: String(err) });
+        this.onChange();
+        return false;
+      }
+    });
+  }
+
+  async renamePreset(oldName: string, rawName: string): Promise<boolean> {
+    if (Platform.isMobile) return false;
+    return this.runExclusive(async () => {
+      const state = this.getState();
+      const sidebars = state.sidebars;
+      const name = rawName.trim();
+      if (!sidebars || !name || !hasOwn(sidebars.presets, oldName)) return false;
+      if (name === oldName) return true;
+      if (hasOwn(sidebars.presets, name)) {
+        new Notice(`Sidebar preset "${name}" already exists.`);
+        return false;
+      }
+      const snapshot = deepClone(sidebars);
+      const renamed: Record<string, SidebarPreset> = {};
+      for (const [key, value] of Object.entries(sidebars.presets)) renamed[key === oldName ? name : key] = value;
+      sidebars.presets = renamed;
+      if (sidebars.active === oldName) sidebars.active = name;
+      sidebars.recent = this.recentPresetNames.map((item) => (item === oldName ? name : item));
+      try {
+        await this.persist();
+      } catch (err) {
+        const latest = this.getState().sidebars;
+        if (latest) {
+          latest.active = snapshot.active;
+          latest.presets = snapshot.presets;
+          if (snapshot.recent) latest.recent = snapshot.recent;
+          else delete latest.recent;
+        }
+        reportError(`Failed to rename sidebar preset "${name}".`, "sidebar", "rename failed", { name, error: String(err) });
+        return false;
+      }
+      this.onChange();
+      new Notice(`Renamed sidebar preset to "${name}"`);
+      return true;
+    });
+  }
+
+  async reorderPreset(name: string, neighborName: string): Promise<void> {
+    if (Platform.isMobile || name === neighborName) return;
+    await this.runExclusive(async () => {
+      const sidebars = this.getState().sidebars;
+      if (!sidebars || !hasOwn(sidebars.presets, name) || !hasOwn(sidebars.presets, neighborName)) return;
+      const snapshot = deepClone(sidebars);
+      const recent = this.recentPresetNames;
+      const first = recent.indexOf(name);
+      const second = recent.indexOf(neighborName);
+      if (first >= 0 && second >= 0) {
+        [recent[first], recent[second]] = [recent[second] as string, recent[first] as string];
+        sidebars.recent = recent;
+      }
+      sidebars.presets = swapRecordKeys(sidebars.presets, name, neighborName);
+      try {
+        await this.persist();
+      } catch (err) {
+        const latest = this.getState().sidebars;
+        if (latest) {
+          latest.presets = snapshot.presets;
+          if (snapshot.recent) latest.recent = snapshot.recent;
+          else delete latest.recent;
+        }
+        reportError("Failed to save sidebar preset order.", "sidebar", "reorder failed", { error: String(err) });
+        return;
+      }
+      this.onChange();
+    });
+  }
+
+  async delete(name: string): Promise<boolean> {
+    if (Platform.isMobile) return false;
+    return this.runExclusive(async () => {
+      const state = this.getState();
+      const sidebars = state.sidebars;
+      if (!sidebars || !hasOwn(sidebars.presets, name)) return false;
+      const snapshot = deepClone(sidebars);
+      const previousBindings = this.bindings;
+      const previousRaw = this.captureCurrent();
+      if (sidebars.active !== name) {
+        const remaining = { ...sidebars.presets };
+        delete remaining[name];
+        sidebars.presets = remaining;
+        sidebars.recent = this.recentPresetNames.filter((item) => item !== name);
+        try {
+          await this.persist();
+        } catch (err) {
+          const latest = this.getState().sidebars;
+          if (latest) {
+            latest.presets = snapshot.presets;
+            if (snapshot.recent) latest.recent = snapshot.recent;
+            else delete latest.recent;
+          }
+          reportError(`Failed to delete sidebar preset "${name}".`, "sidebar", "delete failed", { name, error: String(err) });
+          return false;
+        }
+        this.onChange();
+        return true;
+      }
+      const names = this.presetNames;
+      const index = names.indexOf(name);
+      const remaining = { ...sidebars.presets };
+      delete remaining[name];
+      let next: string | undefined;
+      if (Object.keys(remaining).length === 0) {
+        next = "default";
+        remaining[next] = emptySidebarPreset();
+      } else {
+        next = names[(index + 1) % names.length];
+        if (!next || next === name || !hasOwn(remaining, next)) next = Object.keys(remaining)[0];
+      }
+      if (!next) return false;
+      sidebars.presets = remaining;
+      sidebars.active = next;
+      try {
+        await this.applyPresetObject(remaining[next]!, next);
+        sidebars.recent = [next, ...this.recentPresetNames.filter((item) => item !== next && item !== name)];
+        await this.persist();
+        this.onChange();
+        new Notice(`Deleted sidebar preset "${name}"`);
+        return true;
+      } catch (err) {
+        const latest = this.getState().sidebars;
+        if (latest) {
+          latest.active = snapshot.active;
+          latest.presets = snapshot.presets;
+          if (snapshot.recent) latest.recent = snapshot.recent;
+          else delete latest.recent;
+        }
+        this.bindings = previousBindings;
+        await this.restoreLivePreset(previousRaw.raw, previousRaw.bindings);
+        reportError(`Failed to delete sidebar preset "${name}".`, "sidebar", "delete failed", { name, error: String(err) });
+        this.onChange();
+        return false;
+      }
+    });
+  }
+
+  suggestPresetName(): string {
+    return uniqueName(this.presetNames, "preset");
+  }
+
+  async cycle(
+    delta: number,
+    onPlanned?: (info: { target: string; exited: string }) => void,
+    onFailed?: (info: { target: string; active: string }) => void,
+  ): Promise<void> {
+    await this.cycleQueue.cycle(delta, onPlanned, onFailed);
+  }
+
+  async addPane(side: "left" | "right", type: string): Promise<void> {
+    if (Platform.isMobile) return;
+    await this.runExclusive(async () => {
+      const state = this.getState();
+      const sidebars = state.sidebars;
+      if (!sidebars) return;
+      const snapshot = deepClone(sidebars);
+      const previousBindings = this.bindings;
+      const previousRaw = this.captureCurrent();
+      const preset = sidebars.presets[sidebars.active];
+      if (!preset) return;
+      const previousSide = deepClone(preset.surfaces[side]);
+      const previousSideRecency = state.sidebarSideRecency;
+      preset.surfaces[side] = appendSidebarPane(preset.surfaces[side], type);
+      state.sidebarSideRecency = [side, ...this.getOrderedSides().filter((item) => item !== side)];
+      try {
+        await this.applyPresetObject(preset, sidebars.active);
+        this.touchPaneRecent(type);
+        await this.persist();
+        await this.host.revealSidebarPane(type, this.getOrderedSides());
+        this.onChange();
+      } catch (err) {
+        const latest = this.getState().sidebars;
+        if (latest) {
+          latest.active = snapshot.active;
+          latest.presets = snapshot.presets;
+          if (snapshot.recent) latest.recent = snapshot.recent;
+          else delete latest.recent;
+        }
+        if (previousSideRecency) state.sidebarSideRecency = previousSideRecency;
+        else delete state.sidebarSideRecency;
+        this.bindings = previousBindings;
+        await this.restoreLivePreset(previousRaw.raw, previousRaw.bindings);
+        reportError(`Failed to add sidebar pane "${type}".`, "sidebar", "add pane failed", { side, type, error: String(err) });
+        this.onChange();
+      }
+    });
+  }
+
+  async pickOrFocusPane(type: string): Promise<boolean> {
+    if (Platform.isMobile) return false;
+    return this.runExclusive(async () => {
+      if (await this.host.revealSidebarPane(type, this.getOrderedSides())) {
+        this.touchPaneRecent(type);
+        await this.persist().catch((err) => reportError("Failed to save pane state.", "sidebar", "pane persist failed", { error: String(err) }));
+        return true;
+      }
+      if (!this.getUniqueSidebarPanes()) return false;
+      const active = this.activePresetName;
+      const activePreset = this.getPreset(active);
+      if (activePreset && this.presetHasType(activePreset, type)) {
+        await this.applyCurrentPreset();
+        return this.host.revealSidebarPane(type, this.getOrderedSides());
+      }
+      for (const name of this.presetNames) {
+        if (name === active) continue;
+        const preset = this.getPreset(name);
+        if (!preset || !this.presetHasType(preset, type)) continue;
+        if (!(await this.selectUnlocked(name))) continue;
+        if (await this.host.revealSidebarPane(type, this.getOrderedSides())) {
+          this.touchPaneRecent(type);
+          return true;
+        }
+      }
+      if (active && this.getPreset(active)) await this.selectUnlocked(active);
+      return false;
+    });
+  }
+
+  async openPaneInPreset(presetName: string, viewType: string): Promise<boolean> {
+    if (Platform.isMobile) return false;
+    return this.runExclusive(async () => {
+      const preset = this.getPreset(presetName);
+      if (!preset) return false;
+      if (presetName !== this.activePresetName && !(await this.selectUnlocked(presetName))) return false;
+      const preferred = (["left", "right"] as const).filter((side) => sidebarTreeContainsType(preset.surfaces[side].root, viewType));
+      const sides = [...preferred, ...this.getOrderedSides().filter((side) => !preferred.includes(side))];
+      if (await this.host.revealSidebarPane(viewType, sides)) {
+        this.touchPaneRecent(viewType);
+        await this.persist().catch(() => undefined);
+        return true;
+      }
+      await this.applyPresetObject(preset, presetName);
+      const revealed = await this.host.revealSidebarPane(viewType, sides);
+      if (revealed) {
+        this.touchPaneRecent(viewType);
+        await this.persist().catch(() => undefined);
+      }
+      return revealed;
+    });
+  }
+
+  paneLabel(type: string): string {
+    return paneLabel(type);
+  }
+}

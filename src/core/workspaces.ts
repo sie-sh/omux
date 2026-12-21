@@ -1,13 +1,14 @@
 import type {
-  OwnedWorkspace,
   TreeLeafNode,
   TreeSplitNode,
   TreeTabsNode,
   TreeNode,
+  WorkspaceItem,
   WorkspaceTab,
 } from "../types";
-import { deepClone, randomLayoutId } from "../utils";
+import { deepClone, randomId } from "./utils";
 import {
+  canonicalizeRoot,
   cloneTree,
   collectLeaves,
   findFirstTabs,
@@ -16,7 +17,6 @@ import {
   isLeaf,
   isSplit,
   isTabs,
-  normalizeTreeNode,
   walkLeaves,
 } from "./tree";
 
@@ -25,246 +25,60 @@ export interface WorkspaceTabEntry {
   id?: string;
 }
 
-function ensureWorkspaceIds(node: TreeNode): TreeNode {
-  if (isLeaf(node)) {
-    if (!node.id) node.id = randomLayoutId();
-    return node;
-  }
-  if (!node.id) node.id = randomLayoutId();
-  for (const child of node.children) ensureWorkspaceIds(child);
-  return node;
-}
-
-function isSerializedLeaf(node: Record<string, unknown>): boolean {
-  return node.type === "leaf" && "state" in node && !("viewType" in node);
-}
-
-function firstLeafNode(node: unknown): Record<string, unknown> | null {
-  if (!node || typeof node !== "object") return null;
-  const item = node as Record<string, unknown>;
-  if (item.type === "leaf") return item;
-  if (Array.isArray(item.children)) {
-    for (const child of item.children) {
-      const found = firstLeafNode(child);
-      if (found) return found;
-    }
-  }
-  return null;
-}
-
-function treeHasSerializedLeaves(node: unknown): boolean {
-  const leaf = firstLeafNode(node);
-  return !!leaf && isSerializedLeaf(leaf);
-}
-
-function parseSerializedNode(node: unknown): TreeNode | null {
-  if (!node || typeof node !== "object") return null;
-  const item = node as Record<string, unknown>;
-  if (item.type === "leaf") {
-    const rawState = item.state && typeof item.state === "object"
-      ? (item.state as Record<string, unknown>)
-      : { type: "empty", state: {} };
-    const viewType = typeof rawState.type === "string" && rawState.type ? rawState.type : "empty";
-    const leaf: TreeLeafNode = {
-      type: "leaf",
-      id: typeof item.id === "string" && item.id ? item.id : randomLayoutId(),
-      viewType,
-      viewState: deepClone(rawState),
-      ...(item.pinned === true || rawState.pinned === true ? { pinned: true } : {}),
-    };
-    return leaf;
-  }
-  if (item.type === "tabs") {
-    const children = (Array.isArray(item.children) ? item.children : [])
-      .map((child) => parseSerializedNode(child))
-      .filter((child): child is TreeLeafNode => !!child && isLeaf(child));
-    if (children.length === 0) return null;
-    const out: TreeTabsNode = {
-      type: "tabs",
-      id: typeof item.id === "string" && item.id ? item.id : randomLayoutId(),
-      children,
-    };
-    if (typeof item.currentTab === "number" && item.currentTab > 0) out.currentTab = item.currentTab;
-    if (item.stacked === true) out.stacked = true;
-    if (typeof item.dimension === "number") out.dimension = item.dimension;
-    return out;
-  }
-  if (item.type === "split") {
-    const children: Array<TreeTabsNode | TreeSplitNode> = [];
-    for (const child of Array.isArray(item.children) ? item.children : []) {
-      const parsedChild = parseSerializedNode(child);
-      if (!parsedChild) continue;
-      if (isLeaf(parsedChild)) {
-        children.push({ type: "tabs", id: randomLayoutId(), children: [parsedChild] });
-      } else if (isTabs(parsedChild) || isSplit(parsedChild)) {
-        children.push(parsedChild);
-      }
-    }
-    if (children.length === 0) return null;
-    const out: TreeSplitNode = {
-      type: "split",
-      id: typeof item.id === "string" && item.id ? item.id : randomLayoutId(),
-      direction: item.direction === "horizontal" ? "horizontal" : "vertical",
-      children,
-    };
-    if (typeof item.dimension === "number") out.dimension = item.dimension;
-    return out;
-  }
-  return null;
-}
-
-function parseNormalizedNode(node: unknown): TreeNode | null {
-  if (!node || typeof node !== "object") return null;
-  const item = node as Record<string, unknown>;
-  if (item.type === "leaf") {
-    const viewState = item.viewState && typeof item.viewState === "object"
-      ? deepClone(item.viewState as Record<string, unknown>)
-      : undefined;
-    const viewType = typeof item.viewType === "string" && item.viewType
-      ? item.viewType
-      : typeof viewState?.type === "string"
-        ? viewState.type
-        : "empty";
-    const leaf: TreeLeafNode = {
-      type: "leaf",
-      id: typeof item.id === "string" && item.id ? item.id : randomLayoutId(),
-      viewType,
-      ...(viewState ? { viewState } : {}),
-      ...(item.pinned === true ? { pinned: true } : {}),
-    };
-    return leaf;
-  }
-  if (item.type === "tabs") {
-    const children = (Array.isArray(item.children) ? item.children : [])
-      .map((child) => parseNormalizedNode(child))
-      .filter((child): child is TreeLeafNode => !!child && isLeaf(child));
-    if (children.length === 0) return null;
-    const out: TreeTabsNode = {
-      type: "tabs",
-      id: typeof item.id === "string" && item.id ? item.id : randomLayoutId(),
-      children,
-    };
-    if (typeof item.currentTab === "number" && item.currentTab > 0) out.currentTab = item.currentTab;
-    if (item.stacked === true) out.stacked = true;
-    if (typeof item.dimension === "number") out.dimension = item.dimension;
-    return out;
-  }
-  if (item.type === "split") {
-    const children: Array<TreeTabsNode | TreeSplitNode> = [];
-    for (const child of Array.isArray(item.children) ? item.children : []) {
-      const parsedChild = parseNormalizedNode(child);
-      if (!parsedChild) continue;
-      if (isLeaf(parsedChild)) {
-        children.push({ type: "tabs", id: randomLayoutId(), children: [parsedChild] });
-      } else if (isTabs(parsedChild) || isSplit(parsedChild)) {
-        children.push(parsedChild);
-      }
-    }
-    if (children.length === 0) return null;
-    const out: TreeSplitNode = {
-      type: "split",
-      id: typeof item.id === "string" && item.id ? item.id : randomLayoutId(),
-      direction: item.direction === "horizontal" ? "horizontal" : "vertical",
-      children,
-    };
-    if (typeof item.dimension === "number") out.dimension = item.dimension;
-    return out;
-  }
-  return null;
+export function workspaceSurface(item: WorkspaceItem) {
+  return item.surfaces.main;
 }
 
 export function emptyWorkspaceTree(): TreeSplitNode {
-  const leaf: TreeLeafNode = {
-    type: "leaf",
-    id: randomLayoutId(),
-    viewType: "empty",
-    viewState: { type: "empty", state: {} },
-  };
   return {
     type: "split",
-    id: randomLayoutId(),
+    id: randomId(),
     direction: "vertical",
-    children: [
-      {
-        type: "tabs",
-        id: randomLayoutId(),
-        currentTab: 0,
-        children: [leaf],
-      },
-    ],
-  };
-}
-
-export function emptyOwnedWorkspace(): OwnedWorkspace {
-  const main = emptyWorkspaceTree();
-  const first = firstLeafId(main);
-  return { main, ...(first ? { activeLeafId: first } : {}) };
-}
-
-export function normalizeWorkspaceTree(raw: unknown): TreeSplitNode {
-  if (!raw || typeof raw !== "object") return emptyWorkspaceTree();
-  const serialized = treeHasSerializedLeaves(raw);
-  const parsed = serialized ? parseSerializedNode(raw) : parseNormalizedNode(raw);
-  if (!parsed) return emptyWorkspaceTree();
-  const normalized = normalizeTreeNode(parsed, true) ?? emptyWorkspaceTree();
-  let root: TreeSplitNode;
-  if (isSplit(normalized)) {
-    root = normalized;
-  } else if (isTabs(normalized)) {
-    root = {
-      type: "split",
-      id: randomLayoutId(),
-      direction: "vertical",
-      children: [normalized],
-    };
-  } else {
-    root = {
-      type: "split",
-      id: randomLayoutId(),
-      direction: "vertical",
-      children: [
-        {
-          type: "tabs",
-          id: randomLayoutId(),
-          children: [normalized],
-        },
-      ],
-    };
-  }
-  return ensureWorkspaceIds(root) as TreeSplitNode;
-}
-
-export function serializeWorkspaceTree(tree: TreeNode): unknown {
-  if (isLeaf(tree)) {
-    const viewState = tree.viewState
-      ? deepClone(tree.viewState)
-      : { type: tree.viewType, state: {} };
-    return {
-      id: tree.id ?? randomLayoutId(),
-      type: "leaf",
-      ...(tree.pinned ? { pinned: true } : {}),
-      state: viewState,
-    };
-  }
-  if (isTabs(tree)) {
-    const out: Record<string, unknown> = {
-      id: tree.id ?? randomLayoutId(),
+    children: [{
       type: "tabs",
-      children: tree.children.map((child) => serializeWorkspaceTree(child)),
-    };
-    if (typeof tree.currentTab === "number" && tree.currentTab > 0) out.currentTab = tree.currentTab;
-    if (tree.stacked === true) out.stacked = true;
-    if (typeof tree.dimension === "number") out.dimension = tree.dimension;
-    return out;
-  }
-  const out: Record<string, unknown> = {
-    id: tree.id ?? randomLayoutId(),
-    type: "split",
-    direction: tree.direction,
-    children: tree.children.map((child) => serializeWorkspaceTree(child)),
+      id: randomId(),
+      currentTab: 0,
+      children: [{
+        type: "leaf",
+        id: randomId(),
+        viewType: "empty",
+        viewState: { type: "empty", state: {} },
+      }],
+    }],
   };
-  if (typeof tree.dimension === "number") out.dimension = tree.dimension;
-  return out;
+}
+
+export function emptyWorkspaceItem(): WorkspaceItem {
+  const root = emptyWorkspaceTree();
+  const active = firstLeafId(root) ?? undefined;
+  return { surfaces: { main: { root, ...(active ? { activeLeafId: active } : {}) } } };
+}
+
+export function canonicalizeWorkspaceItem(raw: unknown): WorkspaceItem {
+  const src = raw && typeof raw === "object" && !Array.isArray(raw)
+    ? raw as Record<string, unknown>
+    : {};
+  const surfaces = src.surfaces && typeof src.surfaces === "object" && !Array.isArray(src.surfaces)
+    ? src.surfaces as Record<string, unknown>
+    : undefined;
+  const mainRaw = surfaces?.main ?? src.main ?? src.tree;
+  const mainObj = mainRaw && typeof mainRaw === "object" && !Array.isArray(mainRaw)
+    ? mainRaw as Record<string, unknown>
+    : undefined;
+  const treeRaw = mainObj && "root" in mainObj ? mainObj.root : mainRaw;
+  const root = canonicalizeRoot(treeRaw, { rootDirection: "vertical" });
+  const preferred =
+    typeof mainObj?.activeLeafId === "string" ? mainObj.activeLeafId :
+    typeof src.activeLeafId === "string" ? src.activeLeafId : undefined;
+  const activeLeafId = resolveActiveLeafId(root, preferred);
+  return {
+    surfaces: {
+      main: {
+        root,
+        ...(activeLeafId ? { activeLeafId } : {}),
+      },
+    },
+  };
 }
 
 export function collectWorkspaceTabEntries(tree: TreeNode | null | undefined): WorkspaceTabEntry[] {
@@ -274,8 +88,7 @@ export function collectWorkspaceTabEntries(tree: TreeNode | null | undefined): W
     const inner = leaf.viewState?.state as Record<string, unknown> | undefined;
     let title = typeof leaf.viewState?.title === "string" ? leaf.viewState.title : "";
     if (!title && typeof inner?.file === "string") {
-      const file = inner.file;
-      title = file.split("/").pop()?.replace(/\.md$/i, "") ?? file;
+      title = inner.file.split("/").pop()?.replace(/\.md$/i, "") ?? inner.file;
     }
     if (!title) title = leaf.viewType;
     const stacked = parentTabs?.stacked === true;
@@ -304,9 +117,7 @@ function removeLeafFromTree(
   leafId: string,
 ): { node: TreeNode | null; removed: TreeLeafNode | null } {
   if (isLeaf(node)) {
-    return node.id === leafId
-      ? { node: null, removed: node }
-      : { node, removed: null };
+    return node.id === leafId ? { node: null, removed: node } : { node, removed: null };
   }
   if (isTabs(node)) {
     let removed: TreeLeafNode | null = null;
@@ -346,8 +157,8 @@ export function removeTabFromTree(
 ): { tree: TreeSplitNode; removed: TreeLeafNode | null } {
   const cloned = cloneTree(tree);
   const result = removeLeafFromTree(cloned, tabId);
-  if (!result.removed) return { tree: normalizeWorkspaceTree(tree), removed: null };
-  const next = result.node ? normalizeWorkspaceTree(result.node) : emptyWorkspaceTree();
+  if (!result.removed) return { tree: canonicalizeRoot(tree, { rootDirection: "vertical" }), removed: null };
+  const next = result.node ? canonicalizeRoot(result.node, { rootDirection: "vertical" }) : emptyWorkspaceTree();
   return { tree: next, removed: result.removed };
 }
 
@@ -357,8 +168,8 @@ export function insertTabInTree(
   targetTabId: string | null,
   position: "before" | "after",
 ): TreeSplitNode {
-  const cloned = normalizeWorkspaceTree(cloneTree(tree));
-  const leaf: TreeLeafNode = { ...deepClone(moved), id: moved.id ?? randomLayoutId() };
+  const cloned = canonicalizeRoot(cloneTree(tree), { rootDirection: "vertical" });
+  const leaf: TreeLeafNode = { ...deepClone(moved), id: moved.id || randomId() };
   let targetParent: TreeTabsNode | null = null;
   let targetIndex = -1;
   if (targetTabId) {
@@ -370,8 +181,7 @@ export function insertTabInTree(
   }
   if (targetParent && targetIndex >= 0) {
     const parentTabs = targetParent as TreeTabsNode;
-    const insertAt = targetIndex + (position === "after" ? 1 : 0);
-    parentTabs.children.splice(insertAt, 0, leaf);
+    parentTabs.children.splice(targetIndex + (position === "after" ? 1 : 0), 0, leaf);
     if (typeof parentTabs.currentTab === "number") {
       parentTabs.currentTab = Math.min(parentTabs.currentTab, parentTabs.children.length - 1);
     }
@@ -381,15 +191,10 @@ export function insertTabInTree(
       tabs.children.push(leaf);
       tabs.currentTab = tabs.children.length - 1;
     } else {
-      cloned.children.push({
-        type: "tabs",
-        id: randomLayoutId(),
-        children: [leaf],
-        currentTab: 0,
-      });
+      cloned.children.push({ type: "tabs", id: randomId(), children: [leaf], currentTab: 0 });
     }
   }
-  return normalizeWorkspaceTree(cloned);
+  return canonicalizeRoot(cloned, { rootDirection: "vertical" });
 }
 
 export function moveLeafBetweenTrees(
@@ -400,15 +205,13 @@ export function moveLeafBetweenTrees(
   const sourceClone = cloneTree(sourceTree);
   const result = removeLeafFromTree(sourceClone, leafId);
   if (!result.removed) return null;
-  const source = result.node ? normalizeWorkspaceTree(result.node) : emptyWorkspaceTree();
-
-  const targetClone = cloneTree(targetTree);
-  const target = normalizeWorkspaceTree(targetClone);
-  const movedLeafId = result.removed.id ?? randomLayoutId();
+  const source = result.node ? canonicalizeRoot(result.node, { rootDirection: "vertical" }) : emptyWorkspaceTree();
+  const target = canonicalizeRoot(cloneTree(targetTree), { rootDirection: "vertical" });
+  const movedLeafId = result.removed.id || randomId();
   const moved: TreeLeafNode = { ...deepClone(result.removed), id: movedLeafId };
   let tabs = findFirstTabs(target);
   if (!tabs) {
-    tabs = { type: "tabs", id: randomLayoutId(), children: [moved], currentTab: 0 };
+    tabs = { type: "tabs", id: randomId(), children: [moved], currentTab: 0 };
     target.children.push(tabs);
   } else {
     const existing = tabs.children.filter((child) => child.viewType !== "empty");
@@ -425,6 +228,6 @@ export function resolveActiveLeafId(tree: TreeNode, preferred?: string): string 
   }
   const leaves = collectLeaves(tree);
   const nonEmpty = leaves.find((leaf) => leaf.viewType !== "empty");
-  if (nonEmpty?.id) return nonEmpty.id;
+  if (nonEmpty) return nonEmpty.id;
   return leaves[0]?.id ?? firstLeafId(tree) ?? undefined;
 }

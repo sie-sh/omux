@@ -28,15 +28,11 @@ export class StatusBarController {
   private sidebarText: HTMLElement | null = null;
   private ready = false;
 
-  constructor(
-    private plugin: Plugin,
-    private actions: StatusBarActions,
-  ) {}
+  constructor(private plugin: Plugin, private actions: StatusBarActions) {}
 
   setup(): void {
     if (this.ready || Platform.isMobile) return;
     this.ready = true;
-
     const workspaceItem = this.plugin.addStatusBarItem();
     workspaceItem.addClass("omux-status-item", "omux-status-workspace", "mod-clickable");
     workspaceItem.setAttribute("aria-label", "Current workspace");
@@ -66,7 +62,6 @@ export class StatusBarController {
     };
     sidebarItem.addEventListener("click", openSidebarMenu);
     sidebarItem.addEventListener("contextmenu", openSidebarMenu);
-
     this.items = [workspaceItem, sidebarItem];
   }
 
@@ -88,10 +83,7 @@ export class StatusBarController {
     const names = this.actions.workspaceNames();
     this.showStatusMenu(anchorEl, (menu, addEntry) => {
       menu.addItem((item) => {
-        item
-          .setTitle("Open Workspace Picker…")
-          .setIcon("lucide-list")
-          .onClick(() => this.actions.openWorkspacePicker());
+        item.setTitle("Open Workspace Picker…").setIcon("lucide-list").onClick(() => this.actions.openWorkspacePicker());
       });
       menu.addSeparator();
       for (const name of names) {
@@ -110,13 +102,10 @@ export class StatusBarController {
       }
       menu.addSeparator();
       menu.addItem((item) => {
-        item
-          .setTitle("New Workspace")
-          .setIcon("lucide-plus")
-          .onClick(() => {
-            menu.hide();
-            this.actions.newWorkspace();
-          });
+        item.setTitle("New Workspace").setIcon("lucide-plus").onClick(() => {
+          menu.hide();
+          this.actions.newWorkspace();
+        });
       });
     });
   }
@@ -126,10 +115,7 @@ export class StatusBarController {
     const names = this.actions.sidebarPresetNames();
     this.showStatusMenu(anchorEl, (menu, addEntry) => {
       menu.addItem((item) => {
-        item
-          .setTitle("Open Sidebar Picker…")
-          .setIcon("lucide-layout-list")
-          .onClick(() => this.actions.openSidebarPresetPicker());
+        item.setTitle("Open Sidebar Picker…").setIcon("lucide-layout-list").onClick(() => this.actions.openSidebarPresetPicker());
       });
       menu.addSeparator();
       for (const name of names) {
@@ -148,13 +134,10 @@ export class StatusBarController {
       }
       menu.addSeparator();
       menu.addItem((item) => {
-        item
-          .setTitle("New Sidebar Preset…")
-          .setIcon("lucide-plus")
-          .onClick(() => {
-            menu.hide();
-            this.actions.newSidebarPreset();
-          });
+        item.setTitle("New Sidebar Preset…").setIcon("lucide-plus").onClick(() => {
+          menu.hide();
+          this.actions.newSidebarPreset();
+        });
       });
     });
   }
@@ -198,13 +181,10 @@ export class StatusBarController {
     let menuItem: MenuItem | null = null;
     menu.addItem((item) => {
       menuItem = item;
-      item
-        .setTitle(name)
-        .setChecked(active)
-        .onClick(() => {
-          menu.hide();
-          onSelect();
-        });
+      item.setTitle(name).setChecked(active).onClick(() => {
+        menu.hide();
+        onSelect();
+      });
     });
     if (!menuItem) return;
     const dom = (menuItem as unknown as MenuItemInternals).dom;
@@ -216,24 +196,16 @@ export class StatusBarController {
       const submenu = new Menu();
       submenu.setUseNativeMenu(false);
       submenu.addItem((item) => {
-        item
-          .setTitle(`Rename ${noun}…`)
-          .setIcon("lucide-pencil")
-          .onClick(() => {
-            menu.hide();
-            onRename();
-          });
+        item.setTitle(`Rename ${noun}…`).setIcon("lucide-pencil").onClick(() => {
+          menu.hide();
+          onRename();
+        });
       });
       submenu.addItem((item) => {
-        item
-          .setTitle(`Delete ${noun}`)
-          .setIcon("lucide-trash-2")
-          .setSection("danger")
-          .setWarning(true)
-          .onClick(() => {
-            menu.hide();
-            onDelete();
-          });
+        item.setTitle(`Delete ${noun}`).setIcon("lucide-trash-2").setSection("danger").setWarning(true).onClick(() => {
+          menu.hide();
+          onDelete();
+        });
       });
       openSubmenuLeft(menu, dom, submenu);
     });

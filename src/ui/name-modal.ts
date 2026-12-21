@@ -9,18 +9,15 @@ interface NameModalOptions {
 }
 
 export class NameModal extends Modal {
-  private options: NameModalOptions;
   private inputEl: HTMLInputElement | null = null;
 
-  constructor(app: App, options: NameModalOptions) {
+  constructor(app: App, private options: NameModalOptions) {
     super(app);
-    this.options = options;
   }
 
   onOpen(): void {
     this.titleEl.setText(this.options.title);
     this.contentEl.empty();
-
     const input = document.createElement("input");
     input.type = "text";
     input.className = "omux-name-input";
@@ -28,7 +25,6 @@ export class NameModal extends Modal {
     input.value = this.options.initial;
     this.inputEl = input;
     this.contentEl.appendChild(input);
-
     const row = document.createElement("div");
     row.className = "modal-button-container";
     const cancel = document.createElement("button");
@@ -43,14 +39,12 @@ export class NameModal extends Modal {
     row.appendChild(cancel);
     row.appendChild(submit);
     this.contentEl.appendChild(row);
-
     input.addEventListener("keydown", (evt) => {
       if (evt.key === "Enter" && !evt.isComposing) {
         evt.preventDefault();
         void this.submit();
       }
     });
-
     window.setTimeout(() => {
       input.focus();
       input.select();
@@ -71,5 +65,40 @@ export class NameModal extends Modal {
     }
     const result = await this.options.onSubmit(name);
     if (result !== false) this.close();
+  }
+}
+
+interface ConfirmModalOptions {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+}
+
+export class ConfirmModal extends Modal {
+  constructor(app: App, private options: ConfirmModalOptions) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.titleEl.setText(this.options.title);
+    this.contentEl.empty();
+    this.contentEl.createEl("p", { text: this.options.message });
+    const row = this.contentEl.createDiv({ cls: "modal-button-container" });
+    const cancel = row.createEl("button", { text: "Cancel", attr: { type: "button" } });
+    cancel.addEventListener("click", () => this.close());
+    const confirm = row.createEl("button", {
+      text: this.options.confirmLabel,
+      cls: "mod-warning",
+      attr: { type: "button" },
+    });
+    confirm.addEventListener("click", () => {
+      this.close();
+      this.options.onConfirm();
+    });
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
   }
 }

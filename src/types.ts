@@ -1,31 +1,10 @@
 import type { PickerKeybindAction } from "./core/picker-keybinds";
 
-export interface WorkspaceTab {
-  title: string;
-  type: string;
-  stacked?: boolean;
-}
-
-export interface PaneOption {
-  type: string;
-  label: string;
-  icon?: string;
-}
-
-export interface SerializedLayout {
-  main?: unknown;
-  left?: unknown;
-  right?: unknown;
-  active?: string;
-  lastOpenFiles?: string[];
-  "left-ribbon"?: unknown;
-  [key: string]: unknown;
-}
-
 export interface TreeLeafNode {
   type: "leaf";
-  id?: string;
+  id: string;
   viewType: string;
+  /** Obsidian serialized view state ({ type, state }); workspace leaves only. */
   viewState?: Record<string, unknown>;
   pinned?: boolean;
 }
@@ -48,54 +27,81 @@ export interface TreeSplitNode {
 }
 
 export type TreeNode = TreeLeafNode | TreeTabsNode | TreeSplitNode;
-export type WorkspaceTree = TreeNode;
-export type SidebarNode = TreeNode;
+
+export interface SurfaceLayout {
+  root: TreeSplitNode;
+  activeLeafId?: string;
+  open?: boolean;
+  width?: number;
+}
+
+export interface WorkspaceItem {
+  surfaces: {
+    main: SurfaceLayout;
+  };
+}
+
+export type SidebarSurface = SurfaceLayout;
 
 export interface SidebarPreset {
-  left: TreeNode | null;
-  right: TreeNode | null;
+  surfaces: {
+    left: SidebarSurface;
+    right: SidebarSurface;
+  };
+}
+
+export interface WorkspacesState {
+  active: string;
+  items: Record<string, WorkspaceItem>;
+  recent?: string[];
+}
+
+export interface SidebarsState {
+  active: string;
+  presets: Record<string, SidebarPreset>;
+  recent?: string[];
+  mobile?: SidebarPreset;
 }
 
 export interface OmuxSettings {
   uniqueSidebarPanes?: boolean;
+  saveSidebarWidth?: boolean;
+  captureSidebarOpenState?: boolean;
   showNavigationHud?: boolean;
+  debugLogging?: boolean;
   pickerKeybinds?: Partial<Record<PickerKeybindAction, string>>;
-  /** Legacy setting key from earlier versions. */
-  autoSelectSidebarWithPane?: boolean;
-}
-
-export interface OwnedWorkspace {
-  /** Normalized main-area tree; leaves carry stable ids and Obsidian view state. */
-  main: WorkspaceTree;
-  activeLeafId?: string;
-}
-
-export interface OwnedWorkspacesState {
-  /** Schema version for normalized workspace trees. */
-  version?: number;
-  active: string;
-  items: Record<string, OwnedWorkspace>;
-  /** Most-recently-used workspace names, newest first. */
-  recent?: string[];
 }
 
 export interface OmuxData {
-  workspaces?: OwnedWorkspacesState;
-  sidebars?: {
-    active: string;
-    presets: Record<string, SidebarPreset>;
-    /** Reserved preset used only on mobile. */
-    mobile?: SidebarPreset;
-  };
+  version: number;
+  workspaces?: WorkspacesState;
+  sidebars?: SidebarsState;
   sidebarSideRecency?: Array<"left" | "right">;
-  /** Most-recently-used sidebar preset names, newest first. */
-  sidebarPresetRecency?: string[];
-  /** Most-recently-used/ordered sidebar pane types, newest first. */
   paneRecency?: string[];
   settings?: OmuxSettings;
+}
+
+export interface WorkspaceTab {
+  title: string;
+  type: string;
+  stacked?: boolean;
+}
+
+export interface PaneOption {
+  type: string;
+  label: string;
+  icon?: string;
 }
 
 export interface ViewRegistryLike {
   viewByType?: Record<string, unknown>;
   typeByExtension?: Record<string, string>;
+}
+
+export interface SerializedLayout {
+  main?: unknown;
+  left?: unknown;
+  right?: unknown;
+  active?: string;
+  [key: string]: unknown;
 }

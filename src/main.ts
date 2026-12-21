@@ -1,55 +1,91 @@
-import { Platform, Plugin } from "obsidian";
-import type { OmuxData } from "./types";
-import { nextWorkspaceName } from "./utils";
-import { WorkspaceManager } from "./workspaces/workspace-manager";
-import { SidebarManager } from "./sidebars/sidebar-manager";
+import { Notice, Platform, Plugin } from "obsidian";
+import type { OmuxData, OmuxSettings } from "./types";
+import { nextWorkspaceName } from "./core/utils";
+import { migrateOmuxData, OMUX_DATA_VERSION, defaultOmuxSettings } from "./core/migration";
+import type { PickerKeybindAction } from "./core/picker-keybinds";
+import { WorkspaceManager } from "./features/workspace-manager";
+import { SidebarManager } from "./features/sidebar-manager";
+import { ObsidianHost } from "./host/obsidian-host";
 import { registerCommands } from "./commands";
 import { OmuxSettingTab } from "./settings";
-import { NameModal } from "./ui/name-modal";
+import { ConfirmModal, NameModal } from "./ui/name-modal";
 import { UnifiedPickerModal } from "./ui/unified-picker";
 import { StatusBarController } from "./ui/status-bar";
 import { NavigationHud } from "./ui/navigation-hud";
-import { ObsidianHost } from "./host/obsidian-host";
-import { resolvePickerKeybind, type PickerKeybindAction } from "./core/picker-keybinds";
+import { reportError } from "./errors";
+import { debugLog, logger, logError, setDebugLogging } from "./logging";
 
 export default class OmuxPlugin extends Plugin {
-  state: OmuxData = {};
+  state: OmuxData = { version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() };
   initialized = false;
   workspaces!: WorkspaceManager;
   sidebars!: SidebarManager;
+  private host!: ObsidianHost;
   private statusBar!: StatusBarController;
   private navigationHud!: NavigationHud;
   private unhookSearch: (() => void) | null = null;
+  private unhookSidebarToggle: (() => void) | null = null;
   private dataSaveChain: Promise<void> = Promise.resolve();
+  private readyListeners = new Set<() => void>();
+
+  isReady(): boolean {
+    return this.initialized;
+  }
+
+  onReady(listener: () => void): () => void {
+    if (this.initialized) {
+      listener();
+      return () => {};
+    }
+    this.readyListeners.add(listener);
+    return () => {
+      this.readyListeners.delete(listener);
+    };
+  }
+
+  private markReady(): void {
+    if (this.initialized) return;
+    this.initialized = true;
+    for (const listener of [...this.readyListeners]) {
+      try {
+        listener();
+      } catch (err) {
+        logError("lifecycle", "ready listener failed", () => ({ error: String(err) }));
+      }
+    }
+    this.readyListeners.clear();
+  }
 
   onload(): void {
+    const adapter = (this.app.vault as unknown as { adapter?: unknown }).adapter;
+    logger.configure({
+      adapter: adapter as never,
+      dir: this.manifest.dir ?? ".obsidian/plugins/omux",
+      metadata: {
+        plugin: this.manifest.id,
+        version: this.manifest.version,
+        platform: Platform.isMobile ? "mobile" : "desktop",
+      },
+    });
+    debugLog("lifecycle", "onload", () => ({ platform: Platform.isMobile ? "mobile" : "desktop" }));
     this.navigationHud = new NavigationHud(this.app);
-    const host = new ObsidianHost(this.app);
-    this.workspaces = new WorkspaceManager(
-      host,
-      () => this.state,
-      () => this.persistData(),
-      () => this.updateStatusBar(),
-    );
-    this.sidebars = new SidebarManager(
-      host,
-      () => this.state,
-      () => this.persistData(),
-      () => this.updateStatusBar(),
-    );
+    this.host = new ObsidianHost(this.app);
+    const host = this.host;
+    this.workspaces = new WorkspaceManager(host, () => this.state, () => this.persistData(), () => this.updateStatusBar());
+    this.sidebars = new SidebarManager(host, () => this.state, () => this.persistData(), () => this.updateStatusBar());
     this.statusBar = new StatusBarController(this, {
       openWorkspacePicker: () => this.openWorkspacePicker(),
       newWorkspace: () => this.newWorkspace(),
-      selectWorkspace: (name) => this.workspaces.load(name).catch((err) => console.error("omux: failed to switch workspace", err)),
+      selectWorkspace: (name) => void this.workspaces.load(name),
       renameWorkspace: (name) => this.openRenameWorkspaceModal(name),
-      deleteWorkspace: (name) => this.workspaces.delete(name).catch((err) => console.error("omux: failed to delete workspace", err)),
+      deleteWorkspace: (name) => void this.workspaces.delete(name),
       workspaceNames: () => this.workspaces.names,
       activeWorkspaceName: () => this.workspaces.activeName,
       openSidebarPresetPicker: () => this.openSidebarPresetPicker(),
       newSidebarPreset: () => this.openNewSidebarPresetModal(),
-      selectSidebarPreset: (name) => this.sidebars.select(name).catch((err) => console.error("omux: failed to switch sidebar preset", err)),
+      selectSidebarPreset: (name) => void this.sidebars.select(name),
       renameSidebarPreset: (name) => this.openRenameSidebarPresetModal(name),
-      deleteSidebarPreset: (name) => this.sidebars.delete(name).catch((err) => console.error("omux: failed to delete sidebar preset", err)),
+      deleteSidebarPreset: (name) => void this.sidebars.delete(name),
       sidebarPresetNames: () => this.sidebars.presetNames,
       activeSidebarPresetName: () => this.sidebars.activePresetName,
     });
@@ -58,64 +94,157 @@ export default class OmuxPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on("layout-change", () => this.handleLayoutChange()));
     this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.handleLayoutChange()));
     this.app.workspace.onLayoutReady(() => {
-      void this.initialize();
-      if (!Platform.isMobile) {
-        this.unhookSearch = host.hookGlobalSearch((proceed) => this.routeSearchOpen(proceed));
-      }
+      void this.initialize().catch((err) => {
+        logError("lifecycle", "initialize failed", () => ({ error: String(err) }));
+        this.markReady();
+      });
+      this.unhookSidebarToggle = host.hookSidebarToggle(() => {
+        if (this.initialized) this.sidebars.onLayoutChange();
+      });
+      if (!Platform.isMobile) this.unhookSearch = host.hookGlobalSearch((proceed) => this.routeSearchOpen(proceed));
     });
   }
 
   onunload(): void {
+    debugLog("lifecycle", "onunload");
     this.unhookSearch?.();
     this.unhookSearch = null;
-    this.workspaces.onUnload();
-    this.sidebars.onUnload();
-    this.statusBar.remove();
-    this.navigationHud.destroy();
+    this.unhookSidebarToggle?.();
+    this.unhookSidebarToggle = null;
+    this.workspaces?.onUnload();
+    this.sidebars?.onUnload();
+    this.statusBar?.remove();
+    this.navigationHud?.destroy();
+    setDebugLogging(false);
   }
 
   private routeSearchOpen(proceed: () => unknown): unknown {
     if (!this.initialized) return proceed();
     const active = this.sidebars.activePresetName;
     if (this.sidebars.presetHasType(this.sidebars.getPreset(active), "search")) {
+      this.host.cancelFocusGuard();
       return proceed();
     }
     const target = this.sidebars.findPresetWithPane("search", active);
     if (!target) return proceed();
     return (async () => {
-      const switched = await this.sidebars
-        .select(target, { captureCurrent: false })
-        .catch((err) => {
-          console.error("omux: failed to switch to search preset", err);
-          return false;
-        });
-      if (!switched) console.error(`omux: could not open search preset "${target}"`);
+      await this.sidebars.select(target, { captureCurrent: false });
+      this.host.cancelFocusGuard();
       return proceed();
     })();
   }
 
-  private async initialize(): Promise<void> {
-    let loaded: OmuxData | null = null;
+  private async backupDataFile(): Promise<void> {
+    // Obsidian's public Vault typing omits the adapter used for data.json backups.
+    const vault = this.app.vault as unknown as {
+      adapter?: {
+        read?(path: string): Promise<string>;
+        write?(path: string, data: string): Promise<void>;
+        exists?(path: string): Promise<boolean>;
+      };
+    };
+    const adapter = vault.adapter;
+    if (!adapter?.read || !adapter.write) return;
+    const dir = this.manifest.dir ?? ".obsidian/plugins/omux";
+    const path = `${dir}/data.json`;
+    let raw: string;
     try {
-      loaded = (await this.loadData()) as OmuxData | null;
-    } catch (err) {
-      console.error("omux: failed to read plugin data; leaving stored data untouched", err);
+      raw = await adapter.read(path);
+    } catch {
       return;
     }
-    this.state = loaded && typeof loaded === "object" && !Array.isArray(loaded) ? loaded : {};
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    let backup = `${path}.backup-${stamp}`;
+    if (typeof adapter.exists === "function") {
+      let index = 1;
+      while (await adapter.exists(backup)) {
+        backup = `${path}.backup-${stamp}-${index}`;
+        index += 1;
+      }
+    }
+    await adapter.write(backup, raw);
+  }
+
+  private async backupCorruptData(): Promise<void> {
+    try {
+      await this.backupDataFile();
+    } catch (err) {
+      logError("lifecycle", "backup corrupt data failed", () => ({ error: String(err) }));
+      reportError("Could not back up corrupted Omux data.", "lifecycle", "backup failed", { error: String(err) });
+    }
+  }
+
+  private async dataFileExists(): Promise<boolean> {
+    const adapter = (this.app.vault as unknown as {
+      adapter?: { exists?(path: string): Promise<boolean> };
+    }).adapter;
+    if (typeof adapter?.exists !== "function") return false;
+    const dir = this.manifest.dir ?? ".obsidian/plugins/omux";
+    try {
+      return await adapter.exists(`${dir}/data.json`);
+    } catch {
+      return false;
+    }
+  }
+
+  private async initialize(): Promise<void> {
+    const hadDataFile = await this.dataFileExists();
+    let loaded: unknown = null;
+    let corrupt = false;
+    try {
+      loaded = await this.loadData();
+    } catch (err) {
+      corrupt = true;
+      logError("lifecycle", "loadData failed", () => ({ error: String(err) }));
+    }
+    if (!corrupt && loaded === null && hadDataFile) {
+      corrupt = true;
+      logError("lifecycle", "data file exists but could not be parsed");
+    }
+    let migrated: OmuxData;
+    if (corrupt) {
+      await this.backupCorruptData();
+      reportError("Omux data was corrupted; backed it up and regenerated from the current layout.", "lifecycle", "corrupt data");
+      migrated = { version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() };
+    } else {
+      try {
+        migrated = migrateOmuxData(loaded);
+      } catch (err) {
+        await this.backupCorruptData();
+        reportError("Omux data was corrupted; backed it up and regenerated from the current layout.", "lifecycle", "corrupt data", { error: String(err) });
+        migrated = { version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() };
+      }
+    }
+    const storedVersion = loaded && typeof loaded === "object" && !Array.isArray(loaded) && "version" in loaded && typeof (loaded as { version?: unknown }).version === "number"
+      ? (loaded as { version: number }).version
+      : 0;
+    this.state = migrated;
+    setDebugLogging(this.state.settings?.debugLogging === true);
+    if (!corrupt && storedVersion !== OMUX_DATA_VERSION) {
+      try {
+        await this.persistData();
+      } catch (err) {
+        reportError("Failed to save migrated Omux data.", "lifecycle", "migration save failed", { error: String(err) });
+      }
+    }
     try {
       await this.workspaces.initialize();
     } catch (err) {
-      console.error("omux: failed to initialize workspaces", err);
+      reportError("Failed to initialize workspaces.", "lifecycle", "workspace initialize failed", { error: String(err) });
     }
     try {
       await this.sidebars.initialize();
     } catch (err) {
-      console.error("omux: failed to initialize sidebar presets", err);
+      reportError("Failed to initialize sidebar presets.", "lifecycle", "sidebar initialize failed", { error: String(err) });
     }
-    this.initialized = true;
+    this.markReady();
     this.statusBar.setup();
     this.updateStatusBar();
+    debugLog("lifecycle", "initialize complete", () => ({
+      version: this.state.version,
+      activeWorkspace: this.workspaces.activeName,
+      activeSidebar: this.sidebars.activePresetName,
+    }));
   }
 
   private handleLayoutChange(): void {
@@ -127,13 +256,13 @@ export default class OmuxPlugin extends Plugin {
   private async persistData(): Promise<void> {
     const attempt = this.dataSaveChain.then(() => this.saveData(this.state));
     this.dataSaveChain = attempt.catch((err) => {
-      console.error("omux: failed to save plugin data", err);
+      logError("persist", "save failed", () => ({ error: String(err) }));
     });
     await attempt;
   }
 
   private updateStatusBar(): void {
-    this.statusBar.update(this.workspaces.activeName, this.sidebars.activePresetName);
+    this.statusBar?.update(this.workspaces.activeName, this.sidebars.activePresetName);
   }
 
   openWorkspacePicker(): void {
@@ -196,57 +325,142 @@ export default class OmuxPlugin extends Plugin {
     new UnifiedPickerModal(this, { initialModes: ["actions"] }).open();
   }
 
+  getDebugLoggingEnabled(): boolean {
+    return this.state.settings?.debugLogging === true;
+  }
+
+  async setDebugLoggingEnabled(value: boolean): Promise<void> {
+    const previous = this.state.settings;
+    this.state.settings = { ...(this.state.settings ?? {}), debugLogging: value };
+    setDebugLogging(value);
+    try {
+      await this.persistData();
+    } catch (err) {
+      if (previous) this.state.settings = previous;
+      else delete this.state.settings;
+      setDebugLogging(this.getDebugLoggingEnabled());
+      reportError("Failed to save debug logging setting.", "settings", "debug persist failed", { error: String(err) });
+    }
+  }
+
   getNavigationHudEnabled(): boolean {
     return this.state.settings?.showNavigationHud !== false;
   }
 
   async setNavigationHudEnabled(value: boolean): Promise<void> {
-    this.state.settings = { ...(this.state.settings ?? {}), showNavigationHud: value };
-    if (!value) this.navigationHud.hide();
-    await this.persistData();
+    await this.updateSetting({ showNavigationHud: value });
   }
 
-  getPickerKeybind(action: PickerKeybindAction): string {
-    return resolvePickerKeybind(action, this.state.settings?.pickerKeybinds?.[action]).id;
+  getPickerKeybind(action: PickerKeybindAction): string | undefined {
+    return this.state.settings?.pickerKeybinds?.[action];
   }
 
   async setPickerKeybind(action: PickerKeybindAction, optionId: string): Promise<void> {
-    const resolved = resolvePickerKeybind(action, optionId);
-    this.state.settings = {
-      ...(this.state.settings ?? {}),
-      pickerKeybinds: {
-        ...(this.state.settings?.pickerKeybinds ?? {}),
-        [action]: resolved.id,
-      },
-    };
-    await this.persistData();
+    const pickerKeybinds = { ...(this.state.settings?.pickerKeybinds ?? {}), [action]: optionId };
+    await this.updateSetting({ pickerKeybinds });
+  }
+
+  private async updateSetting(patch: Partial<OmuxSettings>): Promise<void> {
+    const previous = this.state.settings;
+    this.state.settings = { ...(this.state.settings ?? {}), ...patch };
+    try {
+      await this.persistData();
+    } catch (err) {
+      if (previous) this.state.settings = previous;
+      else delete this.state.settings;
+      reportError("Failed to save Omux setting.", "settings", "setting persist failed", { error: String(err) });
+    }
+  }
+
+  resetPluginState(): void {
+    new ConfirmModal(this.app, {
+      title: "Reset Omux state",
+      message:
+        "This backs up the current Omux data, resets workspaces, sidebar presets, and settings to defaults, and rebuilds them from the current Obsidian layout.",
+      confirmLabel: "Reset plugin state",
+      onConfirm: () => void this.performResetPluginState(),
+    }).open();
+  }
+
+  private async performResetPluginState(): Promise<void> {
+    try {
+      await this.backupDataFile();
+    } catch (err) {
+      logError("lifecycle", "reset backup failed", () => ({ error: String(err) }));
+      reportError("Could not back up Omux data; reset cancelled.", "lifecycle", "reset backup failed", { error: String(err) });
+      return;
+    }
+    const previous = this.state;
+    this.state = { version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() };
+    setDebugLogging(false);
+    try {
+      await this.persistData();
+    } catch (err) {
+      this.state = previous;
+      setDebugLogging(this.getDebugLoggingEnabled());
+      reportError("Failed to save reset Omux data.", "lifecycle", "reset save failed", { error: String(err) });
+      return;
+    }
+    try {
+      await this.workspaces.initialize();
+    } catch (err) {
+      reportError("Failed to initialize workspaces after reset.", "lifecycle", "reset workspace initialize failed", { error: String(err) });
+    }
+    try {
+      await this.sidebars.initialize();
+    } catch (err) {
+      reportError("Failed to initialize sidebar presets after reset.", "lifecycle", "reset sidebar initialize failed", { error: String(err) });
+    }
+    this.updateStatusBar();
+    new Notice("Omux state was reset from the current layout.");
+  }
+
+  getErrorBundle(): string {
+    return logger.buildErrorBundle();
+  }
+
+  async exportErrorBundle(): Promise<void> {
+    const bundle = this.getErrorBundle();
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(bundle);
+    } catch (err) {
+      logError("settings", "copy error bundle failed", () => ({ error: String(err) }));
+    }
+    try {
+      const blob = new Blob([bundle], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `omux-error-bundle-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      logError("settings", "download error bundle failed", () => ({ error: String(err) }));
+    }
   }
 
   async cycleWorkspace(delta: number): Promise<void> {
     await this.workspaces.cycle(
       delta,
-      (info) => this.showNavigationHud("workspace", info.target, info.exited),
+      (info) => {
+        if (this.getNavigationHudEnabled()) {
+          this.navigationHud.show({ kind: "workspace", current: info.target, exited: info.exited, names: this.workspaces.names });
+        }
+      },
       () => this.navigationHud.hide(),
     );
   }
 
   async cycleSidebar(delta: number): Promise<void> {
+    if (Platform.isMobile) return;
     await this.sidebars.cycle(
       delta,
-      (info) => this.showNavigationHud("sidebar", info.target, info.exited),
+      (info) => {
+        if (this.getNavigationHudEnabled()) {
+          this.navigationHud.show({ kind: "sidebar", current: info.target, exited: info.exited, names: this.sidebars.presetNames });
+        }
+      },
       () => this.navigationHud.hide(),
     );
   }
-
-  private showNavigationHud(kind: "workspace" | "sidebar", current: string, exited: string): void {
-    if (!this.getNavigationHudEnabled()) return;
-    const names = kind === "workspace" ? this.workspaces.names : this.sidebars.presetNames;
-    this.navigationHud.show({ kind, current, exited, names });
-  }
 }
-
-export { CycleQueue } from "./core/cycle-queue";
-export { PICKER_KEYBIND_CONTROLS, resolvePickerKeybind } from "./core/picker-keybinds";
-export { cleanSidebarPreset, appendSidebarPane, collectSidebarViewTypes, getAvailablePanes, sameSidebarPreset, selectedSidebarLeaves } from "./core/sidebars";
-export { normalizeWorkspaceTree, serializeWorkspaceTree, collectWorkspaceTabs, collectWorkspaceTabEntries, emptyWorkspaceTree, moveLeafBetweenTrees, resolveActiveLeafId } from "./core/workspaces";
-export { deepClone, swapRecordKeys, uniqueName, nextWorkspaceName } from "./utils";

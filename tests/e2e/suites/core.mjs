@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+
+export async function run(ctx) {
+  const { evalJs, time, action, actionEval, waitFor, runCommand, sleep } = ctx;
+
+  await time("boot: plugin initializes generated fixture vault", async () => {
+    const state = await action("boot.waitReady", () => ctx.waitForPluginReady());
+    assert.ok(state.active, "active workspace");
+    assert.ok(state.workspaces.length > 0, "workspace exists");
+    assert.ok(state.presets.length > 0, "sidebar preset exists");
+    const errors = await actionEval("boot.readErrors", `const p=app.plugins.plugins.omux; return JSON.parse(p.getErrorBundle()).entries.filter(e=>e.level==="error");`);
+    assert.deepEqual(errors, []);
+    const fixture = ctx.fixture;
+    assert.deepEqual(new Set(state.workspaces), new Set(fixture.workspaceNames));
+    assert.deepEqual(new Set(state.presets), new Set(fixture.presetNames));
+  });
+
+  await time("workspace: create, switch, rename, delete", async () => {
+    const created = await actionEval("workspace.create", `
+      const p=app.plugins.plugins.omux;
+      const before=p.workspaces.activeName;
+      await p.workspaces.create("bench-ws");
+      return { before, active: p.workspaces.activeName, names: p.workspaces.names };
+    `);
+    assert.equal(created.active, "bench-ws");
+    assert.ok(created.names.includes("bench-ws"));
+    await actionEval("workspace.rename", `await app.plugins.plugins.omux.workspaces.rename("bench-renamed", "bench-ws"); return true;`);
+    const renamed = await actionEval("workspace.readAfterRename", `const p=app.plugins.plugins.omux; return { active:p.workspaces.activeName, names:p.workspaces.names };`);
+    assert.equal(renamed.active, "bench-renamed");
+    assert.ok(renamed.names.includes("bench-renamed"));
+    await actionEval("workspace.switch", `await app.plugins.plugins.omux.workspaces.load(${JSON.stringify(created.before)}); return true;`);
+    await actionEval("workspace.delete", `await app.plugins.plugins.omux.workspaces.delete("bench-renamed"); return true;`);
+    const after = await actionEval("workspace.readAfterDelete", `const p=app.plugins.plugins.omux; return { active:p.workspaces.activeName, names:p.workspaces.names };`);
+    assert.equal(after.active, created.before);
+    assert.ok(!after.names.includes("bench-renamed"));
+  });
+
+  await time("sidebar: create, add pane, switch, delete", async () => {
+    const setup = await actionEval("sidebar.createAndAddPane", `
+      const p=app.plugins.plugins.omux;
+      const original=p.sidebars.activePresetName;
+      await p.sidebars.create("bench-preset");
+      await p.sidebars.addPane("right", "outline");
+      const created=p.sidebars.getPreset("bench-preset");
+      return {
+        original,
+        active:p.sidebars.activePresetName,
+        hasOutline: p.sidebars.presetHasType(created, "outline"),
+        presets:p.sidebars.presetNames,
+      };
+    `);
+    assert.equal(setup.active, "bench-preset");
+    assert.equal(setup.hasOutline, true);
+    await actionEval("sidebar.switch", `await app.plugins.plugins.omux.sidebars.select(${JSON.stringify(setup.original)}); return true;`);
+    await actionEval("sidebar.delete", `await app.plugins.plugins.omux.sidebars.delete("bench-preset"); return true;`);
+    const after = await actionEval("sidebar.readAfterDelete", `const p=app.plugins.plugins.omux; return { active:p.sidebars.activePresetName, presets:p.sidebars.presetNames };`);
+    assert.equal(after.active, setup.original);
+    assert.ok(!after.presets.includes("bench-preset"));
+  });
+
+  await time("picker: opens with entries and closes", async () => {
+    await action("picker.open", () => runCommand("omux:go-anywhere:open-picker"));
+    const count = await action("picker.waitSuggestions", () => waitFor(async () => {
+      const n = await evalJs(`return document.querySelectorAll(".suggestion-item").length;`);
+      return n > 0 ? n : null;
+    }, 5000, "picker suggestions"));
+    assert.ok(count > 0);
+    await action("picker.close", () => evalJs(`document.querySelector(".modal-close-button")?.click(); return true;`));
+    await sleep(150);
+  });
+
+  await time("state: no error entries after core flows", async () => {
+    const errors = await actionEval("state.readErrors", `const p=app.plugins.plugins.omux; return JSON.parse(p.getErrorBundle()).entries.filter(e=>e.level==="error");`);
+    assert.deepEqual(errors, []);
+  });
+}

@@ -22,12 +22,8 @@ export class NavigationHud {
     const el = this.ensureElement();
     const index = state.names.indexOf(state.current);
     const count = state.names.length;
-    const previous = index >= 0 && count > 1
-      ? state.names[(index - 1 + count) % count] ?? ""
-      : "";
-    const next = index >= 0 && count > 1
-      ? state.names[(index + 1) % count] ?? ""
-      : "";
+    const previous = index >= 0 && count > 1 ? state.names[(index - 1 + count) % count] ?? "" : "";
+    const next = index >= 0 && count > 1 ? state.names[(index + 1) % count] ?? "" : "";
     const exited = state.exited && state.exited !== state.current ? state.exited : "";
     this.setRow(this.previousRow, previous, false, !!previous && previous === exited);
     this.setRow(this.currentRow, state.current, true, false);
