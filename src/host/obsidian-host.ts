@@ -387,7 +387,7 @@ export class ObsidianHost {
     restoreStates?: Map<string, CapturedPaneState>,
     options: WorkspaceApplyOptions = {},
   ): Promise<{ bindings: WorkspaceBindings; activeLeaf: WorkspaceLeaf | null }> {
-    const reuse = options.reuse ?? "signature";
+    const reuse = options.reuse ?? "viewType";
     const ws = this.ws;
     const target = canonicalizeWorkspaceItem(item);
     const main = target.surfaces.main;
@@ -409,7 +409,7 @@ export class ObsidianHost {
     for (const desired of desiredLeaves) {
       const bound = currentBindings.get(desired.id);
       if (!bound || !liveSet.has(bound)) continue;
-      if (reuse === "exact" && liveSignature(bound) !== workspaceMatchSignature(desired.viewState, desired.viewType)) continue;
+      if (liveSignature(bound) !== workspaceMatchSignature(desired.viewState, desired.viewType)) continue;
       matched.set(desired, bound);
       usedLive.add(bound);
     }
