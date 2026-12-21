@@ -37,7 +37,6 @@ import {
   resolveActiveLeafId,
 } from "../core/workspaces";
 import {
-  captureLeafHistory,
   capturePaneState,
   restoreLeafHistory,
   restorePaneState,
@@ -284,9 +283,6 @@ export class ObsidianHost {
       if (liveLeaf) {
         nextBindings.set(stableId, liveLeaf);
         if (!reverse.has(liveLeaf)) reverse.set(liveLeaf, stableId);
-        const history = captureLeafHistory(liveLeaf);
-        if (history) leaf.history = history;
-        else delete leaf.history;
       }
     });
     let activeLeafId = "";
@@ -522,7 +518,7 @@ export class ObsidianHost {
       const actual = matched.get(desired);
       if (!actual) continue;
       const state = restoreStates?.get(desired.id) ?? localStates.get(desired.id);
-      restoreLeafHistory(actual, state?.history ?? desired.history ?? null);
+      restoreLeafHistory(actual, state?.history ?? null);
     }
     ws.requestSaveLayout();
     debugLog("workspace-host", "apply complete", () => ({ bindings: bindings.size, identicalLayout }));

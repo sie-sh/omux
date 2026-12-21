@@ -11,8 +11,6 @@ export interface TreeLeafNode {
   viewType: string;
   /** Obsidian serialized view state ({ type, state }); workspace leaves only. */
   viewState?: Record<string, unknown>;
-  /** Native per-leaf navigation history; workspace leaves only. */
-  history?: LeafHistoryState;
   pinned?: boolean;
 }
 
