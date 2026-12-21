@@ -120,7 +120,7 @@ type CapturedPaneState = {
 
 - Session-only, shared by both domains, keyed by stable leaf ID.
 - Rekey on rename/move; never merge outgoing item state into incoming slots.
-- Captures/restores cursor/selection and DOM scroll snapshots. No plugin internals or native history in the first implementation.
+- Captures/restores cursor/selection and DOM scroll snapshots. Native per-leaf navigation history is captured from `leaf.history` (`backHistory`/`forwardHistory`) and restored with `history.deserialize()`; workspace history is persisted on the workspace leaf, sidebar history lives in the session cache.
 - Deferred-load rule: `reconcileTree` never calls `loadIfDeferred()`. Only the focused main leaf is loaded and awaited before activation; non-focused tabs remain deferred until Obsidian loads them normally.
 
 ## Persistence and migration
@@ -174,10 +174,11 @@ SidebarCapture = {
 ### Main workspace capture
 
 - Tree placement: splits, tabs, leaf order, `currentTab`, `stacked`, flex `dimension`.
-- Leaf: stable `id`, `viewType`, full `viewState`, `pinned`.
+- Leaf: stable `id`, `viewType`, full `viewState`, native `history` (`backHistory`/`forwardHistory`), `pinned`.
 - Surface: `main.activeLeafId`.
 - Runtime bindings: stable leaf ID ↔ live `WorkspaceLeaf`.
 - Deep cache per main leaf: cursor/selection/ephemeral state + DOM scroll snapshots.
+- Leaf history: persisted on the workspace leaf and restored after `setViewState`; a reused leaf with no cached target history is cleared.
 - Excludes sidebars, ribbon, floating/popout roots, and plugin internal storage.
 
 ### Sidebar preset capture

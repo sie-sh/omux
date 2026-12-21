@@ -1,4 +1,6 @@
 import type { WorkspaceLeaf } from "obsidian";
+import type { LeafHistoryState } from "../types";
+import { deepClone } from "../core/utils";
 
 export interface DomScrollSnapshot {
   key: string;
@@ -10,6 +12,7 @@ export interface DomScrollSnapshot {
 export interface CapturedPaneState {
   ephemeral: Record<string, unknown> | null;
   scrolls: DomScrollSnapshot[];
+  history?: LeafHistoryState;
 }
 
 const DYNAMIC_CLASS = /^(is-|has-)|^mod-(active|focused|cta|hovered|selected|dragging|being-dragged|loaded)$/;
@@ -40,6 +43,38 @@ function scrollTargets(root: Element): Element[] {
   add(root.querySelector(".cm-scroller"));
   add(root.querySelector(".markdown-preview-view"));
   return [...out];
+}
+
+function normalizeHistoryList(value: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((entry): entry is Record<string, unknown> => !!entry && typeof entry === "object" && !Array.isArray(entry))
+    .map((entry) => deepClone(entry));
+}
+
+export function captureLeafHistory(leaf: WorkspaceLeaf): LeafHistoryState | null {
+  const history = (leaf as unknown as {
+    history?: { backHistory?: unknown; forwardHistory?: unknown };
+  }).history;
+  if (!history) return null;
+  const backHistory = normalizeHistoryList(history.backHistory);
+  const forwardHistory = normalizeHistoryList(history.forwardHistory);
+  if (backHistory.length === 0 && forwardHistory.length === 0) return null;
+  return { backHistory, forwardHistory };
+}
+
+export function restoreLeafHistory(
+  leaf: WorkspaceLeaf,
+  history: LeafHistoryState | null | undefined,
+): void {
+  const native = (leaf as unknown as {
+    history?: { deserialize?: (state: LeafHistoryState) => void };
+  }).history;
+  if (!native?.deserialize) return;
+  native.deserialize({
+    backHistory: deepClone(history?.backHistory ?? []),
+    forwardHistory: deepClone(history?.forwardHistory ?? []),
+  });
 }
 
 export function capturePaneState(leaf: WorkspaceLeaf): CapturedPaneState | null {
@@ -82,8 +117,9 @@ export function capturePaneState(leaf: WorkspaceLeaf): CapturedPaneState | null 
       if (top > 0 || left > 0) scrolls.push({ key, index, top, left });
     }
   }
-  if (!ephemeral && scrolls.length === 0) return null;
-  return { ephemeral, scrolls };
+  const history = captureLeafHistory(leaf);
+  if (!ephemeral && scrolls.length === 0 && !history) return null;
+  return { ephemeral, scrolls, ...(history ? { history } : {}) };
 }
 
 export function restorePaneScrolls(leaf: WorkspaceLeaf, captured: CapturedPaneState): void {

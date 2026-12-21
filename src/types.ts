@@ -1,11 +1,18 @@
 import type { PickerKeybindAction } from "./core/picker-keybinds";
 
+export interface LeafHistoryState {
+  backHistory: Record<string, unknown>[];
+  forwardHistory: Record<string, unknown>[];
+}
+
 export interface TreeLeafNode {
   type: "leaf";
   id: string;
   viewType: string;
   /** Obsidian serialized view state ({ type, state }); workspace leaves only. */
   viewState?: Record<string, unknown>;
+  /** Native per-leaf navigation history; workspace leaves only. */
+  history?: LeafHistoryState;
   pinned?: boolean;
 }
 

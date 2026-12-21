@@ -13,6 +13,7 @@ import {
   removeTabFromTree,
   resolveActiveLeafId,
 } from "../../src/core/workspaces";
+import { captureLeafHistory, restoreLeafHistory } from "../../src/host/pane-state";
 
 describe("tree canonicalization", () => {
   test("normalizes legacy arrays and wraps leaves in a root split", () => {
@@ -72,6 +73,20 @@ describe("sidebar core", () => {
     });
     expect(kept.surfaces.left.open).toBe(true);
     expect(kept.surfaces.left.width).toBe(300);
+  });
+});
+
+describe("leaf history", () => {
+  test("captures and restores native history", () => {
+    const history = {
+      backHistory: [{ title: "A", state: { type: "markdown", state: { file: "a.md" } }, eState: { cursor: { line: 1 } } }],
+      forwardHistory: [{ title: "B", state: { type: "markdown", state: { file: "b.md" } }, eState: null }],
+    };
+    const captured = captureLeafHistory({ history } as never);
+    expect(captured).toEqual(history);
+    let restored: unknown;
+    restoreLeafHistory({ history: { deserialize: (state: unknown) => { restored = state; } } } as never, captured);
+    expect(restored).toEqual(history);
   });
 });
 

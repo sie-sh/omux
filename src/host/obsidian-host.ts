@@ -36,7 +36,13 @@ import {
   collectWorkspaceTabEntries,
   resolveActiveLeafId,
 } from "../core/workspaces";
-import { capturePaneState, restorePaneState, type CapturedPaneState } from "./pane-state";
+import {
+  captureLeafHistory,
+  capturePaneState,
+  restoreLeafHistory,
+  restorePaneState,
+  type CapturedPaneState,
+} from "./pane-state";
 import { WorkspaceInterop } from "./interop";
 import {
   activateLeaf,
@@ -278,6 +284,9 @@ export class ObsidianHost {
       if (liveLeaf) {
         nextBindings.set(stableId, liveLeaf);
         if (!reverse.has(liveLeaf)) reverse.set(liveLeaf, stableId);
+        const history = captureLeafHistory(liveLeaf);
+        if (history) leaf.history = history;
+        else delete leaf.history;
       }
     });
     let activeLeafId = "";
@@ -508,6 +517,12 @@ export class ObsidianHost {
     }
     for (const [leaf, state] of restoreByLeaf) {
       if (leaf !== activeLeaf) restorePaneState(leaf, state, false);
+    }
+    for (const desired of desiredLeaves) {
+      const actual = matched.get(desired);
+      if (!actual) continue;
+      const state = restoreStates?.get(desired.id) ?? localStates.get(desired.id);
+      restoreLeafHistory(actual, state?.history ?? desired.history ?? null);
     }
     ws.requestSaveLayout();
     debugLog("workspace-host", "apply complete", () => ({ bindings: bindings.size, identicalLayout }));
@@ -778,6 +793,7 @@ export class ObsidianHost {
         if (leafViewTypeFromLive(leaf) !== desired.viewType) {
           throw new Error(`omux: sidebar ${side} leaf ${desired.id} has wrong view type`);
         }
+        restoreLeafHistory(leaf, cache?.get(desired.id)?.history ?? null);
       }
     }
     this.interop.requestResize();

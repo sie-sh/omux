@@ -1,4 +1,5 @@
 import type {
+  LeafHistoryState,
   TreeLeafNode,
   TreeSplitNode,
   TreeTabsNode,
@@ -104,6 +105,21 @@ function normalizeViewState(
   return { type, state };
 }
 
+function parseLeafHistory(raw: unknown): LeafHistoryState | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const src = raw as Record<string, unknown>;
+  const normalize = (value: unknown): Record<string, unknown>[] => {
+    if (!Array.isArray(value)) return [];
+    return value
+      .filter((entry): entry is Record<string, unknown> => !!entry && typeof entry === "object" && !Array.isArray(entry))
+      .map((entry) => deepClone(entry));
+  };
+  const backHistory = normalize(src.backHistory);
+  const forwardHistory = normalize(src.forwardHistory);
+  if (backHistory.length === 0 && forwardHistory.length === 0) return undefined;
+  return { backHistory, forwardHistory };
+}
+
 function parseNode(raw: unknown, sidebar: boolean): TreeNode | null {
   if (Array.isArray(raw)) {
     const views = raw.filter((item): item is string => typeof item === "string" && item.length > 0);
@@ -154,6 +170,8 @@ function parseNode(raw: unknown, sidebar: boolean): TreeNode | null {
       viewType,
       viewState,
     };
+    const history = parseLeafHistory(src.history);
+    if (history) leaf.history = history;
     if (src.pinned === true || stateObj?.pinned === true) leaf.pinned = true;
     return leaf;
   }
