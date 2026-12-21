@@ -68,7 +68,8 @@ export function capturePaneState(leaf: WorkspaceLeaf): CapturedPaneState | null 
     console.error("omux: failed to capture pane state", err);
   }
   const scrolls: DomScrollSnapshot[] = [];
-  const root = (leaf as unknown as { containerEl?: HTMLElement }).containerEl;
+  const deferred = Boolean((leaf as unknown as { isDeferred?: boolean }).isDeferred);
+  const root = deferred ? undefined : (leaf as unknown as { containerEl?: HTMLElement }).containerEl;
   if (root) {
     const counts = new Map<string, number>();
     for (const el of scrollTargets(root)) {

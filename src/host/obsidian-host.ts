@@ -436,8 +436,9 @@ export class ObsidianHost {
         workspaceTreeShape(canonicalizeRoot((ws.getLayout() as SerializedLayout).main, { rootDirection: "vertical" })),
       );
     const localStates = new Map<string, CapturedPaneState>();
+    const desiredIds = new Set(desiredLeaves.map((leaf) => leaf.id));
     for (const [id, leaf] of currentBindings) {
-      if (!liveSet.has(leaf)) continue;
+      if (!liveSet.has(leaf) || !desiredIds.has(id)) continue;
       const state = capturePaneState(leaf);
       if (state) localStates.set(id, state);
     }

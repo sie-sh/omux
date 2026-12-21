@@ -158,7 +158,8 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
       ? Math.max(0, Math.min(targetCount - 1, typeof tabsPlan.desired.currentTab === "number" ? tabsPlan.desired.currentTab : 0))
       : 0;
     const selectedLeaf = desiredActual[desiredCurrent];
-    if (selectedLeaf) {
+    const alreadySelected = tabs.currentTab === desiredCurrent && tabs.children?.[desiredCurrent] === selectedLeaf;
+    if (selectedLeaf && !alreadySelected) {
       if (typeof tabs.selectTab === "function") tabs.selectTab(selectedLeaf);
       else if (typeof tabs.selectTabIndex === "function") tabs.selectTabIndex(desiredCurrent);
       else throw new Error("omux: workspace tabs do not expose tab selection");
