@@ -202,11 +202,11 @@ Shared operation coordinator:
 1. Queue operation exclusively; mark applying; cancel pending autosave.
 2. Capture current live state once.
 3. Resolve target layout/preset and policy (mask optional fields; dimensions always active).
-4. Plan desired roots, leaf matches (exact reuse only when stable ID and `viewType` match; no occurrence fallback), create/update specs, active/focus, sidebar open actions, cache lookups, and view-creator preflight. Only leaves represented in the target preset are changed; unrepresented live leaves are preserved.
+4. Plan desired roots, leaf matches (exact reuse only when stable ID and `viewType` match; no occurrence fallback), create/update specs, active/focus, sidebar open actions, cache lookups, and view-creator preflight. Sidebar apply is strict: leaves not represented in the target preset are detached, not preserved.
 5. Host adapter creates/updates represented leaves and calls `reconcileTree` per surface. Missing view creators are skipped and reported; apply continues with the rest.
 6. Apply open/width/focus; load the current leaf of each tabs group (`loadDeferred` default true) and await the focused main leaf; restore cache scroll/ephemeral state where the view is mounted. Apply suppresses transitions via `.app-container.no-transition` for 500ms. Sidebar apply preserves main-note keyboard focus/cursor.
 7. Verify live result against target/plan.
-8. Persist plugin data; write native workspaces mirror after successful verification.
+8. Persist plugin data; save the current live layout to Obsidian's `workspace.json` via the undocumented `Workspace.saveLayout()` after sidebar apply and native sidebar autosave; write the native workspaces mirror after successful verification.
 9. Update bindings/active/recency and request save/resize.
 
 ### Error and rollback policy
@@ -263,10 +263,10 @@ Shared operation coordinator:
 
 ## Verification
 
--- Unit: canonicalizer, migration preserving the current workspace setup, collection helpers, sidebar discovery, leaf cache, planner, operation queue, logging/error store.
+- Unit: canonicalizer, migration preserving the current workspace setup, collection helpers, sidebar discovery, leaf cache, planner, operation queue, logging/error store.
 - Workspace: capture/apply/active leaf/viewState/bindings, cursor/scroll cache, close-on-empty, tab moves, native mirror isolation, autosave.
 - Sidebar: left/right placement, stable IDs, open/width policies, dimensions, cursor/scroll cache, focus guard, mobile, search routing.
--- Failure injection: missing view creator (skip + toast IDs + continue), apply/verification error, persistence failure, corrupted data/backup regeneration, missing/corrupt native workspaces, transient plugin layout changes; assert toasts, internal logs, and rollback.
--- Preserve-unrepresented-leaves behavior and main-focus preservation across sidebar switches.
+- Failure injection: missing view creator (skip + toast IDs + continue), apply/verification error, persistence failure, corrupted data/backup regeneration, missing/corrupt native workspaces, transient plugin layout changes; assert toasts, internal logs, and rollback.
+- Main-focus preservation across sidebar switches and native `workspace.json` layout save.
 - E2E: existing product flows updated for sidebar terminology/settings route.
 - Real-plugin matrix: use `docs/research/sidebar-plugin-source-study.md` scenarios to verify placement-only behavior and record accepted limitations.

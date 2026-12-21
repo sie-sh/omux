@@ -21,9 +21,9 @@ Current product/architecture/research docs remain under `docs/product`, `docs/ar
 - Sidebar capture persists left/right surface placement, stable leaf IDs, `viewType`, active-tab metadata, tree `dimension`, and policy-gated `open`/`width`; plugin view state and contextual/file-bound behavior are ignored in the first implementation. Cursor/selection and scroll go in the deep cache.
 - Flex `dimension` is always captured/restored. Sidebar `width` is optional (default off); open-sidebar capture is optional (default on).
 - Exact reuse only: same stable leaf identity + same `viewType`; no `viewType + occurrence` matching. Revisit broader reuse later.
-- Preserve live leaves not represented in the target preset; only create/move/change leaves represented by the preset. No per-plugin ownership list.
+- Sidebar apply is strict: leaves not represented in the target preset are detached, not preserved. No per-plugin ownership list.
 - Focus: sidebar switches keep keyboard focus/cursor in the main note/current location; preserve active tab per tabs group/side and cursor/scroll for all leaves. Workspace `activeLeafId` is the focused main leaf.
-- Workspace internal shape is ours; native `.obsidian/workspaces.json` writes use Obsidian’s serialized workspace shape.
+- Workspace internal shape is ours; native `.obsidian/workspaces.json` writes use Obsidian’s serialized workspace shape. Live layout (including sidebars) is saved to Obsidian’s `workspace.json` via undocumented `Workspace.saveLayout()` after sidebar changes.
 - Missing view creator: skip the leaf, continue applying, and toast the failed view-type IDs. Abort/restore only when the apply cannot continue structurally or persistence fails.
 - First install/no data: seed main workspaces from native Obsidian workspaces; seed one sidebar preset from a live capture of current sidebars (no per-workspace sidebar import).
 - Missing native workspaces: do not read it; capture the current live main workspace and write normally on the next relevant workspace change. Corrupt native workspaces: toast, capture current live main workspace, regenerate.

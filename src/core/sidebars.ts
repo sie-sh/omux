@@ -104,23 +104,6 @@ export function collectSidebarViewTypes(node: TreeNode | null | undefined): stri
   return collectViewTypes(node);
 }
 
-export function filterSidebarTree(root: TreeSplitNode, excludeIds: Set<string>): TreeSplitNode {
-  const filterNode = (node: TreeNode): TreeNode | null => {
-    if (isLeaf(node)) return excludeIds.has(node.id) ? null : node;
-    if (isTabs(node)) {
-      const children = node.children.filter((child) => !excludeIds.has(child.id));
-      if (children.length === 0) return null;
-      return { ...node, children };
-    }
-    const children = node.children
-      .map((child) => filterNode(child))
-      .filter((child): child is TreeTabsNode | TreeSplitNode => !!child);
-    if (children.length === 0) return null;
-    return { ...node, children };
-  };
-  return canonicalizeRoot(filterNode(root), { sidebar: true });
-}
-
 export function sidebarTreeContainsType(node: TreeNode | null | undefined, viewType: string): boolean {
   let found = false;
   walkLeaves(node, (leaf) => {

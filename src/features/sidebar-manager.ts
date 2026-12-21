@@ -14,7 +14,6 @@ import {
   applySidebarCapturePolicy,
   collectSidebarViewTypes,
   emptySidebarPreset,
-  filterSidebarTree,
   paneLabel,
   presetHasSidebarPane,
   sidebarTreeContainsType,
@@ -43,7 +42,6 @@ export class SidebarManager {
   private applying = false;
   private saveTimer: number | null = null;
   private lastApplyAt = 0;
-  private unmanagedLeafIds = new Set<string>();
   private cycleQueue: CycleQueue;
 
   constructor(
@@ -228,16 +226,7 @@ export class SidebarManager {
         this.paneCache.set(id, capturePaneState(leaf));
       }
     }
-    const liveIds = new Set([
-      ...captured.bindings.left.keys(),
-      ...captured.bindings.right.keys(),
-    ]);
-    this.unmanagedLeafIds = new Set([...this.unmanagedLeafIds].filter((id) => liveIds.has(id)));
     const preset = applySidebarCapturePolicy(captured.preset, this.getState().settings);
-    if (this.unmanagedLeafIds.size > 0) {
-      preset.surfaces.left.root = filterSidebarTree(preset.surfaces.left.root, this.unmanagedLeafIds);
-      preset.surfaces.right.root = filterSidebarTree(preset.surfaces.right.root, this.unmanagedLeafIds);
-    }
     return {
       preset,
       raw: captured.preset,
@@ -338,20 +327,6 @@ export class SidebarManager {
     this.onChange();
   }
 
-  private managedLeafIds(): Set<string> {
-    const ids = new Set<string>();
-    const sidebars = this.getState().sidebars;
-    if (!sidebars) return ids;
-    const presets = [...Object.values(sidebars.presets)];
-    if (sidebars.mobile) presets.push(sidebars.mobile);
-    for (const preset of presets) {
-      for (const side of ["left", "right"] as const) {
-        for (const leaf of collectLeaves(preset.surfaces[side].root)) ids.add(leaf.id);
-      }
-    }
-    return ids;
-  }
-
   private async applyPresetObject(preset: SidebarPreset, label: string): Promise<void> {
     this.applying = true;
     try {
@@ -359,10 +334,8 @@ export class SidebarManager {
         preset,
         this.bindings,
         this.paneCache,
-        this.managedLeafIds(),
       );
       this.bindings = result.bindings;
-      this.unmanagedLeafIds = new Set(result.preservedLeafIds);
       this.lastApplyAt = Date.now();
       if (result.failedViewTypes.length > 0) {
         new Notice(`Could not open sidebar panes: ${result.failedViewTypes.join(", ")}`);
@@ -381,7 +354,7 @@ export class SidebarManager {
 
   private async restoreLivePreset(preset: SidebarPreset, bindings: SidebarBindings): Promise<void> {
     try {
-      const result = await this.host.applySidebarPreset(preset, bindings, this.paneCache, this.managedLeafIds());
+      const result = await this.host.applySidebarPreset(preset, bindings, this.paneCache);
       this.bindings = result.bindings;
     } catch (err) {
       console.error("omux: failed to restore sidebar preset", err);
@@ -411,6 +384,7 @@ export class SidebarManager {
       void this.persist().catch((err) => {
         reportError("Failed to autosave sidebar preset.", "sidebar", "autosave failed", { error: String(err) });
       });
+      void this.host.saveNativeLayout();
     }, 150);
   }
 
@@ -421,6 +395,7 @@ export class SidebarManager {
     }
     if (!this.applying) this.captureActivePreset();
     void this.persist().catch((err) => console.error("omux: failed to save sidebar state on unload", err));
+    void this.host.saveNativeLayout();
   }
 
   async select(name: string, options: { captureCurrent?: boolean } = {}): Promise<boolean> {

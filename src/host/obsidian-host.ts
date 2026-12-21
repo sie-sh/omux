@@ -171,6 +171,19 @@ export class ObsidianHost {
     this.ws.requestSaveLayout();
   }
 
+  async saveNativeLayout(): Promise<void> {
+    const ws = this.ws as unknown as { saveLayout?: () => Promise<void> };
+    if (typeof ws.saveLayout === "function") {
+      try {
+        await ws.saveLayout();
+        return;
+      } catch (err) {
+        logError("workspace-host", "save native layout failed", () => ({ error: String(err) }));
+      }
+    }
+    this.ws.requestSaveLayout();
+  }
+
   getMostRecentMainLeaf(): WorkspaceLeaf | null {
     const getter = (this.ws as unknown as { getMostRecentLeaf?: (root: unknown) => WorkspaceLeaf | null }).getMostRecentLeaf;
     return typeof getter === "function" ? getter.call(this.ws, this.ws.rootSplit) : null;
@@ -634,7 +647,6 @@ export class ObsidianHost {
     desiredRoot: TreeNode,
     matched: Map<TreeLeafNode, WorkspaceLeaf>,
     createLeaf: (tabs: unknown, index: number, desired: TreeLeafNode) => Promise<WorkspaceLeaf>,
-    preserveUnmatched: (leaf: WorkspaceLeaf) => boolean,
   ): Promise<void> {
     const live = drawer as unknown as {
       children?: WorkspaceLeaf[];
@@ -660,9 +672,6 @@ export class ObsidianHost {
       }
     }
     const desiredSet = new Set(actual);
-    for (const child of live.children) {
-      if (!desiredSet.has(child) && preserveUnmatched(child)) actual.push(child);
-    }
     const finalSet = new Set(actual);
     for (const child of live.children.slice()) {
       if (finalSet.has(child)) continue;
@@ -689,11 +698,10 @@ export class ObsidianHost {
     preset: SidebarPreset,
     currentBindings: SidebarBindings,
     cache?: { get(id: string): CapturedPaneState | undefined },
-    managedLeafIds: Set<string> = new Set(),
-  ): Promise<{ bindings: SidebarBindings; failedViewTypes: string[]; preservedLeafIds: string[] }> {
+  ): Promise<{ bindings: SidebarBindings; failedViewTypes: string[] }> {
     const release = beginNoTransitions();
     try {
-      return await this.applySidebarPresetInner(preset, currentBindings, cache, managedLeafIds);
+      return await this.applySidebarPresetInner(preset, currentBindings, cache);
     } finally {
       release();
     }
@@ -703,12 +711,10 @@ export class ObsidianHost {
     preset: SidebarPreset,
     currentBindings: SidebarBindings,
     cache?: { get(id: string): CapturedPaneState | undefined },
-    managedLeafIds: Set<string> = new Set(),
-  ): Promise<{ bindings: SidebarBindings; failedViewTypes: string[]; preservedLeafIds: string[] }> {
+  ): Promise<{ bindings: SidebarBindings; failedViewTypes: string[] }> {
     const ws = this.ws;
     const target = canonicalizeSidebarPreset(preset);
     const failed = new Set<string>();
-    const preservedLeafIds = new Set<string>();
     const nextBindings: SidebarBindings = { left: new Map(), right: new Map() };
     const oldActive = ws.activeLeaf;
     const oldActiveRoot = oldActive?.getRoot?.();
@@ -723,19 +729,12 @@ export class ObsidianHost {
       const liveLeaves = collectLiveLeaves(sideRoot);
       const liveSet = new Set(liveLeaves);
       const sideBindings = new Map<string, WorkspaceLeaf>();
-      const reverseBindings = new Map<WorkspaceLeaf, string>();
       for (const [id, leaf] of currentBindings[side]) {
         if (!liveSet.has(leaf)) continue;
         sideBindings.set(id, leaf);
-        reverseBindings.set(leaf, id);
       }
-      const preserveUnmatched = (leaf: WorkspaceLeaf): boolean => {
-        const id = reverseBindings.get(leaf);
-        return !id || !managedLeafIds.has(id);
-      };
       const desiredLeaves = collectLeaves(desiredRoot);
       const matched = new Map<TreeLeafNode, WorkspaceLeaf>();
-      const matchedLive = new Set<WorkspaceLeaf>();
       for (const desired of desiredLeaves) {
         const bound = sideBindings.get(desired.id);
         if (!bound || !liveSet.has(bound)) continue;
@@ -750,13 +749,11 @@ export class ObsidianHost {
           continue;
         }
         matched.set(desired, bound);
-        matchedLive.add(bound);
       }
-      const preservedBefore = liveLeaves.filter((leaf) => !matchedLive.has(leaf) && preserveUnmatched(leaf));
       const createLeaf = (tabs: unknown, index: number, desired: TreeLeafNode) =>
         this.createSidebarLeaf(sideRoot, desired, tabs, index);
       if (isMobileDrawer(sideRoot)) {
-        await this.applyMobileDrawerSide(sideRoot, desiredRoot, matched, createLeaf, preserveUnmatched);
+        await this.applyMobileDrawerSide(sideRoot, desiredRoot, matched, createLeaf);
       } else {
         await reconcileTree({
           workspace: ws,
@@ -766,7 +763,6 @@ export class ObsidianHost {
           createLeaf,
           applyDimensions: true,
           sidedockWidth: surface.width,
-          preserveUnmatched,
           requestResize: false,
         });
       }
@@ -785,17 +781,13 @@ export class ObsidianHost {
         sideBindings.set(id, leaf);
         reverse.set(leaf, id);
       }
-      for (const leaf of preservedBefore) {
-        const id = reverse.get(leaf);
-        if (id) preservedLeafIds.add(id);
-      }
       nextBindings[side] = sideBindings;
       if (typeof surface.open === "boolean") {
         if (surface.open && sideRoot.collapsed) sideRoot.expand();
         else if (!surface.open && !sideRoot.collapsed) sideRoot.collapse();
       }
     }
-    // Preserve main-note focus and restore cached cursor/scroll for represented and preserved leaves.
+    // Preserve main-note focus and restore cached cursor/scroll for represented leaves.
     if (oldActiveMain && oldActive && ws.activeLeaf !== oldActive && oldActive.getRoot() === ws.rootSplit) {
       activateLeaf(ws, oldActive, true);
     } else if (ws.activeLeaf && (ws.activeLeaf.getRoot() === ws.leftSplit || ws.activeLeaf.getRoot() === ws.rightSplit)) {
@@ -840,9 +832,9 @@ export class ObsidianHost {
       }
     }
     this.interop.requestResize();
-    ws.requestSaveLayout();
-    debugLog("sidebar-host", "apply complete", () => ({ failed: [...failed], preserved: [...preservedLeafIds] }));
-    return { bindings: nextBindings, failedViewTypes: [...failed], preservedLeafIds: [...preservedLeafIds] };
+    await this.saveNativeLayout();
+    debugLog("sidebar-host", "apply complete", () => ({ failed: [...failed] }));
+    return { bindings: nextBindings, failedViewTypes: [...failed] };
   }
 
   async revealSidebarPane(

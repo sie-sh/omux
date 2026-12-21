@@ -44,12 +44,6 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
   const tabsCtor = findTabsCtor(ws, root);
   const splitCtor = findSplitCtor(root);
   const applyDimensions = options.applyDimensions !== false;
-  const preserveOption = options.preserveUnmatched;
-  const shouldPreserve = (leaf: WorkspaceLeaf): boolean => {
-    if (preserveOption === true) return true;
-    if (typeof preserveOption === "function") return preserveOption(leaf);
-    return false;
-  };
   const rootState = root as unknown as { collapsed?: boolean; expand?: () => void };
   const wasCollapsed = typeof rootState.collapsed === "boolean" ? rootState.collapsed : null;
   const oldNodes = collectLiveNodes(root);
@@ -64,21 +58,6 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
   for (const leaf of matched.values()) {
     if (oldLiveLeaves.has(leaf)) matchedOldLeaves.add(leaf);
   }
-  const unmatchedLiveLeaves = new Set<WorkspaceLeaf>();
-  const preservedLiveLeaves = new Set<WorkspaceLeaf>();
-  for (const leaf of oldLiveLeaves) {
-    if (matchedOldLeaves.has(leaf)) continue;
-    unmatchedLiveLeaves.add(leaf);
-    if (shouldPreserve(leaf)) preservedLiveLeaves.add(leaf);
-  }
-  const preserve = preservedLiveLeaves.size > 0;
-  const containerHasUnmatched = (node: LiveNodeLike): boolean => {
-    if (!preserve) return false;
-    for (const leaf of collectLiveLeaves(node)) {
-      if (preservedLiveLeaves.has(leaf)) return true;
-    }
-    return false;
-  };
 
   const desired = rootDesired(options.desiredRoot);
   const rootPlan: SplitPlan = { kind: "split", desired, live: root, children: [], parent: null };
@@ -128,19 +107,11 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
         }
       }
     }
-    if (preserve) {
-      for (const child of tabs.children ?? []) {
-        if (!isLiveLeaf(child)) continue;
-        const leaf = child as unknown as WorkspaceLeaf;
-        if (preservedLiveLeaves.has(leaf) && !desiredActual.includes(leaf)) desiredActual.push(leaf);
-      }
-    }
     const desiredSet = new Set<LiveNodeLike>(desiredActual as unknown as LiveNodeLike[]);
     for (const child of (tabs.children ?? []).slice()) {
       if (desiredSet.has(child)) continue;
       if (!isLiveLeaf(child)) continue;
       const childLeaf = child as unknown as WorkspaceLeaf;
-      if (preservedLiveLeaves.has(childLeaf)) continue;
       if (oldLiveLeaves.has(childLeaf) && matchedOldLeaves.has(childLeaf)) {
         if ((childLeaf as unknown as LiveNodeLike).parent === tabs) removeLeafFromParent(childLeaf);
       } else if (!closedOldLeaves.has(childLeaf)) {
@@ -180,7 +151,6 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
 
   for (const leaf of oldLiveLeaves) {
     if (matchedOldLeaves.has(leaf) || closedOldLeaves.has(leaf)) continue;
-    if (preservedLiveLeaves.has(leaf)) continue;
     const liveLeaf = leaf as unknown as LiveNodeLike;
     if (!liveLeaf.parent) continue;
     closedOldLeaves.add(leaf);
@@ -209,7 +179,6 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
     if (seen.has(container)) continue;
     seen.add(container);
     if (keptContainers.has(container)) continue;
-    if (containerHasUnmatched(container)) continue;
     const parent = container.parent;
     if (parent && Array.isArray(parent.children) && parent.children.includes(container)) {
       try {
@@ -225,11 +194,6 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
     const ordered = plan.children
       .map((child) => child.live)
       .filter((child): child is LiveNodeLike => !!child);
-    if (preserve) {
-      for (const child of plan.live.children) {
-        if (!ordered.includes(child) && !isLiveLeaf(child) && containerHasUnmatched(child)) ordered.push(child);
-      }
-    }
     reorderChildContainers(plan.live, ordered);
     if (applyDimensions) {
       for (const childPlan of plan.children) {

@@ -20,7 +20,7 @@
 ### Phase 2: Shared runtime
 - [x] Serialized sidebar operations, pre-apply snapshot/abort, restore previous state.
 - [x] Shared `LeafCache` keyed by stable leaf ID.
-- [x] Shared reconciler with preserve-unrepresented, load/resize options, capability handling.
+- [x] Shared reconciler with load/resize options, capability handling.
 - [x] Native toast/error helper; missing view creator skip + toast IDs.
 - [x] Unit/fault/smoke checks.
 
@@ -33,7 +33,7 @@
 ### Phase 4: Sidebar
 - [x] One capture/apply path with left/right surfaces, stable IDs, open/width/dimensions, cache.
 - [x] Registry/live-view pane discovery replacing hardcoded catalog.
-- [x] Exact-ID reuse on apply; unmanaged leaf preservation and capture exclusion.
+- [x] Exact-ID reuse on apply; strict sidebar apply and native `workspace.json` layout save.
 - [x] Removed old transaction/runner/applier duplication and occurrence cache.
 - [x] Mobile reserved preset, unique panes, search routing, local graph close patch, focus guard.
 

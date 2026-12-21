@@ -47,7 +47,7 @@ New isolated harness under `tests/e2e/`; old suites remain reference in `old/`.
 - **Fixture:** each run generates a random initial dataset (workspaces, sidebar presets, placeholder markdown notes) via `tests/support/fixtures.mjs`; tests assert against the generated fixture and report its seed.
 - **Boot/state:** first install/no data, normal load, migration, restart, disable/enable, corrupt `data.json` dated backup/regeneration, missing/corrupt native workspaces.
 - **Workspaces:** switch/cycle/recent, create/rename/reorder/delete, close-on-empty, tab open/close/move across workspaces, active leaf and cursor/scroll restoration, identical-layout fast path, deferred tabs remain deferred.
-- **Sidebar:** select/cycle/create/rename/reorder/delete, add/pick/reveal/open pane, open/width/dimensions, active tab and main-focus preservation, preserve unmanaged leaves without autosave bloat, global search routing, local graph settings close patch, mobile reserved preset.
+- **Sidebar:** select/cycle/create/rename/reorder/delete, add/pick/reveal/open pane, open/width/dimensions, active tab and main-focus preservation, strict preset apply (unrepresented leaves removed), native `workspace.json` save, global search routing, local graph settings close patch, mobile reserved preset.
 - **UI:** unified picker modes/symbols/indent/hints/hover-X/keybinds/create/rename/reorder/delete, HUD geometry, status-bar menus, native settings groups/subpage, reset plugin state, error-bundle export.
 - **Failure paths:** missing view creator skip + toast IDs, apply failure restore, persistence failure restore/toast, no incremental rollback, missing/corrupt native workspaces.
 - **Assertions:** check model plus visible DOM/active header/active leaf/focus/scroll, not only serialized layout.
@@ -59,7 +59,7 @@ Separate from the core E2E suite, driven by `docs/research/sidebar-plugin-source
 - All identified sidebar plugins are candidates, but first verify each can be opened/used without a giant onboarding/setup flow; exclude or defer setup-heavy plugins.
 
 - install pinned versions of high-risk sidebar plugins in an isolated vault
-- verify placement-only behavior, preserved unmanaged/companion leaves, no duplicate leaf churn, scroll/cursor restoration where applicable
+- verify placement-only behavior, strict preset apply, no duplicate leaf churn, scroll/cursor restoration where applicable
 - record accepted limitations explicitly rather than maintaining per-plugin compatibility lists
 
 ## Discipline adopted from the Vim Motions comparison
@@ -77,7 +77,7 @@ Wave 1 (parallel, disjoint file ownership):
 
 - **Agent A — lifecycle/faults E2E:** `tests/e2e/suites/lifecycle.mjs`, `faults.mjs`: first install, migration, restart/disable-enable, corrupt data backup/regeneration, missing/corrupt native workspaces, reset, missing view creator, apply/persist failure.
 - **Agent B — workspace E2E:** `tests/e2e/suites/workspaces.mjs`: switch/cycle/recent, CRUD/reorder, close-on-empty, tab moves, focus/scroll/cursor, fast path, deferred tabs remain deferred, reuse policies.
-- **Agent C — sidebar E2E:** `tests/e2e/suites/sidebars.mjs`: CRUD/select/cycle, add/pick/reveal/open pane, open/width/dimensions, active tab/main focus, unmanaged-leaf preservation/no bloat, search route, localgraph close, mobile preset.
+- **Agent C — sidebar E2E:** `tests/e2e/suites/sidebars.mjs`: CRUD/select/cycle, add/pick/reveal/open pane, open/width/dimensions, active tab/main focus, strict apply/no bloat, native layout save, search route, localgraph close, mobile preset.
 - **Agent D — UI E2E:** `tests/e2e/suites/ui.mjs`: picker modes/symbols/indent/hints/hover-X/keybinds/CRUD, HUD, status bar, native settings pages, reset, error bundle, early-load picker.
 - **Agent E — benchmark instrumentation:** phase timings and counters in `tests/bench/` and plugin debug hooks (single owner for production instrumentation).
 - **Agent F — real-plugin matrix:** separate ignored harness; all identified sidebar plugins screened for easy-open/no giant onboarding, pinned versions, placement-only behavior.

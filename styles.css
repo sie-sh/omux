@@ -64,14 +64,13 @@
   padding: 4px 12px;
   color: var(--text-muted);
   font-size: 0.8em;
-  opacity: 0.8;
 }
 
 .omux-picker-symbols {
   display: inline-flex;
   gap: 10px;
   color: var(--text-faint);
-  opacity: 0.8;
+  opacity: 0.6;
 }
 
 .omux-go-row,

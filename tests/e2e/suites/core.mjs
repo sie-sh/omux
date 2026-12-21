@@ -128,6 +128,25 @@ export async function run(ctx) {
     assert.equal(result.repeatState.sameNode, true);
   });
 
+  await time("native: sidebar apply saves Obsidian workspace layout", async () => {
+    const result = await actionEval("native.saveLayout", `
+      const p = app.plugins.plugins.omux;
+      await p.host.saveNativeLayout();
+      const raw = await app.vault.adapter.read(".obsidian/workspace.json");
+      const layout = JSON.parse(raw);
+      return {
+        hasMain: !!layout.main,
+        hasLeft: !!layout.left,
+        hasRight: !!layout.right,
+        hasActive: typeof layout.active === "string" && layout.active.length > 0,
+      };
+    `);
+    assert.equal(result.hasMain, true);
+    assert.equal(result.hasLeft, true);
+    assert.equal(result.hasRight, true);
+    assert.equal(result.hasActive, true);
+  });
+
   await time("loading: picker and HUD show loading before initialization", async () => {
     const result = await actionEval("loading.state", `
       const p = app.plugins.plugins.omux;
