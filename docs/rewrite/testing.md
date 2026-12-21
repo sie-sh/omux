@@ -71,6 +71,27 @@ Separate from the core E2E suite, driven by `docs/research/sidebar-plugin-source
 - **Observability:** every failure has an error bundle/debug log path and screenshot/artifact where relevant.
 - **Keep Omux lightweight:** zero runtime dependencies, local isolated harness, no broad compatibility framework before concrete failures; adopt release/version automation only when the test suite is stable.
 
+## Remaining workstreams and fan-out plan
+
+Wave 1 (parallel, disjoint file ownership):
+
+- **Agent A — lifecycle/faults E2E:** `tests/e2e/suites/lifecycle.mjs`, `faults.mjs`: first install, migration, restart/disable-enable, corrupt data backup/regeneration, missing/corrupt native workspaces, reset, missing view creator, apply/persist failure.
+- **Agent B — workspace E2E:** `tests/e2e/suites/workspaces.mjs`: switch/cycle/recent, CRUD/reorder, close-on-empty, tab moves, focus/scroll/cursor, fast path, deferred tabs remain deferred, reuse policies.
+- **Agent C — sidebar E2E:** `tests/e2e/suites/sidebars.mjs`: CRUD/select/cycle, add/pick/reveal/open pane, open/width/dimensions, active tab/main focus, unmanaged-leaf preservation/no bloat, search route, localgraph close, mobile preset.
+- **Agent D — UI E2E:** `tests/e2e/suites/ui.mjs`: picker modes/symbols/indent/hints/hover-X/keybinds/CRUD, HUD, status bar, native settings pages, reset, error bundle, early-load picker.
+- **Agent E — benchmark instrumentation:** phase timings and counters in `tests/bench/` and plugin debug hooks (single owner for production instrumentation).
+- **Agent F — real-plugin matrix:** separate ignored harness; all identified sidebar plugins screened for easy-open/no giant onboarding, pinned versions, placement-only behavior.
+- **Agent G — quality audit:** negative-control/vacuity checks, flake inventory, deterministic wait audit; read-only findings first.
+
+Shared contracts:
+- Harness API (`ctx.time`, `ctx.action`, `ctx.actionEval`, `ctx.evalJs`, `ctx.runCommand`, `ctx.waitFor`, `ctx.fixture`, `ctx.timings`) is owned by top-level integration.
+- Each suite exports `run(ctx)` and touches only its own file; top-level owns `harness.mjs`, `run.mjs`, and `package.json`.
+- Fault injection starts via test-side eval/monkeypatch; production hooks only if necessary and owned by one agent.
+- Each run appends timing/log artifacts; every test and action records timings; no performance gates.
+
+Wave 2: integrate suites, run full E2E/bench, fix failures, record baseline logs.
+Wave 3: CI gate, release/versioning automation, docs cleanup, final verification/deploy.
+
 ## Execution order
 
 1. Unit + build (`bun run verify:fast`).
@@ -84,5 +105,6 @@ Separate from the core E2E suite, driven by `docs/research/sidebar-plugin-source
 
 - Unit, build, smoke, and old-data migration checks pass.
 - Initial fresh E2E core suite is written under `tests/e2e/` with random generated fixtures, per-test/per-action timing output, JSON artifacts, and `artifacts/e2e-timings.log`.
-- General benchmark harness `tests/bench/run.mjs` uses the deterministic 8-workspace/6-tab/3-preset/12-note fixture.
+- General benchmark harness `tests/bench/run.mjs` uses the deterministic 8-workspace/6-tab/3-preset/12-note fixture; initial metrics are recorded in `artifacts/bench.log` and `artifacts/bench-*.json`.
 - Existing old suites live in `old/` as reference only.
+- Remaining work is the Wave 1 suites/instrumentation, quality audit, real-plugin matrix, and CI/release automation.

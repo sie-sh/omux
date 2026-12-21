@@ -25,6 +25,15 @@ Create a fresh isolated headless benchmark harness under `tests/bench/` (separat
 4. Assert invariants: no plugin error entries, expected main/sidebar leaves, non-focused deferred tabs stay deferred, active leaf focused.
 5. Run each measurement multiple times after warmup; report median/p95; keep the harness deterministic and local.
 
+## Initial baseline
+
+`bun run bench` against the deterministic 8-workspace/6-tab/3-preset/12-note fixture recorded:
+- workspace switch median 27.2ms, p95 29.4ms
+- sidebar select median 26.1ms, p95 28.9ms
+- 0 plugin errors
+
+Logs: `artifacts/bench.log`, per-run `artifacts/bench-<timestamp>.json`. E2E action/test timings are logged to `artifacts/e2e-timings.log`.
+
 ## Verification order
 
 1. Unit tests and build.
