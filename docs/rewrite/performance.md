@@ -3,7 +3,7 @@
 ## Implemented workspace/sidebar optimizations
 
 - **Deferred loading:** `reconcileTree` loads the current leaf of each tabs group after reconcile by default (`loadDeferred?: boolean`, default `true`); workspace and sidebar applies use the default. The focused main leaf is also loaded with `loadIfDeferred()` before activation.
-- **Transition suppression:** workspace and sidebar apply wrap their DOM mutation with `.app-container.no-transition` (Obsidian’s CSS hook) and remove it after two animation frames, suppressing tab-row transitions during switches.
+- **Transition suppression:** workspace and sidebar apply wrap their DOM mutation with `.app-container.no-transition` (Obsidian’s CSS hook) and keep it for 500ms after apply, suppressing tab-row transitions during switches.
 - **Fast path:** `applyWorkspace` scans live leaves and compares canonical workspace shape. If the target tree already matches, it skips `reconcileTree` and only updates bindings/focus.
 - **Reuse policy:** `applyWorkspace` accepts `reuse: "exact" | "signature" | "viewType"` (default `"viewType"`). Stable-ID matches run first, then exact `type|file` signature fallback, then same-`viewType` leaf reuse with parallel `setViewState` updates.
 - **Batched side effects:** `reconcileTree` has `requestResize?: boolean` (default `true`). Workspace uses the default; sidebar passes `false` for both side reconciles and requests resize once after apply.

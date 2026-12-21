@@ -418,6 +418,7 @@ export class ObsidianHost {
     const matched = new Map<TreeLeafNode, WorkspaceLeaf>();
     const usedLive = new Set<WorkspaceLeaf>();
     const stateUpdates = new Map<TreeLeafNode, WorkspaceLeaf>();
+    const matchSource = new Map<TreeLeafNode, "stable" | "signature" | "viewType">();
     const liveSignature = (leaf: WorkspaceLeaf): string => {
       try {
         const state = leaf.getViewState() as unknown as Record<string, unknown>;
@@ -432,6 +433,7 @@ export class ObsidianHost {
       if (liveSignature(bound) !== workspaceMatchSignature(desired.viewState, desired.viewType)) continue;
       matched.set(desired, bound);
       usedLive.add(bound);
+      matchSource.set(desired, "stable");
     }
     const liveBySignature = new Map<string, WorkspaceLeaf[]>();
     if (reuse !== "exact") {
@@ -449,6 +451,7 @@ export class ObsidianHost {
         if (!leaf) continue;
         matched.set(desired, leaf);
         usedLive.add(leaf);
+        matchSource.set(desired, "signature");
       }
     }
     const identicalLayout = matched.size === desiredLeaves.length &&
@@ -480,6 +483,7 @@ export class ObsidianHost {
           matched.set(desired, leaf);
           usedLive.add(leaf);
           stateUpdates.set(desired, leaf);
+          matchSource.set(desired, "viewType");
         }
         if (stateUpdates.size > 0) {
           await Promise.all([...stateUpdates].map(async ([desired, leaf]) => {
@@ -502,6 +506,20 @@ export class ObsidianHost {
         createLeaf: (tabs, index, desired) => this.createWorkspaceLeaf(tabs, index, desired),
       });
     }
+    debugLog("workspace-host", "leaf reuse", () => ({
+      identicalLayout,
+      leaves: desiredLeaves.map((desired) => {
+        const leaf = matched.get(desired);
+        const liveId = leaf ? (leaf as unknown as { id?: string }).id ?? null : null;
+        return {
+          desiredId: desired.id,
+          liveId,
+          viewType: desired.viewType,
+          matchedBy: matchSource.get(desired) ?? "created",
+          sameId: liveId === desired.id,
+        };
+      }),
+    }));
     const bindings: WorkspaceBindings = new Map();
     for (const desired of desiredLeaves) {
       const actual = matched.get(desired);
