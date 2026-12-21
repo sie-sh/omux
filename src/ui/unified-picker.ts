@@ -33,7 +33,8 @@ type ItemKind =
   | "newWorkspace"
   | "newPreset"
   | "createWorkspace"
-  | "createPreset";
+  | "createPreset"
+  | "loading";
 
 interface PickItem {
   kind: ItemKind;
@@ -93,7 +94,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     this.modeStack = [...(options.initialModes ?? [])];
     this.moveTab = options.moveTab === true;
     this.setPlaceholder("Go anywhere…");
-    this.emptyStateText = "No workspaces";
+    this.emptyStateText = plugin.isReady() ? "No workspaces" : "loading...";
     this.registerScopeKeys();
     this.updateInstructions();
   }
@@ -221,19 +222,19 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     if (evt.key !== "Backspace" || this.inputEl.value !== "" || this.modeStack.length === 0) return;
     evt.preventDefault();
     evt.stopPropagation();
-    this.modeStack.pop();
+    this.modeStack = [];
     this.updateModeUi();
     this.refreshList();
   }
 
   private breadcrumbPath(): string {
     const mode = this.currentMode();
-    if (mode === "base") return "base - go anywhere";
-    if (mode === "actions") return "base - > omux actions";
-    if (mode === "workspace") return "base - @ workspace";
-    if (mode === "workspaceOnly") return "base - @ workspace - # workspaces only";
-    if (mode === "sidebar" || mode === "sidebarOnly") return "base - ! sidebar";
-    return "base - ! sidebar - $ individual";
+    if (mode === "base") return "omux";
+    if (mode === "actions") return "> omux actions";
+    if (mode === "workspace") return "@ workspace";
+    if (mode === "workspaceOnly") return "@ workspace > # workspaces only";
+    if (mode === "sidebar" || mode === "sidebarOnly") return "! sidebar";
+    return "! sidebar > $ individual";
   }
 
   private updateBreadcrumb(): void {
@@ -272,7 +273,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   }
 
   private emptyStateForMode(): string {
-    if (!this.plugin.isReady()) return "Loading Omux…";
+    if (!this.plugin.isReady()) return "loading...";
     const mode = this.currentMode();
     if (mode === "workspaceOnly" && this.moveTab) return "No other workspaces";
     if (mode === "actions") return "No Omux actions";
@@ -432,6 +433,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
 
   private itemKey(item: PickItem): string {
     switch (item.kind) {
+      case "loading": return "loading";
       case "workspace": case "newWorkspace": case "createWorkspace":
         return `${item.kind}:${item.workspaceName ?? item.label}`;
       case "tab": return `tab:${item.tabId ?? `${item.workspaceName ?? ""}:${item.tabIndex ?? -1}`}`;
@@ -451,7 +453,9 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   }
 
   getSuggestions(query: string): FuzzyMatch<PickItem>[] {
-    if (!this.plugin.isReady()) return [];
+    if (!this.plugin.isReady()) {
+      return [{ item: { kind: "loading", label: "loading..." }, match: { score: 0, matches: [] } }];
+    }
     const typed = query.trim();
     const matches = super.getSuggestions(query);
     if (!typed || !this.canCreateInMode(typed)) return matches;
@@ -481,6 +485,11 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   renderSuggestion(match: FuzzyMatch<PickItem>, el: HTMLElement): void {
     const item = match.item;
     const mode = this.currentMode();
+    if (item.kind === "loading") {
+      el.addClass("omux-loading-row");
+      el.createSpan({ text: item.label });
+      return;
+    }
     if (item.kind === "createWorkspace" || item.kind === "createPreset") {
       el.addClass("omux-create-row");
       el.createSpan({ cls: "omux-create-label", text: item.label });
@@ -676,6 +685,8 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
 
   onChooseItem(item: PickItem): void {
     switch (item.kind) {
+      case "loading":
+        return;
       case "workspace": {
         const name = item.workspaceName ?? item.label;
         this.close();

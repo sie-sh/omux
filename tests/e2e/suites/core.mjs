@@ -83,6 +83,7 @@ export async function run(ctx) {
         overflow: hud ? getComputedStyle(hud).overflow : "",
         transition: track ? getComputedStyle(track).transitionProperty : "",
         willChange: track ? getComputedStyle(track).willChange : "",
+        radius: hud ? getComputedStyle(hud).borderRadius : "",
       };
       const second = p.cycleWorkspace(1);
       const repeatState = {
@@ -101,9 +102,38 @@ export async function run(ctx) {
     assert.equal(result.firstState.overflow, "hidden");
     assert.ok(result.firstState.transition.includes("transform"), `track transition: ${result.firstState.transition}`);
     assert.equal(result.firstState.willChange, "transform");
+    assert.equal(result.firstState.radius, "12px");
     assert.equal(result.repeatState.visible, true);
     assert.equal(result.repeatState.animating, true);
     assert.equal(result.repeatState.sameNode, true);
+  });
+
+  await time("loading: picker and HUD show loading before initialization", async () => {
+    const result = await actionEval("loading.state", `
+      const p = app.plugins.plugins.omux;
+      const wasReady = p.initialized;
+      try {
+        p.initialized = false;
+        p.cycleWorkspace(1);
+        const hud = document.querySelector(".omux-navigation-hud");
+        const hudVisible = !!hud?.classList.contains("is-visible");
+        const hudText = hud?.querySelector(".omux-navigation-hud-current")?.textContent ?? "";
+        p.navigationHud.hide();
+        p.openWorkspacePicker();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const pickerText = Array.from(document.querySelectorAll(".suggestion-item"))
+          .map((el) => el.textContent)
+          .join("|");
+        document.querySelector(".modal-close-button")?.click();
+        return { hudVisible, hudText, pickerText };
+      } finally {
+        p.initialized = wasReady;
+        p.navigationHud.hide();
+      }
+    `);
+    assert.equal(result.hudVisible, true);
+    assert.equal(result.hudText, "loading...");
+    assert.ok(result.pickerText.includes("loading..."), `picker loading text: ${result.pickerText}`);
   });
 
   await time("state: no error entries after core flows", async () => {

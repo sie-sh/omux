@@ -6,7 +6,7 @@ export interface CycleQueueOptions {
 }
 
 export class CycleQueue {
-  private pendingDeltas: number[] = [];
+  private pending = false;
   private plannedTarget: string | null = null;
   private cycling = false;
 
@@ -37,42 +37,45 @@ export class CycleQueue {
       const target = stepFrom(plannedCurrent, names);
       if (!target) return;
       this.plannedTarget = target;
-      this.pendingDeltas.push(delta);
+      this.pending = true;
       onPlanned?.({ target, exited: plannedCurrent });
       return;
     }
     const before = this.options.getActive();
-    const target = stepFrom(before, names);
+    let target = stepFrom(before, names);
     if (!target) return;
     this.cycling = true;
     this.plannedTarget = target;
     onPlanned?.({ target, exited: before });
     try {
       await this.waitForIdle();
+      if (this.pending && this.plannedTarget && this.plannedTarget !== target) {
+        target = this.plannedTarget;
+      }
+      this.pending = false;
       if (!(await runStep(target))) {
         onFailed?.({ target, active: this.options.getActive() });
         return;
       }
-      while (this.pendingDeltas.length > 0) {
-        const step = this.pendingDeltas.shift();
-        if (step === undefined) continue;
+      while (this.pending) {
+        this.pending = false;
         const namesNow = this.options.getNames();
         if (namesNow.length === 0) break;
         const current = this.options.getActive();
-        const currentIndex = Math.max(0, namesNow.indexOf(current));
-        const next = namesNow[(currentIndex + step + namesNow.length) % namesNow.length];
-        if (next && next !== current) {
-          await this.waitForIdle();
-          if (!(await runStep(next))) {
-            onFailed?.({ target: next, active: this.options.getActive() });
-            break;
-          }
+        const next = this.plannedTarget && namesNow.includes(this.plannedTarget)
+          ? this.plannedTarget
+          : null;
+        if (!next || next === current) continue;
+        await this.waitForIdle();
+        if (!(await runStep(next))) {
+          onFailed?.({ target: next, active: this.options.getActive() });
+          break;
         }
       }
     } finally {
       this.cycling = false;
       this.plannedTarget = null;
-      this.pendingDeltas = [];
+      this.pending = false;
     }
   }
 

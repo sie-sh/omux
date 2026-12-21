@@ -18,11 +18,36 @@ export class NavigationHud {
   private timer: number | null = null;
   private lastKind: NavigationHudKind | null = null;
   private lastCurrent: string | null = null;
+  private loading = false;
 
   constructor(private app: App) {}
 
+  showLoading(kind: NavigationHudKind): void {
+    const el = this.ensureElement();
+    if (this.timer !== null) {
+      window.clearTimeout(this.timer);
+      this.timer = null;
+    }
+    this.loading = true;
+    this.setRow(this.previousRow, "", false, false);
+    this.setRow(this.currentRow, "loading...", true, false);
+    this.setRow(this.nextRow, "", false, false);
+    el.dataset.kind = kind;
+    this.position(el);
+    el.classList.add("is-visible");
+    this.track?.classList.remove("is-animating");
+    if (this.track) this.track.style.transform = "";
+    this.lastKind = null;
+    this.lastCurrent = null;
+  }
+
+  hideLoading(): void {
+    if (this.loading) this.hide();
+  }
+
   show(state: NavigationHudState): void {
     const el = this.ensureElement();
+    this.loading = false;
     const wasVisible = el.classList.contains("is-visible");
     const previousKind = this.lastKind;
     const previousCurrent = this.lastCurrent;
@@ -61,6 +86,7 @@ export class NavigationHud {
     if (this.track) this.track.style.transform = "";
     this.lastKind = null;
     this.lastCurrent = null;
+    this.loading = false;
   }
 
   destroy(): void {

@@ -46,6 +46,7 @@ export default class OmuxPlugin extends Plugin {
   private markReady(): void {
     if (this.initialized) return;
     this.initialized = true;
+    this.navigationHud?.hideLoading();
     for (const listener of [...this.readyListeners]) {
       try {
         listener();
@@ -440,6 +441,10 @@ export default class OmuxPlugin extends Plugin {
   }
 
   async cycleWorkspace(delta: number): Promise<void> {
+    if (!this.initialized) {
+      if (this.getNavigationHudEnabled()) this.navigationHud.showLoading("workspace");
+      return;
+    }
     await this.workspaces.cycle(
       delta,
       (info) => {
@@ -453,6 +458,10 @@ export default class OmuxPlugin extends Plugin {
 
   async cycleSidebar(delta: number): Promise<void> {
     if (Platform.isMobile) return;
+    if (!this.initialized) {
+      if (this.getNavigationHudEnabled()) this.navigationHud.showLoading("sidebar");
+      return;
+    }
     await this.sidebars.cycle(
       delta,
       (info) => {
