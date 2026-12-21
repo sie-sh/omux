@@ -4,7 +4,7 @@
 
 - **No forced deferred loading:** `reconcileTree` has `loadDeferred?: boolean` (default `true`); workspace and sidebar applies pass `false`. Only the focused main leaf is loaded with `loadIfDeferred()` before activation.
 - **Fast path:** `applyWorkspace` scans live leaves and compares canonical workspace shape. If the target tree already matches, it skips `reconcileTree` and only updates bindings/focus.
-- **Reuse policy:** `applyWorkspace` accepts `reuse: "exact" | "signature" | "viewType"` (default `"viewType"`). Stable-ID matches run first, then exact `type|file` signature fallback, then same-`viewType` leaf reuse with parallel `setViewState` updates.
+- **Reuse policy:** `applyWorkspace` accepts `reuse: "exact" | "signature" | "viewType"` (default `"signature"`, matching the old behavior: stable ID, then `type|file` signature fallback). Same-`viewType` reuse with parallel `setViewState` updates is opt-in only.
 - **Batched side effects:** `reconcileTree` has `requestResize?: boolean` (default `true`). Workspace uses the default; sidebar passes `false` for both side reconciles and requests resize once after apply.
 - **Lightweight pane capture:** scroll capture reads only leaf root, direct children, `.view-content` and direct children, `.cm-scroller`, and `.markdown-preview-view`; no full descendant or shadow-DOM walk. Cursor/ephemeral state comes from `getEphemeralState()`/deferred `estate`.
 - **Background persistence:** workspace switches schedule `persistAndMirror()` after returning to the UI; persistence/mirror failures show a toast instead of blocking or rolling back the switch.
