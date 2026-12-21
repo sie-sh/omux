@@ -19,12 +19,21 @@ export class CycleQueue {
   async cycle(
     delta: number,
     onPlanned?: (info: { target: string; exited: string }) => void,
+    onFailed?: (info: { target: string; active: string }) => void,
   ): Promise<void> {
     const names = this.options.getNames();
     if (names.length === 0) return;
     const stepFrom = (current: string, list: string[]): string | undefined => {
       const index = Math.max(0, list.indexOf(current));
       return list[(index + delta + list.length) % list.length];
+    };
+    const runStep = async (target: string): Promise<boolean> => {
+      try {
+        return (await this.options.run(target)) !== false;
+      } catch (err) {
+        console.error("omux: failed to switch during cycle", err);
+        return false;
+      }
     };
     if (this.cycling) {
       const plannedCurrent =
@@ -46,7 +55,10 @@ export class CycleQueue {
     onPlanned?.({ target, exited: before });
     try {
       await this.waitForIdle();
-      if ((await this.options.run(target)) === false) return;
+      if (!(await runStep(target))) {
+        onFailed?.({ target, active: this.options.getActive() });
+        return;
+      }
       while (this.pendingDeltas.length > 0) {
         const step = this.pendingDeltas.shift();
         if (step === undefined) continue;
@@ -57,7 +69,10 @@ export class CycleQueue {
         const next = namesNow[(currentIndex + step + namesNow.length) % namesNow.length];
         if (next && next !== current) {
           await this.waitForIdle();
-          if ((await this.options.run(next)) === false) break;
+          if (!(await runStep(next))) {
+            onFailed?.({ target: next, active: this.options.getActive() });
+            break;
+          }
         }
       }
     } finally {

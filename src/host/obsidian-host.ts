@@ -22,6 +22,8 @@ import {
   FILE_BOUND_PANE_TYPES,
   cleanSidebarPreset,
   getAvailablePanes,
+  sameSidebarPreset,
+  selectedSidebarLeaves,
   sidebarRootForPreset,
 } from "../core/sidebars";
 import { capturePaneState, restorePaneScrolls, restorePaneState, type CapturedPaneState } from "./pane-state";
@@ -53,12 +55,13 @@ interface VaultConfigIO {
   writeConfigJson?(id: string, data: unknown, options?: unknown): Promise<void>;
 }
 
+interface SidebarPaneSlot {
+  state: Record<string, unknown>;
+  capture?: CapturedPaneState;
+}
+
 export class ObsidianHost {
-  private paneStateCache: Record<"left" | "right", Map<string, Record<string, unknown>[]>> = {
-    left: new Map(),
-    right: new Map(),
-  };
-  private paneEphemeralCache: Record<"left" | "right", Map<string, CapturedPaneState[]>> = {
+  private paneSlots: Record<"left" | "right", Map<string, SidebarPaneSlot[]>> = {
     left: new Map(),
     right: new Map(),
   };
@@ -76,6 +79,16 @@ export class ObsidianHost {
 
   requestSaveLayout(): void {
     this.ws.requestSaveLayout();
+  }
+
+  private requestResize(): void {
+    const requestResize = (this.ws as unknown as { requestResize?: () => void }).requestResize;
+    if (typeof requestResize !== "function") return;
+    try {
+      requestResize.call(this.ws);
+    } catch (err) {
+      console.error("omux: failed to request workspace resize", err);
+    }
   }
 
   getMostRecentMainLeaf(): WorkspaceLeaf | null {
@@ -220,12 +233,15 @@ export class ObsidianHost {
     const ws = this.ws;
     const leaf = createLeafInTabs(ws, tabs, index);
     try {
-      const viewState = deepClone(desired.viewState ?? { type: desired.viewType || "empty", state: {} });
+      const viewState = {
+        ...deepClone(desired.viewState ?? { type: desired.viewType || "empty", state: {} }),
+        active: false,
+      };
       await leaf.setViewState(viewState as unknown as ViewState);
     } catch (err) {
       console.error("omux: failed to open workspace leaf", err);
       try {
-        await leaf.setViewState({ type: "empty", state: {} });
+        await leaf.setViewState({ type: "empty", state: {}, active: false });
       } catch {
         // The empty view is a best-effort fallback.
       }
@@ -297,6 +313,7 @@ export class ObsidianHost {
       matchedLeaves: matched,
       createLeaf: (tabs, index, desired) => this.createWorkspaceLeaf(tabs, index, desired),
     });
+    this.requestResize();
     const bindings: WorkspaceBindings = new Map();
     for (const desired of desiredLeaves) {
       if (!desired.id) continue;
@@ -379,6 +396,7 @@ export class ObsidianHost {
     presetNode: TreeNode | null,
     matched: Map<TreeLeafNode, WorkspaceLeaf>,
     createLeaf: (tabs: unknown, index: number, desired: TreeLeafNode) => Promise<WorkspaceLeaf>,
+    onMovedLeaf?: (leaf: WorkspaceLeaf) => void,
   ): Promise<void> {
     const live = drawer as unknown as {
       children?: WorkspaceLeaf[];
@@ -399,7 +417,9 @@ export class ObsidianHost {
       }
       desiredActual.push(leaf);
       if ((leaf as unknown as { parent?: unknown }).parent !== drawer) {
+        (leaf as unknown as { setDimension?: (dimension: number | null) => void }).setDimension?.(null);
         live.insertChild?.(live.children.length, leaf);
+        onMovedLeaf?.(leaf);
       }
     }
     const desiredSet = new Set<WorkspaceLeaf>(desiredActual);
@@ -435,118 +455,139 @@ export class ObsidianHost {
   async applySidebarPreset(preset: SidebarPreset): Promise<boolean> {
     const ws = this.ws;
     try {
+      const target = cleanSidebarPreset(preset);
       const oldActive = ws.activeLeaf;
       const oldActiveRoot = oldActive?.getRoot?.();
       const oldActiveSide: "left" | "right" | null =
         oldActiveRoot === ws.leftSplit ? "left" : oldActiveRoot === ws.rightSplit ? "right" : null;
-      const oldActiveType = oldActive?.view?.getViewType?.() ?? "";
-
-      const defaults: Record<string, unknown> = {};
-      const liveStates: Record<"left" | "right", Map<string, Record<string, unknown>[]>> = {
-        left: new Map(),
-        right: new Map(),
+      const sideRoots: Record<"left" | "right", unknown> = {
+        left: ws.leftSplit,
+        right: ws.rightSplit,
       };
-      const ephemeralBySide: Record<"left" | "right", Map<string, CapturedPaneState[]>> = {
+
+      const defaults: Record<string, Record<string, unknown>> = {};
+      const liveSlots: Record<"left" | "right", Map<string, SidebarPaneSlot[]>> = {
         left: new Map(),
         right: new Map(),
       };
       const capturedByLeaf = new Map<WorkspaceLeaf, CapturedPaneState>();
 
-      ws.iterateAllLeaves((leaf) => {
-        const viewState = leaf.getViewState();
-        const viewType = typeof viewState.type === "string" ? viewState.type : "";
-        if (viewType && !hasOwn(defaults, viewType)) {
-          defaults[viewType] = deepClone(viewState.state ?? {});
+      for (const side of ["left", "right"] as const) {
+        for (const leaf of collectLiveLeaves(sideRoots[side])) {
+          let viewState: ViewState;
+          try {
+            viewState = leaf.getViewState();
+          } catch (err) {
+            console.error("omux: failed to read sidebar leaf state", err);
+            continue;
+          }
+          const viewType = typeof viewState.type === "string" ? viewState.type : "";
+          const state = viewState.state && typeof viewState.state === "object"
+            ? deepClone(viewState.state as Record<string, unknown>)
+            : {};
+          const capture = capturePaneState(leaf) ?? undefined;
+          if (capture) capturedByLeaf.set(leaf, capture);
+          const slot: SidebarPaneSlot = { state, ...(capture ? { capture } : {}) };
+          const slots = liveSlots[side].get(viewType) ?? [];
+          slots.push(slot);
+          liveSlots[side].set(viewType, slots);
+          if (viewType && !hasOwn(defaults, viewType)) defaults[viewType] = deepClone(state);
         }
-        const root = leaf.getRoot();
-        const side: "left" | "right" | null = root === ws.leftSplit ? "left" : root === ws.rightSplit ? "right" : null;
-        if (!side) return;
-        const state = viewState.state && typeof viewState.state === "object"
-          ? deepClone(viewState.state as Record<string, unknown>)
-          : {};
-        const stateQueue = liveStates[side].get(viewType) ?? [];
-        stateQueue.push(state);
-        liveStates[side].set(viewType, stateQueue);
-        const captured = capturePaneState(leaf);
-        if (captured) {
-          capturedByLeaf.set(leaf, captured);
-          const ephemeralQueue = ephemeralBySide[side].get(viewType) ?? [];
-          ephemeralQueue.push(captured);
-          ephemeralBySide[side].set(viewType, ephemeralQueue);
+        // Merge live occurrences into the cache, retaining trailing slots for
+        // panes that are absent from the current preset.
+        for (const [viewType, slots] of liveSlots[side]) {
+          const cached = this.paneSlots[side].get(viewType) ?? [];
+          for (let index = 0; index < slots.length; index += 1) {
+            const slot = slots[index];
+            if (slot) cached[index] = slot;
+          }
+          this.paneSlots[side].set(viewType, cached);
         }
-      });
+      }
+
+      const cachedSlots: Record<"left" | "right", Map<string, SidebarPaneSlot[]>> = {
+        left: new Map(),
+        right: new Map(),
+      };
+      for (const side of ["left", "right"] as const) {
+        for (const [viewType, slots] of this.paneSlots[side]) {
+          cachedSlots[side].set(viewType, slots.map((slot) => ({
+            state: deepClone(slot.state),
+            ...(slot.capture ? { capture: slot.capture } : {}),
+          })));
+        }
+      }
 
       let activeFilePath = ws.getActiveFile()?.path;
       if (!activeFilePath) {
-        ws.iterateAllLeaves((leaf) => {
-          if (activeFilePath || leaf.getRoot() !== ws.rootSplit) return;
+        for (const leaf of collectLiveLeaves(ws.rootSplit)) {
           const file = (leaf.view as unknown as { file?: { path?: string } }).file;
-          if (typeof file?.path === "string") activeFilePath = file.path;
+          if (typeof file?.path === "string") {
+            activeFilePath = file.path;
+            break;
+          }
+        }
+      }
+
+      const desiredLeft = sidebarRootForPreset(target.left);
+      const desiredRight = sidebarRootForPreset(target.right);
+      const occurrenceByLeaf = new Map<TreeLeafNode, number>();
+      const indexOccurrences = (root: TreeNode): void => {
+        const counts = new Map<string, number>();
+        walkLeaves(root, (leaf) => {
+          const occurrence = counts.get(leaf.viewType) ?? 0;
+          occurrenceByLeaf.set(leaf, occurrence);
+          counts.set(leaf.viewType, occurrence + 1);
         });
-      }
+      };
+      indexOccurrences(desiredLeft);
+      indexOccurrences(desiredRight);
 
-      for (const side of ["left", "right"] as const) {
-        for (const [viewType, states] of liveStates[side]) {
-          this.paneStateCache[side].set(viewType, states.map((state) => deepClone(state)));
-          this.paneEphemeralCache[side].set(viewType, []);
-        }
-        for (const [viewType, ephemerals] of ephemeralBySide[side]) {
-          this.paneEphemeralCache[side].set(viewType, [...ephemerals]);
-        }
-      }
-
-      const desiredLeft = sidebarRootForPreset(preset.left);
-      const desiredRight = sidebarRootForPreset(preset.right);
       const liveLeavesBySide: Record<"left" | "right", WorkspaceLeaf[]> = {
         left: collectLiveLeaves(ws.leftSplit),
         right: collectLiveLeaves(ws.rightSplit),
       };
       const matchedLeft = this.matchSidebarLeaves(desiredLeft, liveLeavesBySide.left);
       const matchedRight = this.matchSidebarLeaves(desiredRight, liveLeavesBySide.right);
-
-      const cacheStateQueues: Record<"left" | "right", Map<string, Record<string, unknown>[]>> = {
-        left: new Map(),
-        right: new Map(),
-      };
-      const cacheEphemeralQueues: Record<"left" | "right", Map<string, CapturedPaneState[]>> = {
-        left: new Map(),
-        right: new Map(),
-      };
-      for (const side of ["left", "right"] as const) {
-        for (const [viewType, states] of this.paneStateCache[side]) {
-          cacheStateQueues[side].set(viewType, states.map((state) => deepClone(state)));
-        }
-        for (const [viewType, states] of this.paneEphemeralCache[side]) {
-          cacheEphemeralQueues[side].set(viewType, [...states]);
-        }
-      }
       const createdCaptures = new Map<WorkspaceLeaf, CapturedPaneState>();
+      const movedLeaves = new Set<WorkspaceLeaf>();
+      const markMoved = (leaf: WorkspaceLeaf): void => {
+        movedLeaves.add(leaf);
+      };
 
       const makeCreateLeaf = (side: "left" | "right") => {
         return async (tabs: unknown, index: number, desired: TreeLeafNode): Promise<WorkspaceLeaf> => {
           const viewType = desired.viewType || "empty";
+          const occurrence = occurrenceByLeaf.get(desired) ?? 0;
+          const cachedSlot = cachedSlots[side].get(viewType)?.[occurrence];
           let state: Record<string, unknown>;
-          if (!liveStates[side].has(viewType)) {
-            const cachedQueue = cacheStateQueues[side].get(viewType);
-            const cachedState = cachedQueue && cachedQueue.length > 0 ? cachedQueue.shift() : undefined;
-            state = cachedState
-              ? deepClone(cachedState)
-              : deepClone((defaults[viewType] as Record<string, unknown> | undefined) ?? {});
+          if (cachedSlot) {
+            state = deepClone(cachedSlot.state);
+          } else if (defaults[viewType]) {
+            state = deepClone(defaults[viewType] as Record<string, unknown>);
           } else {
-            state = deepClone((defaults[viewType] as Record<string, unknown> | undefined) ?? {});
+            state = {};
           }
           if (FILE_BOUND_PANE_TYPES.has(viewType)) {
             if (activeFilePath) state.file = activeFilePath;
             else delete state.file;
           }
-          let cachedCapture: CapturedPaneState | undefined;
-          if (!liveStates[side].has(viewType)) {
-            const ephemeralQueue = cacheEphemeralQueues[side].get(viewType);
-            cachedCapture = ephemeralQueue && ephemeralQueue.length > 0 ? ephemeralQueue.shift() : undefined;
-          }
           const leaf = createLeafInTabs(ws, tabs, index);
-          await leaf.setViewState({ type: viewType, state }, cachedCapture?.ephemeral ?? undefined);
-          if (cachedCapture) createdCaptures.set(leaf, cachedCapture);
+          try {
+            await leaf.setViewState(
+              { type: viewType, state, active: false } as unknown as ViewState,
+              cachedSlot?.capture?.ephemeral,
+            );
+          } catch (err) {
+            console.error("omux: failed to create sidebar leaf", err);
+            try {
+              leaf.detach();
+            } catch (detachErr) {
+              console.error("omux: failed to detach sidebar leaf after create error", detachErr);
+            }
+            throw err;
+          }
+          if (cachedSlot?.capture) createdCaptures.set(leaf, cachedSlot.capture);
           return leaf;
         };
       };
@@ -554,7 +595,7 @@ export class ObsidianHost {
       const createLeft = makeCreateLeaf("left");
       const createRight = makeCreateLeaf("right");
       if (this.isMobileDrawer(ws.leftSplit)) {
-        await this.applyMobileDrawerSide(ws.leftSplit, desiredLeft, preset.left, matchedLeft, createLeft);
+        await this.applyMobileDrawerSide(ws.leftSplit, desiredLeft, target.left, matchedLeft, createLeft, markMoved);
       } else {
         await reconcileTree({
           workspace: ws,
@@ -562,10 +603,11 @@ export class ObsidianHost {
           desiredRoot: desiredLeft,
           matchedLeaves: matchedLeft,
           createLeaf: createLeft,
+          onMovedLeaf: markMoved,
         });
       }
       if (this.isMobileDrawer(ws.rightSplit)) {
-        await this.applyMobileDrawerSide(ws.rightSplit, desiredRight, preset.right, matchedRight, createRight);
+        await this.applyMobileDrawerSide(ws.rightSplit, desiredRight, target.right, matchedRight, createRight, markMoved);
       } else {
         await reconcileTree({
           workspace: ws,
@@ -573,29 +615,61 @@ export class ObsidianHost {
           desiredRoot: desiredRight,
           matchedLeaves: matchedRight,
           createLeaf: createRight,
+          onMovedLeaf: markMoved,
         });
       }
 
       if (oldActiveSide) {
         const sideRoot = oldActiveSide === "left" ? ws.leftSplit : ws.rightSplit;
-        let target: WorkspaceLeaf | null = null;
-        if (oldActive && oldActive.getRoot() === sideRoot) {
-          target = oldActive;
-        } else {
-          const sideLeaves = collectLiveLeaves(sideRoot);
-          target = sideLeaves.find((leaf) => (leaf.view?.getViewType?.() ?? "") === oldActiveType) ?? sideLeaves[0] ?? null;
+        const desiredSide = oldActiveSide === "left" ? desiredLeft : desiredRight;
+        const matchedSide = oldActiveSide === "left" ? matchedLeft : matchedRight;
+        const sideLeaves = collectLiveLeaves(sideRoot);
+        const liveSet = new Set(sideLeaves);
+        const selected = selectedSidebarLeaves(desiredSide)
+          .map((desired) => matchedSide.get(desired))
+          .filter((leaf): leaf is WorkspaceLeaf => !!leaf && liveSet.has(leaf));
+        let targetLeaf: WorkspaceLeaf | null = null;
+        if (oldActive && liveSet.has(oldActive)) {
+          if (selected.includes(oldActive)) {
+            targetLeaf = oldActive;
+          } else {
+            const parent = (oldActive as unknown as {
+              parent?: {
+                type?: string;
+                currentTab?: number;
+                children?: WorkspaceLeaf[];
+              } | null;
+            }).parent;
+            const groupSelected =
+              parent?.type === "tabs" && Array.isArray(parent.children) && parent.children.length > 0
+                ? parent.children[Math.max(0, Math.min(parent.children.length - 1, parent.currentTab ?? 0))]
+                : null;
+            if (groupSelected && liveSet.has(groupSelected)) targetLeaf = groupSelected;
+          }
         }
-        if (!target) target = ws.getMostRecentLeaf(ws.rootSplit);
-        if (target) activateLeaf(ws, target, true);
+        if (!targetLeaf) targetLeaf = selected[0] ?? sideLeaves[0] ?? null;
+        if (!targetLeaf) targetLeaf = ws.getMostRecentLeaf(ws.rootSplit);
+        if (targetLeaf) activateLeaf(ws, targetLeaf, true);
+      } else if (
+        oldActive &&
+        ws.activeLeaf !== oldActive &&
+        oldActive.getRoot() === ws.rootSplit
+      ) {
+        activateLeaf(ws, oldActive, true);
       }
 
-      const matchedLiveLeaves = [...matchedLeft.values(), ...matchedRight.values()];
-      for (const leaf of matchedLiveLeaves) {
+      for (const leaf of movedLeaves) {
         const captured = capturedByLeaf.get(leaf);
         if (captured) restorePaneScrolls(leaf, captured);
       }
       for (const [leaf, captured] of createdCaptures) restorePaneScrolls(leaf, captured);
 
+      this.requestResize();
+      const actual = this.captureSidebarPreset();
+      if (!sameSidebarPreset(actual, target)) {
+        console.error("omux: sidebar layout did not match preset after apply");
+        return false;
+      }
       ws.requestSaveLayout();
       return true;
     } catch (err) {
@@ -603,7 +677,6 @@ export class ObsidianHost {
       return false;
     }
   }
-
 
   hookGlobalSearch(
     interceptor: (proceed: () => unknown) => unknown,

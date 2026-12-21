@@ -1193,6 +1193,158 @@ try {
   }, 10000, "complex structure restored");
   assert(restoredComplex.leftGroups === 1 && restoredComplex.leftTabs.join(",") === "file-explorer,bookmarks" && restoredComplex.leftCurrent === 1, `complex left not restored: ${JSON.stringify(restoredComplex)}`);
   pass("Sidebar preset persists splits, tab groups, duplicates, order, and currentTab", JSON.stringify(restoredComplex));
+
+  // Reference-conformance checks: active sidebar leaf follows target leaf identity,
+  // old active leaves never override target currentTab, and sidebar operations serialize.
+  const focusPresetSetup = await evalJs(`
+    const p = app.plugins.plugins.omux;
+    const mkLeaf = (viewType) => ({ type: "leaf", viewType });
+    const mkTree = (views, currentTab) => ({
+      left: null,
+      right: {
+        type: "split",
+        direction: "horizontal",
+        children: [{
+          type: "tabs",
+          ...(currentTab ? { currentTab } : {}),
+          children: views.map(mkLeaf),
+        }],
+      },
+    });
+    p.state.sidebars.presets["focus-a"] = mkTree(["outline", "file-properties"], 0);
+    p.state.sidebars.presets["focus-b"] = mkTree(["outline", "file-properties"], 1);
+    p.state.sidebars.presets["focus-c"] = mkTree(["bookmarks", "outline"], 0);
+    await p.sidebars.select("focus-a");
+    if (app.workspace.rightSplit.collapsed) app.workspace.rightSplit.expand?.();
+    const ws = app.workspace;
+    const outline = ws.getLeavesOfType("outline").find((leaf) => leaf.getRoot() === ws.rightSplit);
+    if (!outline) throw new Error("outline sidebar leaf missing");
+    ws.setActiveLeaf(outline, { focus: true });
+    return { active: p.sidebars.activePresetName, focused: ws.activeLeaf?.view?.getViewType?.() ?? ws.activeLeaf?.getViewState?.().type ?? "" };
+  `);
+  assert(focusPresetSetup.active === "focus-a" && focusPresetSetup.focused === "outline", `focus setup wrong: ${JSON.stringify(focusPresetSetup)}`);
+
+  const focusSwitch = await evalJs(`
+    const p = app.plugins.plugins.omux;
+    const ws = app.workspace;
+    const types = (root) => {
+      const out = [];
+      const walk = (node) => {
+        if (!node) return;
+        if (node.type === "leaf") { out.push(node.view?.getViewType?.() ?? ""); return; }
+        for (const child of node.children ?? []) walk(child);
+      };
+      walk(root);
+      return out;
+    };
+    const rightLeaves = () => (ws.getLeavesOfType("outline")
+      .concat(ws.getLeavesOfType("file-properties"), ws.getLeavesOfType("bookmarks"))
+      .filter((leaf) => leaf.getRoot() === ws.rightSplit));
+    const visibleRight = () => rightLeaves()
+      .filter((leaf) => typeof leaf.isVisible === "function" ? leaf.isVisible() : leaf.containerEl?.style?.display !== "none")
+      .map((leaf) => leaf.getViewType?.() ?? leaf.view?.getViewType?.() ?? "")
+      .sort();
+    await p.sidebars.select("focus-b");
+    const activeAfterB = ws.activeLeaf;
+    const resultB = {
+      activePreset: p.sidebars.activePresetName,
+      activeType: activeAfterB?.getViewType?.() ?? activeAfterB?.view?.getViewType?.() ?? "",
+      activeInRight: activeAfterB?.getRoot?.() === ws.rightSplit,
+      visibleRight: visibleRight(),
+      currentTab: p.sidebars.getPreset("focus-b").right.children[0].currentTab,
+    };
+    await p.sidebars.select("focus-c");
+    const activeAfterC = ws.activeLeaf;
+    const resultC = {
+      activePreset: p.sidebars.activePresetName,
+      activeType: activeAfterC?.getViewType?.() ?? activeAfterC?.view?.getViewType?.() ?? "",
+      activeInRight: activeAfterC?.getRoot?.() === ws.rightSplit,
+      rightTypes: types(ws.rightSplit),
+      visibleRight: visibleRight(),
+    };
+    const mainLeaf = ws.getLeavesOfType("markdown").find((leaf) => leaf.getRoot() === ws.rootSplit);
+    ws.setActiveLeaf(mainLeaf, { focus: true });
+    const mainId = mainLeaf.id;
+    await p.sidebars.select("focus-a");
+    const resultMain = {
+      activePreset: p.sidebars.activePresetName,
+      sameMain: ws.activeLeaf?.id === mainId && ws.activeLeaf?.getRoot?.() === ws.rootSplit,
+      activeType: ws.activeLeaf?.view?.getViewType?.() ?? "",
+      visibleRight: visibleRight(),
+    };
+    return { resultB, resultC, resultMain };
+  `);
+  assert(focusSwitch.resultB.activePreset === "focus-b" && focusSwitch.resultB.activeType === "file-properties" && focusSwitch.resultB.activeInRight && focusSwitch.resultB.visibleRight.join(",") === "file-properties", `sidebar switch with focused sidebar leaf did not activate target tab: ${JSON.stringify(focusSwitch)}`);
+  assert(focusSwitch.resultC.activePreset === "focus-c" && focusSwitch.resultC.activeType === "bookmarks" && focusSwitch.resultC.activeInRight && focusSwitch.resultC.rightTypes.join(",") === "bookmarks,outline" && focusSwitch.resultC.visibleRight.join(",") === "bookmarks", `sidebar switch with detached old active did not activate target tab: ${JSON.stringify(focusSwitch)}`);
+  assert(focusSwitch.resultMain.activePreset === "focus-a" && focusSwitch.resultMain.sameMain && focusSwitch.resultMain.visibleRight.join(",") === "outline", `sidebar switch stole main focus: ${JSON.stringify(focusSwitch)}`);
+  pass("Sidebar switches track target leaf/currentTab and preserve focus", JSON.stringify(focusSwitch));
+
+  const concurrentSidebar = await evalJs(`
+    const p = app.plugins.plugins.omux;
+    const host = p.sidebars.host;
+    const original = host.applySidebarPreset;
+    let calls = 0;
+    host.applySidebarPreset = async function(preset) {
+      calls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      return original.call(this, preset);
+    };
+    try {
+      const first = p.sidebars.select("focus-c");
+      const second = p.sidebars.select("focus-b");
+      const [firstOk, secondOk] = await Promise.all([first, second]);
+      const tree = p.state.sidebars.presets["focus-b"].right;
+      const ws = app.workspace;
+      const visible = ws.getLeavesOfType("file-properties").filter((leaf) => leaf.getRoot() === ws.rightSplit && leaf.isVisible?.()).length;
+      return {
+        firstOk,
+        secondOk,
+        calls,
+        active: p.sidebars.activePresetName,
+        currentTab: tree.children[0].currentTab,
+        visible,
+        activeType: ws.activeLeaf?.view?.getViewType?.() ?? "",
+      };
+    } finally {
+      host.applySidebarPreset = original;
+    }
+  `);
+  assert(concurrentSidebar.firstOk && concurrentSidebar.secondOk && concurrentSidebar.active === "focus-b" && concurrentSidebar.calls === 2 && concurrentSidebar.currentTab === 1 && concurrentSidebar.visible === 1, `overlapping sidebar selects were not serialized/applied correctly: ${JSON.stringify(concurrentSidebar)}`);
+  pass("Overlapping sidebar selects are serialized and applied in order", JSON.stringify(concurrentSidebar));
+
+  const hudFailure = await evalJs(`
+    const p = app.plugins.plugins.omux;
+    const host = p.sidebars.host;
+    const original = host.applySidebarPreset;
+    const before = p.sidebars.activePresetName;
+    host.applySidebarPreset = async () => false;
+    try {
+      await p.cycleSidebar(1);
+      const el = document.querySelector(".omux-navigation-hud");
+      return {
+        before,
+        after: p.sidebars.activePresetName,
+        visible: !!el?.classList?.contains("is-visible"),
+        live: app.workspace.getLeavesOfType("file-properties").filter((leaf) => leaf.getRoot() === app.workspace.rightSplit && leaf.isVisible?.()).length,
+      };
+    } finally {
+      host.applySidebarPreset = original;
+    }
+  `);
+  assert(hudFailure.before === "focus-b" && hudFailure.after === "focus-b" && hudFailure.visible === false && hudFailure.live === 1, `failed sidebar cycle left predictive HUD or changed live preset: ${JSON.stringify(hudFailure)}`);
+  pass("Failed sidebar cycle retracts HUD and leaves active/live preset unchanged", JSON.stringify(hudFailure));
+
+  await evalJs(`
+    const p = app.plugins.plugins.omux;
+    await p.sidebars.select("complex");
+    for (const name of ["focus-a", "focus-b", "focus-c"]) await p.sidebars.delete(name);
+    return true;
+  `);
+  await waitFor(async () => {
+    const result = await evalJs(`const p=app.plugins.plugins.omux; return {active:p.sidebars.activePresetName,names:p.sidebars.presetNames};`);
+    return result.active === "complex" && !result.names.some((name) => name.startsWith("focus-")) ? result : null;
+  }, 8000, "focus presets cleaned up");
+
   await switchSidebarPresetViaStatusBar("work");
   await waitFor(async () => (await evalJs(`return app.plugins.plugins.omux.sidebars.activePresetName === "work";`)), 8000, "restore work preset before shutdown tests");
 

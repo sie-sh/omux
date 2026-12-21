@@ -359,8 +359,9 @@ export class WorkspaceManager {
   async cycle(
     delta: number,
     onPlanned?: (info: { target: string; exited: string }) => void,
+    onFailed?: (info: { target: string; active: string }) => void,
   ): Promise<void> {
-    await this.cycleQueue.cycle(delta, onPlanned);
+    await this.cycleQueue.cycle(delta, onPlanned, onFailed);
   }
 
   async loadMostRecent(): Promise<void> {

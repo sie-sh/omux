@@ -47,6 +47,53 @@ export const FILE_BOUND_PANE_TYPES = new Set<string>([
   "footnotes",
 ]);
 
+
+function sameDimensionValue(a: number | undefined, b: number | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return Math.abs(a - b) < 0.01;
+}
+
+export function sameSidebarTreeNode(a: TreeNode | null, b: TreeNode | null): boolean {
+  if (!a || !b) return a === b;
+  if (a.type !== b.type) return false;
+  if (a.type === "leaf" && b.type === "leaf") return a.viewType === b.viewType;
+  if (a.type === "tabs" && b.type === "tabs") {
+    return (
+      a.currentTab === b.currentTab &&
+      a.stacked === b.stacked &&
+      sameDimensionValue(a.dimension, b.dimension) &&
+      a.children.length === b.children.length &&
+      a.children.every((child, index) => sameSidebarTreeNode(child, b.children[index] ?? null))
+    );
+  }
+  if (a.type === "split" && b.type === "split") {
+    return (
+      a.direction === b.direction &&
+      sameDimensionValue(a.dimension, b.dimension) &&
+      a.children.length === b.children.length &&
+      a.children.every((child, index) => sameSidebarTreeNode(child, b.children[index] ?? null))
+    );
+  }
+  return false;
+}
+
+export function sameSidebarPreset(a: SidebarPreset, b: SidebarPreset): boolean {
+  return sameSidebarTreeNode(a.left, b.left) && sameSidebarTreeNode(a.right, b.right);
+}
+
+/** Leaves visible as the active tab of each tabs group, in tree order. */
+export function selectedSidebarLeaves(node: TreeNode | null | undefined): TreeLeafNode[] {
+  if (!node) return [];
+  if (node.type === "leaf") return [node];
+  if (node.type === "tabs") {
+    if (node.children.length === 0) return [];
+    const index = Math.max(0, Math.min(node.children.length - 1, node.currentTab ?? 0));
+    const selected = node.children[index];
+    return selected ? [selected] : [];
+  }
+  return node.children.flatMap((child) => selectedSidebarLeaves(child));
+}
+
 export function cleanSidebarPreset(value: unknown): SidebarPreset {
   const normalize = (node: unknown): TreeNode | null => {
     if (Array.isArray(node)) {

@@ -16,6 +16,7 @@ interface LiveNodeLike {
   parent?: LiveNodeLike | null;
   view?: unknown;
   containerEl?: HTMLElement | null;
+  tabsContainerEl?: HTMLElement | null;
   tabHeaderEl?: HTMLElement;
   currentTab?: number;
   isStacked?: boolean;
@@ -23,15 +24,19 @@ interface LiveNodeLike {
   dimension?: number | null;
   insertChild?(index: number, child: LiveNodeLike): void;
   removeChild?(child: LiveNodeLike): void;
+  replaceChild?(index: number, child: LiveNodeLike): void;
   setParent?(parent: LiveNodeLike | null): void;
   setDimension?(dimension: number | null): void;
   recomputeChildrenDimensions?(): void;
   setDirection?(direction: string): void;
   setStacked?(stacked: boolean): void;
   updateTabDisplay?(): void;
+  selectTab?(leaf: WorkspaceLeaf): void;
   selectTabIndex?(index: number): void;
+  scrollIntoView?(index: number): void;
   loadIfDeferred?(): Promise<void>;
   setPinned?(pinned: boolean): void;
+  expand?(): void;
 }
 
 export interface ReconcileTreeOptions {
@@ -40,6 +45,8 @@ export interface ReconcileTreeOptions {
   desiredRoot: DesiredNode | null;
   matchedLeaves?: Map<DesiredLeaf, WorkspaceLeaf>;
   createLeaf: (tabs: unknown, index: number, desired: DesiredLeaf) => Promise<WorkspaceLeaf>;
+  /** Reports leaves created, moved, or reordered so callers can restore scroll state. */
+  onMovedLeaf?: (leaf: WorkspaceLeaf) => void;
 }
 
 function isLiveLeaf(node: LiveNodeLike): boolean {
@@ -156,6 +163,16 @@ export function activateLeaf(ws: Workspace, leaf: WorkspaceLeaf, focus = true): 
   ws.setActiveLeaf(leaf, { focus });
 }
 
+function requestWorkspaceResize(ws: Workspace): void {
+  const requestResize = (ws as unknown as { requestResize?: () => void }).requestResize;
+  if (typeof requestResize !== "function") return;
+  try {
+    requestResize.call(ws);
+  } catch (err) {
+    console.error("omux: failed to request workspace resize", err);
+  }
+}
+
 function normalizeDesired(node: DesiredNode, isRoot = false): DesiredNode {
   if (node.type === "leaf") return node;
   if (node.type === "tabs") {
@@ -209,10 +226,6 @@ function collectDesiredLeaves(node: DesiredNode | null): DesiredLeaf[] {
   };
   walk(node);
   return out;
-}
-
-function nodeDimension(desired: DesiredNode): number | undefined {
-  return "dimension" in desired ? desired.dimension : undefined;
 }
 
 function desiredDirection(desired: DesiredNode | null, root: LiveNodeLike): string | undefined {
@@ -362,26 +375,55 @@ function collectPlans(plan: ContainerPlan, out: { tabs: TabsPlan[]; splits: Spli
   for (const child of plan.children) collectPlans(child, out);
 }
 
+function setParentLike(child: LiveNodeLike, parent: LiveNodeLike | null): void {
+  if (typeof child.setParent === "function") child.setParent(parent);
+  else child.parent = parent;
+}
+
+function syncChildDomOrder(parent: LiveNodeLike, ordered: LiveNodeLike[]): void {
+  const containerEl = parent.containerEl;
+  if (!containerEl) return;
+  if (ordered.length === 0) return;
+  for (const child of ordered) {
+    const el = child.containerEl;
+    if (el) containerEl.appendChild(el);
+  }
+}
+
 function insertChildLike(parent: LiveNodeLike, index: number, child: LiveNodeLike): void {
-  if (typeof parent.insertChild === "function") parent.insertChild(index, child);
-  else if (Array.isArray(parent.children)) {
-    const clamped = Math.max(0, Math.min(parent.children.length, index));
-    parent.children.splice(clamped, 0, child);
-    if (typeof child.setParent === "function") child.setParent(parent);
-    else child.parent = parent;
+  if (typeof parent.insertChild === "function") {
+    parent.insertChild(index, child);
+    return;
+  }
+  if (!Array.isArray(parent.children)) return;
+  const clamped = Math.max(0, Math.min(parent.children.length, index));
+  const next = parent.children[clamped] ?? null;
+  parent.children.splice(clamped, 0, child);
+  setParentLike(child, parent);
+  const containerEl = parent.tabsContainerEl ?? parent.containerEl;
+  const childEl = child.containerEl;
+  if (containerEl && childEl) {
+    const nextEl = next?.containerEl;
+    const before = nextEl && nextEl.parentElement === containerEl ? nextEl : null;
+    if (childEl.parentElement !== containerEl || childEl.nextElementSibling !== before) {
+      containerEl.insertBefore(childEl, before);
+    }
   }
 }
 
 function removeChildLike(parent: LiveNodeLike, child: LiveNodeLike): void {
-  if (typeof parent.removeChild === "function") parent.removeChild(child);
-  else if (Array.isArray(parent.children)) {
-    parent.children = parent.children.filter((item) => item !== child);
-    if (typeof child.setParent === "function") child.setParent(null);
-    else child.parent = null;
+  if (typeof parent.removeChild === "function") {
+    parent.removeChild(child);
+    return;
   }
+  if (!Array.isArray(parent.children)) return;
+  const index = parent.children.indexOf(child);
+  if (index >= 0) parent.children.splice(index, 1);
+  setParentLike(child, null);
+  if (child.containerEl?.parentElement) child.containerEl.remove();
 }
 
-function detachKeepView(leaf: WorkspaceLeaf): void {
+function removeLeafFromParent(leaf: WorkspaceLeaf): void {
   const live = leaf as unknown as LiveNodeLike;
   const parent = live.parent;
   if (!parent) return;
@@ -428,10 +470,10 @@ function preparePlans(
     }
     if (childPlan.kind === "split") {
       const desiredDir = childPlan.desired.direction ?? "horizontal";
-      if (
-        childPlan.live.direction !== desiredDir &&
-        typeof childPlan.live.setDirection === "function"
-      ) {
+      if (childPlan.live.direction !== desiredDir) {
+        if (typeof childPlan.live.setDirection !== "function") {
+          throw new Error("omux: split does not support setDirection");
+        }
         childPlan.live.setDirection(desiredDir);
       }
       preparePlans(childPlan, childPlan.live, workspace, tabsCtor, splitCtor);
@@ -439,30 +481,39 @@ function preparePlans(
   }
 }
 
-function reorderTabLeaves(tabs: LiveNodeLike, ordered: WorkspaceLeaf[]): void {
-  const current = Array.isArray(tabs.children) ? tabs.children.slice() : [];
-  if (current.length === ordered.length && current.every((child, index) => child === (ordered[index] as unknown as LiveNodeLike))) {
+function applyDimension(node: LiveNodeLike, desired: number | undefined, label: string): void {
+  const target = typeof desired === "number" ? desired : null;
+  const current = typeof node.dimension === "number" ? node.dimension : null;
+  const same = current === null
+    ? target === null
+    : target !== null && Math.abs(current - target) < 0.01;
+  if (same) return;
+  if (typeof node.setDimension !== "function") {
+    throw new Error(`omux: ${label} does not support setDimension`);
+  }
+  node.setDimension(target);
+}
+
+function reorderTabLeaves(
+  tabs: LiveNodeLike,
+  ordered: WorkspaceLeaf[],
+  onMovedLeaf?: (leaf: WorkspaceLeaf) => void,
+): void {
+  if (!Array.isArray(tabs.children)) return;
+  const wanted = ordered as unknown as LiveNodeLike[];
+  const current = tabs.children;
+  if (current.length === wanted.length && current.every((child, index) => child === wanted[index])) {
     return;
   }
-  const desired = ordered as unknown as LiveNodeLike[];
-  for (let index = 0; index < desired.length; index += 1) {
-    const target = desired[index];
-    if (!target) continue;
-    const children = tabs.children ?? [];
-    if (children[index] === target) continue;
-    if (children.length > 1 && children.includes(target)) {
-      if (typeof tabs.removeChild === "function") tabs.removeChild(target);
-      else {
-        const existing = children.indexOf(target);
-        if (existing >= 0) children.splice(existing, 1);
-      }
-    }
-    const insertAt = Math.min(index, tabs.children?.length ?? 0);
-    if (typeof tabs.insertChild === "function") tabs.insertChild(insertAt, target);
-    else if (Array.isArray(tabs.children)) {
-      tabs.children.splice(insertAt, 0, target);
-      if (typeof target.setParent === "function") target.setParent(tabs);
-      else target.parent = tabs;
+  // Direct children reorder matches Obsidian's own SortTabs behavior; selection
+  // is restored by leaf identity via selectTab() after all moves are complete.
+  const previous = new Set(tabs.children);
+  tabs.children.splice(0, tabs.children.length, ...wanted);
+  for (const child of wanted) setParentLike(child, tabs);
+  syncChildDomOrder(tabs, wanted);
+  if (onMovedLeaf) {
+    for (const leaf of ordered) {
+      if (previous.has(leaf as unknown as LiveNodeLike)) onMovedLeaf(leaf);
     }
   }
 }
@@ -481,22 +532,13 @@ function cleanupStaleTabHeaders(tabs: LiveNodeLike, leaves: WorkspaceLeaf[]): vo
 }
 
 function reorderChildContainers(parent: LiveNodeLike, ordered: LiveNodeLike[]): void {
-  const current = Array.isArray(parent.children) ? parent.children : [];
-  if (current.length === ordered.length && current.every((child, index) => child === ordered[index])) {
-    return;
-  }
   if (!Array.isArray(parent.children)) return;
+  const same = parent.children.length === ordered.length &&
+    parent.children.every((child, index) => child === ordered[index]);
+  if (same) return;
   parent.children.splice(0, parent.children.length, ...ordered);
-  for (const child of ordered) {
-    if (typeof child.setParent === "function") child.setParent(parent);
-    else child.parent = parent;
-  }
-  const containerEl = parent.containerEl;
-  if (containerEl) {
-    for (const child of ordered) {
-      if (child.containerEl) containerEl.appendChild(child.containerEl);
-    }
-  }
+  for (const child of ordered) setParentLike(child, parent);
+  syncChildDomOrder(parent, ordered);
 }
 
 export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<DesiredLeaf, WorkspaceLeaf>> {
@@ -537,7 +579,10 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
   for (const plan of plans.splits) {
     if (!plan.live) continue;
     const desiredDir = plan.desired.direction ?? "horizontal";
-    if (plan.live !== root && plan.live.direction !== desiredDir && typeof plan.live.setDirection === "function") {
+    if (plan.live !== root && plan.live.direction !== desiredDir) {
+      if (typeof plan.live.setDirection !== "function") {
+        throw new Error("omux: split does not support setDirection");
+      }
       plan.live.setDirection(desiredDir);
     }
   }
@@ -550,17 +595,22 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
     const desiredActual: WorkspaceLeaf[] = [];
     for (const entry of tabsPlan.leaves) {
       let leaf = matched.get(entry.desired);
+      const created = !leaf;
       if (!leaf) {
         const index = tabs.children?.length ?? 0;
         leaf = await options.createLeaf(tabs, index, entry.desired);
         matched.set(entry.desired, leaf);
       }
       desiredActual.push(leaf);
-      const leafParent = (leaf as unknown as LiveNodeLike).parent;
-      if (leafParent !== tabs) {
-        if (oldLiveLeaves.has(leaf)) detachKeepView(leaf);
+      const liveLeaf = leaf as unknown as LiveNodeLike;
+      if (liveLeaf.parent !== tabs) {
+        if (liveLeaf.parent) removeLeafFromParent(leaf);
+        liveLeaf.setDimension?.(null);
         const index = tabs.children?.length ?? 0;
-        insertChildLike(tabs, index, leaf as unknown as LiveNodeLike);
+        insertChildLike(tabs, index, liveLeaf);
+        options.onMovedLeaf?.(leaf);
+      } else if (created) {
+        options.onMovedLeaf?.(leaf);
       }
       if (entry.desired.pinned) {
         try {
@@ -576,7 +626,7 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
       if (isLiveLeaf(child)) {
         const childLeaf = child as unknown as WorkspaceLeaf;
         if (oldLiveLeaves.has(childLeaf) && matchedOldLeaves.has(childLeaf)) {
-          if ((childLeaf as unknown as LiveNodeLike).parent === tabs) detachKeepView(childLeaf);
+          if ((childLeaf as unknown as LiveNodeLike).parent === tabs) removeLeafFromParent(childLeaf);
         } else if (!closedOldLeaves.has(childLeaf)) {
           closedOldLeaves.add(childLeaf);
           try {
@@ -587,19 +637,31 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
         }
       }
     }
-    reorderTabLeaves(tabs, desiredActual);
+    reorderTabLeaves(tabs, desiredActual, options.onMovedLeaf);
     const count = desiredActual.length;
     const desiredCurrent = count > 0
       ? Math.max(0, Math.min(count - 1, typeof tabsPlan.desired.currentTab === "number" ? tabsPlan.desired.currentTab : 0))
       : 0;
+    const selectedLeaf = count > 0 ? desiredActual[desiredCurrent] : undefined;
+    if (selectedLeaf) {
+      if (typeof tabs.selectTab === "function") {
+        tabs.selectTab(selectedLeaf);
+      } else if (typeof tabs.selectTabIndex === "function") {
+        tabs.selectTabIndex(desiredCurrent);
+      } else {
+        throw new Error("omux: workspace tabs do not expose tab selection");
+      }
+    }
     const wantStacked = tabsPlan.desired.stacked === true;
-    if (count > 0 && typeof tabs.isStacked === "boolean" && tabs.isStacked !== wantStacked && typeof tabs.setStacked === "function") {
+    const wasStacked = tabs.isStacked === true;
+    if (wasStacked !== wantStacked) {
+      if (typeof tabs.setStacked !== "function") {
+        throw new Error("omux: workspace tabs do not support setStacked");
+      }
       tabs.setStacked(wantStacked);
     }
-    if (typeof tabs.selectTabIndex === "function") {
-      if ((tabs.currentTab ?? 0) !== desiredCurrent) tabs.selectTabIndex(desiredCurrent);
-    } else if (typeof tabs.currentTab === "number") {
-      tabs.currentTab = desiredCurrent;
+    if (wantStacked && (wasStacked !== wantStacked || tabs.currentTab !== desiredCurrent)) {
+      tabs.scrollIntoView?.(tabs.currentTab ?? desiredCurrent);
     }
     if (typeof tabs.recomputeChildrenDimensions === "function") tabs.recomputeChildrenDimensions();
     else tabs.updateTabDisplay?.();
@@ -654,21 +716,21 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
       .map((child) => child.live)
       .filter((child): child is LiveNodeLike => !!child);
     reorderChildContainers(plan.live, ordered);
-    for (let index = 0; index < plan.children.length; index += 1) {
-      const childPlan = plan.children[index];
-      const childLive = childPlan?.live;
-      if (!childPlan || !childLive) continue;
-      const dimension = nodeDimension(childPlan.desired);
-      if (typeof dimension === "number" && childLive.dimension !== dimension) {
-        childLive.setDimension?.(dimension);
-      }
+    for (const childPlan of plan.children) {
+      const childLive = childPlan.live;
+      if (!childLive) continue;
+      applyDimension(childLive, childPlan.desired.dimension, "layout container");
     }
   }
 
   const direction = desiredDirection(desired, root);
-  if (direction && root.direction !== direction && typeof root.setDirection === "function") {
+  if (direction && root.direction !== direction) {
+    if (typeof root.setDirection !== "function") {
+      throw new Error("omux: root split does not support setDirection");
+    }
     root.setDirection(direction);
   }
+  applyDimension(root, desired.dimension, "root split");
   if (typeof root.recomputeChildrenDimensions === "function") root.recomputeChildrenDimensions();
   if (plans.splits.length > 0 && wasCollapsed === false && rootState.collapsed === true) {
     rootState.expand?.();
@@ -689,6 +751,7 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
     }
   }
   if (loadPromises.length > 0) await Promise.all(loadPromises);
+  requestWorkspaceResize(ws);
 
   return matched;
 }

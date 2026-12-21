@@ -92,6 +92,38 @@ const appended = mod.appendSidebarPane(complex.left, "graph");
 assert.deepEqual(mod.collectSidebarViewTypes(appended), ["file-explorer", "search", "graph"]);
 assert.equal(appended.children[0].currentTab, 2);
 
+
+// Sidebar tree equality includes structure, currentTab, stacked, and dimensions.
+{
+  const presetA = mod.cleanSidebarPreset({
+    left: {
+      type: "split",
+      dimension: 250,
+      children: [{
+        type: "tabs",
+        dimension: 120,
+        stacked: true,
+        currentTab: 1,
+        children: [{ type: "leaf", viewType: "search" }, { type: "leaf", viewType: "outline" }],
+      }],
+    },
+    right: null,
+  });
+  const presetB = mod.deepClone(presetA);
+  assert.equal(mod.sameSidebarPreset(presetA, presetB), true);
+  presetB.left.children[0].currentTab = 0;
+  assert.equal(mod.sameSidebarPreset(presetA, presetB), false);
+  presetB.left.children[0].currentTab = 1;
+  presetB.left.children[0].children.reverse();
+  assert.equal(mod.sameSidebarPreset(presetA, presetB), false);
+  presetB.left.children[0].children.reverse();
+  presetB.left.dimension = 250.004;
+  assert.equal(mod.sameSidebarPreset(presetA, presetB), true);
+  presetB.left.dimension = 251;
+  assert.equal(mod.sameSidebarPreset(presetA, presetB), false);
+  assert.deepEqual(mod.selectedSidebarLeaves(presetA.left).map((leaf) => leaf.viewType), ["outline"]);
+}
+
 // Workspace trees migrate raw Obsidian layouts and serialize back without losing metadata.
 const rawMain = {
   id: "root",
@@ -274,9 +306,10 @@ assert.equal(mod.resolvePickerKeybind("delete", "alt-x").hint, "alt x");
   assert.deepEqual(planned, ["a>b", "b>c"]);
   assert.equal(active, "c");
 }
-// CycleQueue stops processing queued steps when a run fails and reports false.
+// CycleQueue stops processing queued steps when a run fails and reports failure.
 {
   const order = [];
+  const failures = [];
   const queue = new mod.CycleQueue({
     getNames: () => ["a", "b", "c"],
     getActive: () => "a",
@@ -285,8 +318,31 @@ assert.equal(mod.resolvePickerKeybind("delete", "alt-x").hint, "alt x");
       return false;
     },
   });
-  await Promise.all([queue.cycle(1), queue.cycle(1)]);
+  await Promise.all([
+    queue.cycle(1, undefined, (info) => failures.push(info)),
+    queue.cycle(1, undefined, (info) => failures.push(info)),
+  ]);
   assert.deepEqual(order, ["b"], "failed cycle run stops queued steps");
+  assert.deepEqual(failures, [{ target: "b", active: "a" }], "failed cycle reports actual active state");
+}
+// CycleQueue catches thrown run errors and reports failure.
+{
+  const failures = [];
+  const queue = new mod.CycleQueue({
+    getNames: () => ["a", "b"],
+    getActive: () => "a",
+    run: async () => {
+      throw new Error("apply failed");
+    },
+  });
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    await queue.cycle(1, undefined, (info) => failures.push(info));
+  } finally {
+    console.error = originalError;
+  }
+  assert.deepEqual(failures, [{ target: "b", active: "a" }], "thrown cycle error reports failure");
 }
 // deepClone(undefined) stays undefined instead of throwing.
 assert.equal(mod.deepClone(undefined), undefined);

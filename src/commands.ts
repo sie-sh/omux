@@ -12,13 +12,13 @@ export function registerCommands(plugin: OmuxPlugin): void {
     id: "workspace:next",
     name: "Next Workspace",
     hotkeys: [{ modifiers: ["Alt"], key: "P" }],
-    callback: () => void plugin.cycleWorkspace(1),
+    callback: () => void plugin.cycleWorkspace(1).catch((err) => console.error("omux: failed to cycle workspace", err)),
   });
   plugin.addCommand({
     id: "workspace:previous",
     name: "Previous Workspace",
     hotkeys: [{ modifiers: ["Alt"], key: "U" }],
-    callback: () => void plugin.cycleWorkspace(-1),
+    callback: () => void plugin.cycleWorkspace(-1).catch((err) => console.error("omux: failed to cycle workspace", err)),
   });
   plugin.addCommand({
     id: "workspace:recent",
@@ -72,13 +72,13 @@ export function registerCommands(plugin: OmuxPlugin): void {
       id: "sidebar:next",
       name: "Next Sidebar",
       hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "P" }],
-      callback: () => void plugin.cycleSidebar(1),
+      callback: () => void plugin.cycleSidebar(1).catch((err) => console.error("omux: failed to cycle sidebar", err)),
     });
     plugin.addCommand({
       id: "sidebar:previous",
       name: "Previous Sidebar",
       hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "U" }],
-      callback: () => void plugin.cycleSidebar(-1),
+      callback: () => void plugin.cycleSidebar(-1).catch((err) => console.error("omux: failed to cycle sidebar", err)),
     });
     plugin.addCommand({
       id: "pane:open-picker",

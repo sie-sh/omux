@@ -223,14 +223,18 @@ export default class OmuxPlugin extends Plugin {
   }
 
   async cycleWorkspace(delta: number): Promise<void> {
-    await this.workspaces.cycle(delta, (info) =>
-      this.showNavigationHud("workspace", info.target, info.exited),
+    await this.workspaces.cycle(
+      delta,
+      (info) => this.showNavigationHud("workspace", info.target, info.exited),
+      () => this.navigationHud.hide(),
     );
   }
 
   async cycleSidebar(delta: number): Promise<void> {
-    await this.sidebars.cycle(delta, (info) =>
-      this.showNavigationHud("sidebar", info.target, info.exited),
+    await this.sidebars.cycle(
+      delta,
+      (info) => this.showNavigationHud("sidebar", info.target, info.exited),
+      () => this.navigationHud.hide(),
     );
   }
 
@@ -243,6 +247,6 @@ export default class OmuxPlugin extends Plugin {
 
 export { CycleQueue } from "./core/cycle-queue";
 export { PICKER_KEYBIND_CONTROLS, resolvePickerKeybind } from "./core/picker-keybinds";
-export { cleanSidebarPreset, appendSidebarPane, collectSidebarViewTypes, getAvailablePanes } from "./core/sidebars";
+export { cleanSidebarPreset, appendSidebarPane, collectSidebarViewTypes, getAvailablePanes, sameSidebarPreset, selectedSidebarLeaves } from "./core/sidebars";
 export { normalizeWorkspaceTree, serializeWorkspaceTree, collectWorkspaceTabs, collectWorkspaceTabEntries, emptyWorkspaceTree, moveLeafBetweenTrees, resolveActiveLeafId } from "./core/workspaces";
 export { deepClone, swapRecordKeys, uniqueName, nextWorkspaceName } from "./utils";
