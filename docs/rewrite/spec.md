@@ -187,7 +187,7 @@ SidebarCapture = {
 - Leaf: stable `id`, `viewType` only (placement-level).
 - Surface: active tab/leaf metadata per side; `open` when open-state capture is enabled; `width` when width capture is enabled. Sidebar capture does not take keyboard focus away from the main note.
 - Runtime bindings per side: stable leaf ID ↔ live `WorkspaceLeaf`.
-- Deep cache per sidebar leaf: cursor/selection/ephemeral state + DOM scroll snapshots for all leaves, including inactive tabs.
+- Deep cache per sidebar leaf: cursor/selection/ephemeral state + DOM scroll snapshots + native leaf history for all leaves, including inactive tabs.
 - Excludes plugin `viewState`/metrics, file-bound/contextual state, hardcoded pane metadata, pinned, floating/popout leaves, ribbon, plugin localStorage/IndexedDB.
 
 Capture triggers:
