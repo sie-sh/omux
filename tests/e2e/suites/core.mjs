@@ -58,6 +58,26 @@ export async function run(ctx) {
     assert.ok(!after.presets.includes("bench-preset"));
   });
 
+  await time("sidebar: Ctrl+Enter adds a new pane regardless of unique mode", async () => {
+    const result = await actionEval("sidebar.ctrlEnterPane", `
+      const p = app.plugins.plugins.omux;
+      const original = p.sidebars.activePresetName;
+      await p.sidebars.setUniqueSidebarPanes(true);
+      await p.sidebars.create("ctrl-enter-preset");
+      const before = JSON.stringify(p.sidebars.getPreset("ctrl-enter-preset"));
+      p.openAddPaneFlow();
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      const input = document.querySelector(".prompt-input");
+      input?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const after = JSON.stringify(p.sidebars.getPreset("ctrl-enter-preset"));
+      await p.sidebars.delete("ctrl-enter-preset");
+      await p.sidebars.select(original);
+      return { before, after, same: before === after };
+    `);
+    assert.equal(result.same, false, "Ctrl+Enter should add a pane to the active preset");
+  });
+
   await time("picker: opens with entries and closes", async () => {
     await action("picker.open", () => runCommand("omux:go-anywhere:open-picker"));
     const count = await action("picker.waitSuggestions", () => waitFor(async () => {

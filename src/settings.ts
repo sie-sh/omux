@@ -2,15 +2,35 @@ import {
   App,
   Platform,
   PluginSettingTab,
+  Setting,
+  type ButtonComponent,
+  type DropdownComponent,
   type SettingDefinitionItem,
   type SettingGroupItem,
 } from "obsidian";
 import type OmuxPlugin from "./main";
 import {
   PICKER_KEYBIND_CONTROLS,
+  customKeybindId,
+  keybindLabel,
+  makeKeybindSpec,
+  parseCustomKeybind,
+  pickerKeybindChoice,
   resolvePickerKeybind,
   type PickerKeybindAction,
+  type PickerKeybindChoice,
+  type PickerKeybindControl,
+  type PickerKeybindModifier,
+  type PickerKeybindSpec,
 } from "./core/picker-keybinds";
+
+function eventKeyName(key: string): string | null {
+  if (key === " " || key === "Spacebar") return "Space";
+  if (key === "Escape") return null;
+  if (key.length === 1) return key.toUpperCase();
+  if (key === "Control" || key === "Alt" || key === "Shift" || key === "Meta") return null;
+  return key;
+}
 
 const PICKER_KEYBIND_PREFIX = "pickerKeybind.";
 
@@ -30,7 +50,7 @@ export class OmuxSettingTab extends PluginSettingTab {
   getControlValue(key: string): unknown {
     const action = pickerKeybindAction(key);
     if (action) {
-      return resolvePickerKeybind(action, this.plugin.getPickerKeybind(action)).id;
+      return pickerKeybindChoice(action, this.plugin.getPickerKeybind(action));
     }
     switch (key) {
       case "uniqueSidebarPanes":
@@ -73,15 +93,90 @@ export class OmuxSettingTab extends PluginSettingTab {
     }
   }
 
+  private renderPickerKeybind(setting: Setting, control: PickerKeybindControl): void {
+    const stored = this.plugin.getPickerKeybind(control.action);
+    let choice = pickerKeybindChoice(control.action, stored);
+    let customSpec: PickerKeybindSpec =
+      parseCustomKeybind(stored) ??
+      resolvePickerKeybind(control.action, stored).specs[0] ??
+      makeKeybindSpec([], "E");
+    let listening = false;
+    let keyButton: ButtonComponent | null = null;
+    let keyDownListener: ((evt: KeyboardEvent) => void) | null = null;
+
+    const stopListening = () => {
+      if (!listening) return;
+      listening = false;
+      if (keyDownListener) document.removeEventListener("keydown", keyDownListener, true);
+      keyDownListener = null;
+      keyButton?.buttonEl.classList.remove("is-listening");
+      keyButton?.setButtonText(keybindLabel(customSpec));
+    };
+
+    const startListening = () => {
+      if (!keyButton) return;
+      if (listening) {
+        stopListening();
+        return;
+      }
+      listening = true;
+      keyButton.buttonEl.classList.add("is-listening");
+      keyButton.setButtonText("Press keys…");
+      keyDownListener = (evt: KeyboardEvent) => {
+        if (!listening) return;
+        if (evt.key === "Escape") {
+          evt.preventDefault();
+          evt.stopPropagation();
+          stopListening();
+          return;
+        }
+        const key = eventKeyName(evt.key);
+        if (!key) return;
+        evt.preventDefault();
+        evt.stopPropagation();
+        const modifiers: PickerKeybindModifier[] = [];
+        if (evt.ctrlKey) modifiers.push("Ctrl");
+        if (evt.altKey) modifiers.push("Alt");
+        if (evt.shiftKey) modifiers.push("Shift");
+        if (evt.metaKey) modifiers.push("Meta");
+        stopListening();
+        customSpec = makeKeybindSpec(modifiers, key);
+        keyButton?.setButtonText(keybindLabel(customSpec));
+        void this.plugin.setPickerKeybind(control.action, customKeybindId(customSpec));
+      };
+      document.addEventListener("keydown", keyDownListener, true);
+    };
+
+    setting.addButton((button) => {
+      keyButton = button;
+      button.setButtonText(keybindLabel(customSpec));
+      button.buttonEl.classList.add("omux-keybind-picker");
+      button.buttonEl.style.display = choice === "custom" ? "" : "none";
+      button.buttonEl.addEventListener("blur", stopListening);
+      button.onClick(startListening);
+    });
+
+    setting.addDropdown((dropdown: DropdownComponent) => {
+      dropdown.addOptions({ default: "Default", ctrl: "Ctrl", custom: "Custom >" });
+      dropdown.setValue(choice);
+      dropdown.onChange(async (value) => {
+        choice = value as PickerKeybindChoice;
+        if (keyButton) keyButton.buttonEl.style.display = choice === "custom" ? "" : "none";
+        stopListening();
+        if (choice === "custom") {
+          await this.plugin.setPickerKeybind(control.action, customKeybindId(customSpec));
+        } else {
+          await this.plugin.setPickerKeybind(control.action, choice);
+        }
+      });
+    });
+  }
+
   getSettingDefinitions(): SettingDefinitionItem[] {
     const keybindItems: SettingGroupItem[] = PICKER_KEYBIND_CONTROLS.map((control) => ({
       name: control.name,
       desc: control.description,
-      control: {
-        type: "dropdown" as const,
-        key: `${PICKER_KEYBIND_PREFIX}${control.action}`,
-        options: Object.fromEntries(control.options.map((option) => [option.id, option.label])),
-      },
+      render: (setting) => this.renderPickerKeybind(setting, control),
     }));
 
     return [
@@ -120,7 +215,7 @@ export class OmuxSettingTab extends PluginSettingTab {
       },
       {
         type: "page",
-        name: "Keybinds",
+        name: "Picker keybinds",
         desc: "Sort, rename, delete, and reorder bindings for the picker.",
         items: keybindItems,
       },

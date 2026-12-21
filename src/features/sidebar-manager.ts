@@ -695,6 +695,12 @@ export class SidebarManager {
     });
   }
 
+  async spawnPane(type: string): Promise<void> {
+    if (Platform.isMobile) return;
+    const side = this.getOrderedSides()[0] ?? "right";
+    await this.addPane(side, type);
+  }
+
   async pickOrFocusPane(type: string): Promise<boolean> {
     if (Platform.isMobile) return false;
     return this.runExclusive(async () => {

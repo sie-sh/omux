@@ -218,6 +218,16 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   }
 
   private handleKeyDown(evt: KeyboardEvent): void {
+    if (evt.key === "Enter" && (evt.ctrlKey || evt.metaKey) && !evt.altKey && !evt.shiftKey) {
+      const item = this.getSelectedItem();
+      if (item?.kind === "availablePane" && item.pane && this.currentMode() === "panePicker") {
+        evt.preventDefault();
+        evt.stopPropagation();
+        this.close();
+        if (!Platform.isMobile) void this.plugin.sidebars.spawnPane(item.pane.type);
+      }
+      return;
+    }
     if (evt.ctrlKey || evt.metaKey || evt.altKey || evt.shiftKey) return;
     if (evt.key !== "Backspace" || this.inputEl.value !== "" || this.modeStack.length === 0) return;
     evt.preventDefault();
@@ -316,6 +326,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     if (mode === "panePicker") {
       this.setInstructions([
         { command: "↵", purpose: "add pane" },
+        { command: "Ctrl+↵", purpose: "new pane" },
         { command: sortHint, purpose: `sort: ${this.sortMode}` },
         { command: moveHint, purpose: "reorder" },
         { command: "esc", purpose: "cancel" },
