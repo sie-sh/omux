@@ -8,7 +8,7 @@ import type {
   SurfaceLayout,
 } from "../types";
 import { deepClone, hasOwn, swapRecordKeys, uniqueName } from "../core/utils";
-import { moveNeighbor, type MovePosition } from "../core/order";
+import { swapNeighbor, type SwapDirection } from "../core/order";
 import { collectLeaves } from "../core/tree";
 import {
   appendSidebarPane,
@@ -530,10 +530,10 @@ export class SidebarManager {
     });
   }
 
-  async moveActive(position: MovePosition): Promise<boolean> {
+  async swapActive(direction: SwapDirection): Promise<boolean> {
     if (Platform.isMobile) return false;
     const name = this.activePresetName;
-    const neighbor = moveNeighbor(this.presetNames, name, position);
+    const neighbor = swapNeighbor(this.presetNames, name, direction);
     if (!neighbor || neighbor === name) return false;
     return this.reorderPreset(name, neighbor);
   }

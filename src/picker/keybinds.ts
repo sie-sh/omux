@@ -1,4 +1,4 @@
-export type PickerKeybindAction = "sort" | "rename" | "delete" | "moveUp" | "moveDown";
+export type PickerKeybindAction = "sort" | "rename" | "delete" | "swapNext" | "swapPrevious";
 
 export type PickerKeybindModifier = "Alt" | "Ctrl" | "Shift" | "Meta";
 
@@ -134,27 +134,27 @@ export const PICKER_KEYBIND_CONTROLS: PickerKeybindControl[] = [
     ],
   },
   {
-    action: "moveUp",
-    name: "Move Up",
-    description: "Move the selected item up (tabs move across workspaces).",
-    defaultOptionId: "alt-up",
-    ctrlOptionId: "ctrl-up",
-    options: [
-      { id: "alt-up", label: "Alt+↑", hint: "alt ↑", specs: [{ modifiers: ["Alt"], key: "ArrowUp", hint: "alt ↑" }] },
-      { id: "ctrl-up", label: "Ctrl+↑", hint: "ctrl ↑", specs: [{ modifiers: ["Ctrl"], key: "ArrowUp", hint: "ctrl ↑" }] },
-      { id: "ctrl-shift-up", label: "Ctrl+Shift+↑", hint: "ctrl shift ↑", specs: [{ modifiers: ["Ctrl", "Shift"], key: "ArrowUp", hint: "ctrl shift ↑" }] },
-    ],
-  },
-  {
-    action: "moveDown",
-    name: "Move Down",
-    description: "Move the selected item down (tabs move across workspaces).",
+    action: "swapNext",
+    name: "Swap Next",
+    description: "Swap the selected item with the next one (tabs move across workspaces).",
     defaultOptionId: "alt-down",
     ctrlOptionId: "ctrl-down",
     options: [
       { id: "alt-down", label: "Alt+↓", hint: "alt ↓", specs: [{ modifiers: ["Alt"], key: "ArrowDown", hint: "alt ↓" }] },
       { id: "ctrl-down", label: "Ctrl+↓", hint: "ctrl ↓", specs: [{ modifiers: ["Ctrl"], key: "ArrowDown", hint: "ctrl ↓" }] },
       { id: "ctrl-shift-down", label: "Ctrl+Shift+↓", hint: "ctrl shift ↓", specs: [{ modifiers: ["Ctrl", "Shift"], key: "ArrowDown", hint: "ctrl shift ↓" }] },
+    ],
+  },
+  {
+    action: "swapPrevious",
+    name: "Swap Previous",
+    description: "Swap the selected item with the previous one (tabs move across workspaces).",
+    defaultOptionId: "alt-up",
+    ctrlOptionId: "ctrl-up",
+    options: [
+      { id: "alt-up", label: "Alt+↑", hint: "alt ↑", specs: [{ modifiers: ["Alt"], key: "ArrowUp", hint: "alt ↑" }] },
+      { id: "ctrl-up", label: "Ctrl+↑", hint: "ctrl ↑", specs: [{ modifiers: ["Ctrl"], key: "ArrowUp", hint: "ctrl ↑" }] },
+      { id: "ctrl-shift-up", label: "Ctrl+Shift+↑", hint: "ctrl shift ↑", specs: [{ modifiers: ["Ctrl", "Shift"], key: "ArrowUp", hint: "ctrl shift ↑" }] },
     ],
   },
 ];

@@ -520,24 +520,24 @@ export default class OmuxPlugin extends Plugin {
     }
   }
 
-  async moveWorkspace(position: "next" | "last"): Promise<void> {
-    const moved = await this.workspaces.moveActive(position);
+  async swapWorkspace(direction: "next" | "previous"): Promise<void> {
+    const moved = await this.workspaces.swapActive(direction);
     if (!moved || !this.getNavigationHudEnabled()) return;
     this.navigationHud.showReorder({
       kind: "workspace",
       current: this.workspaces.activeName,
       names: this.workspaces.names,
-    });
+    }, direction === "next" ? 1 : -1);
   }
 
-  async moveSidebar(position: "next" | "last"): Promise<void> {
-    const moved = await this.sidebars.moveActive(position);
+  async swapSidebar(direction: "next" | "previous"): Promise<void> {
+    const moved = await this.sidebars.swapActive(direction);
     if (!moved || !this.getNavigationHudEnabled()) return;
     this.navigationHud.showReorder({
       kind: "sidebar",
       current: this.sidebars.activePresetName,
       names: this.sidebars.presetNames,
-    });
+    }, direction === "next" ? 1 : -1);
   }
 
   async cycleWorkspace(delta: number): Promise<void> {

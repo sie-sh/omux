@@ -167,31 +167,19 @@ export function createSettingsSchema(plugin: OmuxPlugin): SettingsSchema {
     definitions: [
       {
         type: "group",
+        heading: "General",
+        items: generalItems,
+      },
+      {
+        type: "group",
         heading: "Sidebar",
         visible: !Platform.isMobile,
         items: sidebarItems,
       },
       {
         type: "group",
-        heading: "General",
-        items: generalItems,
-      },
-      {
-        type: "group",
         heading: "Customization",
         items: [
-          {
-            type: "page",
-            name: "Picker keybinds",
-            desc: "Sort, rename, delete, and reorder bindings for the picker.",
-            items: keybindItems,
-          },
-          {
-            type: "page",
-            name: "Picker symbols",
-            desc: "Customize the symbols that open picker modes.",
-            items: symbolItems,
-          },
           {
             type: "page",
             name: "Command actions",
@@ -203,6 +191,18 @@ export function createSettingsSchema(plugin: OmuxPlugin): SettingsSchema {
             name: "Ribbon items",
             desc: "Choose which picker actions appear in the Obsidian ribbon.",
             items: ribbonItems,
+          },
+          {
+            type: "page",
+            name: "Picker keybinds",
+            desc: "Sort, rename, delete, and swap bindings for the picker.",
+            items: keybindItems,
+          },
+          {
+            type: "page",
+            name: "Picker symbols",
+            desc: "Customize the symbols that open picker modes.",
+            items: symbolItems,
           },
         ],
       },

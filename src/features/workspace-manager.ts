@@ -1,7 +1,7 @@
 import { Notice } from "obsidian";
 import type { OmuxData, WorkspaceItem, WorkspaceTab } from "../types";
 import { deepClone, hasOwn, nextWorkspaceName, swapRecordKeys } from "../core/utils";
-import { moveNeighbor, type MovePosition } from "../core/order";
+import { swapNeighbor, type SwapDirection } from "../core/order";
 import {
   canonicalizeWorkspaceItem,
   collectWorkspaceTabEntries,
@@ -493,9 +493,9 @@ export class WorkspaceManager {
     return true;
   }
 
-  async moveActive(position: MovePosition): Promise<boolean> {
+  async swapActive(direction: SwapDirection): Promise<boolean> {
     const name = this.activeName;
-    const neighbor = moveNeighbor(this.names, name, position);
+    const neighbor = swapNeighbor(this.names, name, direction);
     if (!neighbor || neighbor === name) return false;
     return this.reorder(name, neighbor);
   }

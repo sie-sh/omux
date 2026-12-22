@@ -29,7 +29,9 @@ describe("settings normalization", () => {
       ribbonItems: { all: false, workspace: true, unknown: true },
     });
     expect(settings.pickerSymbols).toEqual({ workspace: "^", actions: ">" });
-    expect(settings.commandActions).toEqual({ "workspace:move": true, "workspace:next": false });
+    expect(settings.commandActions).toEqual({ "workspace:swap": true, "workspace:next": false });
     expect(settings.ribbonItems).toEqual({ all: false, workspace: true });
+    expect(normalizeSettings({ pickerKeybinds: { moveUp: "ctrl-up", moveDown: "alt-down" } }).pickerKeybinds)
+      .toEqual({ swapPrevious: "ctrl-up", swapNext: "alt-down" });
   });
 });

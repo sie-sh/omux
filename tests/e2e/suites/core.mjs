@@ -175,21 +175,21 @@ export async function run(ctx) {
     assert.ok(result.pickerText.includes("loading..."), `picker loading text: ${result.pickerText}`);
   });
 
-  await time("commands: toggles default and move workspace/sidebar order", async () => {
+  await time("commands: toggles default and swap workspace/sidebar order", async () => {
     const result = await actionEval("commands.toggles", `
       const p = app.plugins.plugins.omux;
       const before = {
-        moveNextEnabled: p.getCommandActionEnabled("workspace:move-next"),
-        moveLastEnabled: p.getCommandActionEnabled("workspace:move-last"),
-        sidebarMoveNextEnabled: p.getCommandActionEnabled("sidebar:move-next"),
-        sidebarMoveLastEnabled: p.getCommandActionEnabled("sidebar:move-last"),
-        moveNextRegistered: !!app.commands.commands["omux:workspace:move-next"],
+        moveNextEnabled: p.getCommandActionEnabled("workspace:swap-next"),
+        moveLastEnabled: p.getCommandActionEnabled("workspace:swap-previous"),
+        sidebarMoveNextEnabled: p.getCommandActionEnabled("sidebar:swap-next"),
+        sidebarMoveLastEnabled: p.getCommandActionEnabled("sidebar:swap-previous"),
+        moveNextRegistered: !!app.commands.commands["omux:workspace:swap-next"],
         nextRegistered: !!app.commands.commands["omux:workspace:next"],
       };
-      await p.setCommandActionEnabled("workspace:move-next", true);
+      await p.setCommandActionEnabled("workspace:swap-next", true);
       const enabled = {
-        enabled: p.getCommandActionEnabled("workspace:move-next"),
-        registered: !!app.commands.commands["omux:workspace:move-next"],
+        enabled: p.getCommandActionEnabled("workspace:swap-next"),
+        registered: !!app.commands.commands["omux:workspace:swap-next"],
       };
       await p.setCommandActionEnabled("workspace:next", false);
       const disabled = {
@@ -197,22 +197,24 @@ export async function run(ctx) {
         registered: !!app.commands.commands["omux:workspace:next"],
       };
       await p.setCommandActionEnabled("workspace:next", true);
-      await p.setCommandActionEnabled("workspace:move-next", false);
+      await p.setCommandActionEnabled("workspace:swap-next", false);
 
       const workspacesBefore = p.workspaces.names.slice();
       const activeWorkspace = p.workspaces.activeName;
-      await p.workspaces.moveActive("last");
+      const workspaceIndex = workspacesBefore.indexOf(activeWorkspace);
+      await p.workspaces.swapActive("next");
       const workspacesAfter = p.workspaces.names.slice();
       const presetsBefore = p.sidebars.presetNames.slice();
       const activePreset = p.sidebars.activePresetName;
-      await p.sidebars.moveActive("next");
+      const presetIndex = presetsBefore.indexOf(activePreset);
+      await p.sidebars.swapActive("previous");
       const presetsAfter = p.sidebars.presetNames.slice();
       return {
         before,
         enabled,
         disabled,
-        workspaceMoved: workspacesAfter[workspacesAfter.length - 1] === activeWorkspace,
-        presetMoved: presetsAfter.indexOf(activePreset) === Math.min(presetsBefore.indexOf(activePreset) + 1, presetsAfter.length - 1),
+        workspaceMoved: workspacesAfter.indexOf(activeWorkspace) === Math.min(workspaceIndex + 1, workspacesAfter.length - 1),
+        presetMoved: presetsAfter.indexOf(activePreset) === Math.max(presetIndex - 1, 0),
       };
     `);
     assert.equal(result.before.moveNextEnabled, false);

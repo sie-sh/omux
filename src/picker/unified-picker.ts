@@ -129,11 +129,11 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       case "delete":
         this.deleteSelected();
         return;
-      case "moveUp":
-        this.moveSelected(-1);
+      case "swapNext":
+        this.swapSelected(1);
         return;
-      case "moveDown":
-        this.moveSelected(1);
+      case "swapPrevious":
+        this.swapSelected(-1);
         return;
     }
   }
@@ -322,9 +322,9 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     return resolvePickerKeybind(action, this.plugin.getPickerKeybind(action)).hint;
   }
 
-  private moveHint(): string {
-    const up = this.keybindHint("moveUp");
-    const down = this.keybindHint("moveDown");
+  private swapHint(): string {
+    const up = this.keybindHint("swapPrevious");
+    const down = this.keybindHint("swapNext");
     if (up.endsWith("↑") && down.endsWith("↓") && up.slice(0, -1) === down.slice(0, -1)) {
       return `${up.slice(0, -1)}↑↓`;
     }
@@ -334,14 +334,14 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   private updateInstructions(): void {
     const mode = this.currentMode();
     const sortHint = this.keybindHint("sort");
-    const moveHint = this.moveHint();
+    const swapHint = this.swapHint();
     const renameHint = this.keybindHint("rename");
     const deleteHint = this.keybindHint("delete");
     if (mode === "base") {
       this.setInstructions([
         { command: "↵", purpose: "open" },
         { command: sortHint, purpose: `sort: ${this.sortMode}` },
-        { command: moveHint, purpose: "reorder" },
+        { command: swapHint, purpose: "swap" },
         { command: renameHint, purpose: "rename" },
         { command: deleteHint, purpose: "delete" },
         { command: "esc", purpose: "cancel" },
@@ -353,7 +353,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
         { command: "↵", purpose: "add pane" },
         { command: "Ctrl+↵", purpose: "new pane" },
         { command: sortHint, purpose: `sort: ${this.sortMode}` },
-        { command: moveHint, purpose: "reorder" },
+        { command: swapHint, purpose: "swap" },
         { command: "esc", purpose: "cancel" },
       ]);
       return;
@@ -362,7 +362,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       this.setInstructions([
         { command: "↵", purpose: "open tab" },
         { command: sortHint, purpose: `sort: ${this.sortMode}` },
-        { command: moveHint, purpose: "reorder" },
+        { command: swapHint, purpose: "swap" },
         { command: deleteHint, purpose: "close tab" },
         { command: "esc", purpose: "cancel" },
       ]);
@@ -374,7 +374,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       this.setInstructions([
         { command: "↵", purpose: "switch or create" },
         { command: sortHint, purpose: `sort: ${this.sortMode}` },
-        { command: moveHint, purpose: "reorder" },
+        { command: swapHint, purpose: "swap" },
         { command: renameHint, purpose: "rename" },
         { command: deleteHint, purpose: "delete" },
         { command: "esc", purpose: "cancel" },
@@ -670,7 +670,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     else chooser.selectedItem = index;
   }
 
-  private moveSelected(delta: number): void {
+  private swapSelected(delta: number): void {
     const item = this.getSelectedItem();
     if (!item || this.sortMode === "alphabetical") return;
     if (item.kind === "tab") {

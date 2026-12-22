@@ -1,7 +1,7 @@
-export type MovePosition = "next" | "last";
+export type SwapDirection = "next" | "previous";
 
-export function moveNeighbor(names: readonly string[], active: string, position: MovePosition): string | undefined {
+export function swapNeighbor(names: readonly string[], active: string, direction: SwapDirection): string | undefined {
   const index = names.indexOf(active);
   if (index < 0) return undefined;
-  return position === "next" ? names[index + 1] : names[names.length - 1];
+  return direction === "next" ? names[index + 1] : names[index - 1];
 }

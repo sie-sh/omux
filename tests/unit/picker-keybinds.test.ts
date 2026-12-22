@@ -13,8 +13,8 @@ describe("picker keybinds", () => {
   test("resolves default, ctrl, and custom choices", () => {
     expect(resolvePickerKeybind("sort", "default").label).toBe("Alt+E");
     expect(resolvePickerKeybind("sort", "ctrl").label).toBe("Ctrl+E");
-    expect(resolvePickerKeybind("moveUp", "default").label).toBe("Alt+↑");
-    expect(resolvePickerKeybind("moveUp", "ctrl").label).toBe("Ctrl+↑");
+    expect(resolvePickerKeybind("swapPrevious", "default").label).toBe("Alt+↑");
+    expect(resolvePickerKeybind("swapPrevious", "ctrl").label).toBe("Ctrl+↑");
     expect(pickerKeybindChoice("sort", "alt-e")).toBe("default");
     expect(pickerKeybindChoice("sort", "ctrl-e")).toBe("ctrl");
     expect(pickerKeybindChoice("sort", "custom:...")).toBe("custom");

@@ -14,19 +14,26 @@ export interface CommandActionDefinition {
 
 export const COMMAND_ACTIONS: CommandActionDefinition[] = [
   {
+    id: "go-anywhere:open-picker",
+    name: "Open…",
+    description: "Open the all picker.",
+    category: "general",
+    defaultEnabled: true,
+  },
+  {
+    id: "commands",
+    name: "Commands…",
+    description: "Open the Omux actions picker.",
+    category: "general",
+    defaultEnabled: true,
+  },
+  {
     id: "workspace:open-picker",
     name: "Open Workspace…",
     description: "Open the workspace picker.",
     category: "workspace",
     defaultEnabled: true,
     hotkeys: [{ modifiers: ["Alt"], key: "Y" }],
-  },
-  {
-    id: "tab:open-picker",
-    name: "Open Tab…",
-    description: "Open the individual tab picker.",
-    category: "workspace",
-    defaultEnabled: true,
   },
   {
     id: "workspace:next",
@@ -45,25 +52,25 @@ export const COMMAND_ACTIONS: CommandActionDefinition[] = [
     hotkeys: [{ modifiers: ["Alt"], key: "U" }],
   },
   {
-    id: "workspace:move-next",
-    name: "Move Workspace Next",
-    description: "Move the active workspace one step later in cycle order.",
-    category: "workspace",
-    defaultEnabled: false,
-  },
-  {
-    id: "workspace:move-last",
-    name: "Move Workspace Last",
-    description: "Move the active workspace to the end of cycle order.",
-    category: "workspace",
-    defaultEnabled: false,
-  },
-  {
     id: "workspace:recent",
     name: "Recent Workspace",
     description: "Switch to the most recent other workspace.",
     category: "workspace",
     defaultEnabled: true,
+  },
+  {
+    id: "workspace:swap-next",
+    name: "Swap Workspace Next",
+    description: "Swap the active workspace with the next workspace in cycle order.",
+    category: "workspace",
+    defaultEnabled: false,
+  },
+  {
+    id: "workspace:swap-previous",
+    name: "Swap Workspace Previous",
+    description: "Swap the active workspace with the previous workspace in cycle order.",
+    category: "workspace",
+    defaultEnabled: false,
   },
   {
     id: "workspace:new",
@@ -88,6 +95,13 @@ export const COMMAND_ACTIONS: CommandActionDefinition[] = [
     defaultEnabled: true,
   },
   {
+    id: "tab:open-picker",
+    name: "Open Tab…",
+    description: "Open the individual tab picker.",
+    category: "workspace",
+    defaultEnabled: true,
+  },
+  {
     id: "workspace:move-tab",
     name: "Move Tab to Workspace…",
     description: "Move the current tab to another workspace.",
@@ -102,14 +116,6 @@ export const COMMAND_ACTIONS: CommandActionDefinition[] = [
     defaultEnabled: true,
     desktopOnly: true,
     hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "Y" }],
-  },
-  {
-    id: "sidebar:new",
-    name: "New Sidebar Preset…",
-    description: "Create a new sidebar preset.",
-    category: "sidebar",
-    defaultEnabled: true,
-    desktopOnly: true,
   },
   {
     id: "sidebar:next",
@@ -130,19 +136,27 @@ export const COMMAND_ACTIONS: CommandActionDefinition[] = [
     hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "U" }],
   },
   {
-    id: "sidebar:move-next",
-    name: "Move Sidebar Next",
-    description: "Move the active sidebar preset one step later in cycle order.",
+    id: "sidebar:swap-next",
+    name: "Swap Sidebar Next",
+    description: "Swap the active sidebar preset with the next preset in cycle order.",
     category: "sidebar",
     defaultEnabled: false,
     desktopOnly: true,
   },
   {
-    id: "sidebar:move-last",
-    name: "Move Sidebar Last",
-    description: "Move the active sidebar preset to the end of cycle order.",
+    id: "sidebar:swap-previous",
+    name: "Swap Sidebar Previous",
+    description: "Swap the active sidebar preset with the previous preset in cycle order.",
     category: "sidebar",
     defaultEnabled: false,
+    desktopOnly: true,
+  },
+  {
+    id: "sidebar:new",
+    name: "New Sidebar Preset…",
+    description: "Create a new sidebar preset.",
+    category: "sidebar",
+    defaultEnabled: true,
     desktopOnly: true,
   },
   {
@@ -152,20 +166,6 @@ export const COMMAND_ACTIONS: CommandActionDefinition[] = [
     category: "sidebar",
     defaultEnabled: true,
     desktopOnly: true,
-  },
-  {
-    id: "go-anywhere:open-picker",
-    name: "Open…",
-    description: "Open the all picker.",
-    category: "general",
-    defaultEnabled: true,
-  },
-  {
-    id: "commands",
-    name: "Commands…",
-    description: "Open the Omux actions picker.",
-    category: "general",
-    defaultEnabled: true,
   },
 ];
 
@@ -180,19 +180,19 @@ export interface CommandActionToggle {
 
 const GROUPED_TOGGLES: Array<Omit<CommandActionToggle, "actionIds"> & { ids: string[] }> = [
   {
-    id: "workspace:move",
-    name: "Move Workspace Next / Last",
-    description: "Enable moving the active workspace one step later or to the end.",
+    id: "workspace:swap",
+    name: "Swap Workspace Next / Previous",
+    description: "Enable swapping the active workspace with the next or previous workspace in cycle order.",
     defaultEnabled: false,
-    ids: ["workspace:move-next", "workspace:move-last"],
+    ids: ["workspace:swap-next", "workspace:swap-previous"],
   },
   {
-    id: "sidebar:move",
-    name: "Move Sidebar Next / Last",
-    description: "Enable moving the active sidebar preset one step later or to the end.",
+    id: "sidebar:swap",
+    name: "Swap Sidebar Next / Previous",
+    description: "Enable swapping the active sidebar preset with the next or previous preset in cycle order.",
     defaultEnabled: false,
     desktopOnly: true,
-    ids: ["sidebar:move-next", "sidebar:move-last"],
+    ids: ["sidebar:swap-next", "sidebar:swap-previous"],
   },
 ];
 
