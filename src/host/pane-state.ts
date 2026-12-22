@@ -9,10 +9,35 @@ export interface DomScrollSnapshot {
   left: number;
 }
 
+export interface FileExplorerPaneState {
+  expandedFolders: string[];
+  scrollTop: number;
+  scrollLeft: number;
+}
+
 export interface CapturedPaneState {
   ephemeral: Record<string, unknown> | null;
   scrolls: DomScrollSnapshot[];
   history?: LeafHistoryState;
+  fileExplorer?: FileExplorerPaneState;
+}
+
+interface FileExplorerItemLike {
+  collapsible?: boolean;
+  collapsed?: boolean;
+  setCollapsed?: (collapsed: boolean, animate?: boolean) => unknown;
+}
+
+interface FileExplorerViewLike {
+  ready?: boolean;
+  fileItems?: Record<string, FileExplorerItemLike>;
+  navFileContainerEl?: Element;
+  tree?: {
+    infinityScroll?: {
+      updateVirtualDisplay?: (top: number) => void;
+      compute?: () => void;
+    };
+  };
 }
 
 const DYNAMIC_CLASS = /^(is-|has-)|^mod-(active|focused|cta|hovered|selected|dragging|being-dragged|loaded)$/;
@@ -50,6 +75,80 @@ function normalizeHistoryList(value: unknown): Record<string, unknown>[] {
   return value
     .filter((entry): entry is Record<string, unknown> => !!entry && typeof entry === "object" && !Array.isArray(entry))
     .map((entry) => deepClone(entry));
+}
+
+function leafViewType(leaf: WorkspaceLeaf): string {
+  const view = leaf.view as unknown as { getViewType?: () => string } | undefined;
+  if (typeof view?.getViewType === "function") return view.getViewType();
+  const state = leaf.getViewState?.();
+  return typeof state?.type === "string" ? state.type : "";
+}
+
+function fileExplorerScrollEl(leaf: WorkspaceLeaf, view: FileExplorerViewLike): Element | null {
+  if (view.navFileContainerEl) return view.navFileContainerEl;
+  const root = (leaf as unknown as { containerEl?: Element }).containerEl;
+  return root?.querySelector(".nav-files-container") ?? null;
+}
+
+function captureFileExplorerState(leaf: WorkspaceLeaf): FileExplorerPaneState | null {
+  if (leafViewType(leaf) !== "file-explorer") return null;
+  const view = leaf.view as unknown as FileExplorerViewLike;
+  if (!view || view.ready === false) return null;
+  const items = view.fileItems;
+  if (!items || typeof items !== "object" || Array.isArray(items)) return null;
+  const expandedFolders: string[] = [];
+  for (const [path, item] of Object.entries(items)) {
+    if (path && item?.collapsible === true && item.collapsed === false) expandedFolders.push(path);
+  }
+  const scrollEl = fileExplorerScrollEl(leaf, view) as { scrollTop?: number; scrollLeft?: number } | null;
+  return {
+    expandedFolders,
+    scrollTop: typeof scrollEl?.scrollTop === "number" ? scrollEl.scrollTop : 0,
+    scrollLeft: typeof scrollEl?.scrollLeft === "number" ? scrollEl.scrollLeft : 0,
+  };
+}
+
+function restoreFileExplorerState(leaf: WorkspaceLeaf, captured: FileExplorerPaneState): void {
+  const apply = (): void => {
+    if (leafViewType(leaf) !== "file-explorer") return;
+    const view = leaf.view as unknown as FileExplorerViewLike;
+    if (!view) return;
+    const items = view.fileItems;
+    if (items && typeof items === "object" && !Array.isArray(items)) {
+      const expanded = new Set(captured.expandedFolders);
+      for (const [path, item] of Object.entries(items)) {
+        if (!path || !item || item.collapsible !== true || typeof item.setCollapsed !== "function") continue;
+        const collapsed = !expanded.has(path);
+        if (item.collapsed === collapsed) continue;
+        try {
+          const result = item.setCollapsed(collapsed, false);
+          if (result && typeof (result as Promise<void>).catch === "function") {
+            (result as Promise<void>).catch(() => undefined);
+          }
+        } catch {
+          // Ignore folders that cannot be toggled while the explorer is updating.
+        }
+      }
+    }
+    const scrollEl = fileExplorerScrollEl(leaf, view) as { scrollTop?: number; scrollLeft?: number } | null;
+    if (scrollEl) {
+      try {
+        scrollEl.scrollTop = captured.scrollTop;
+        scrollEl.scrollLeft = captured.scrollLeft;
+      } catch {
+        // Read-only scroll containers are ignored.
+      }
+    }
+    try {
+      view.tree?.infinityScroll?.updateVirtualDisplay?.(captured.scrollTop);
+      view.tree?.infinityScroll?.compute?.();
+    } catch {
+      // Virtualized explorer refreshes are best-effort.
+    }
+  };
+  apply();
+  window.setTimeout(apply, 0);
+  window.setTimeout(apply, 80);
 }
 
 export function captureLeafHistory(leaf: WorkspaceLeaf): LeafHistoryState | null {
@@ -118,8 +217,14 @@ export function capturePaneState(leaf: WorkspaceLeaf): CapturedPaneState | null 
     }
   }
   const history = captureLeafHistory(leaf);
-  if (!ephemeral && scrolls.length === 0 && !history) return null;
-  return { ephemeral, scrolls, ...(history ? { history } : {}) };
+  const fileExplorer = captureFileExplorerState(leaf);
+  if (!ephemeral && scrolls.length === 0 && !history && !fileExplorer) return null;
+  return {
+    ephemeral,
+    scrolls,
+    ...(history ? { history } : {}),
+    ...(fileExplorer ? { fileExplorer } : {}),
+  };
 }
 
 export function restorePaneScrolls(leaf: WorkspaceLeaf, captured: CapturedPaneState): void {
@@ -183,5 +288,6 @@ export function restorePaneState(leaf: WorkspaceLeaf, captured: CapturedPaneStat
       console.error("omux: failed to restore pane state", err);
     }
   }
+  if (captured.fileExplorer) restoreFileExplorerState(leaf, captured.fileExplorer);
   restorePaneScrolls(leaf, captured);
 }

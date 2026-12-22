@@ -121,6 +121,7 @@ type CapturedPaneState = {
 - Session-only, shared by both domains, keyed by stable leaf ID.
 - Rekey on rename/move; never merge outgoing item state into incoming slots.
 - Captures/restores cursor/selection and DOM scroll snapshots. Native per-leaf navigation history is captured from `leaf.history` (`backHistory`/`forwardHistory`) and restored with `history.deserialize()`; history is session-only in this cache, never persisted to `data.json`.
+- Native File explorer panes additionally capture expanded folder paths and `.nav-files-container` scroll in the same cache; restore toggles folder items and refreshes Obsidian's virtualized tree scroll.
 - Deferred-load rule: `reconcileTree` loads the current leaf of each tabs group after reconcile by default (`loadDeferred` default `true`); the focused main leaf is loaded and awaited before activation. Apply wraps mutations with `.app-container.no-transition` and keeps it for 500ms to suppress tab-row transitions.
 
 ## Persistence and migration

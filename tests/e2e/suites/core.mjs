@@ -104,6 +104,67 @@ export async function run(ctx) {
     assert.equal(result.traceEntries, 0, "sidebar-open tracing should be idle when debug logging is off");
   });
 
+  await time("sidebar: file explorer preserves scroll and folder expansion", async () => {
+    const result = await actionEval("sidebar.fileExplorerState", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const vault = app.vault;
+      const original = p.sidebars.activePresetName;
+      for (const folder of ["OmuxStateA", "OmuxStateB"]) {
+        if (!vault.getAbstractFileByPath(folder)) await vault.createFolder(folder);
+      }
+      if (!vault.getAbstractFileByPath("OmuxStateA/inside.md")) await vault.create("OmuxStateA/inside.md", "inside");
+      for (let i = 0; i < 30; i += 1) {
+        const path = "OmuxStateScroll-" + i + ".md";
+        if (!vault.getAbstractFileByPath(path)) await vault.create(path, "scroll");
+      }
+      await p.sidebars.create("file-explorer-state");
+      await p.sidebars.addPane("left", "file-explorer");
+      await wait(350);
+      const findView = () => {
+        const leaves = app.workspace.getLeavesOfType("file-explorer");
+        const leaf = leaves.find((item) => item.getRoot() === app.workspace.leftSplit || item.getRoot() === app.workspace.rightSplit) ?? leaves[0];
+        return leaf?.view;
+      };
+      const first = findView();
+      const items = first?.fileItems ?? {};
+      await items["OmuxStateA"]?.setCollapsed?.(false, false);
+      await items["OmuxStateB"]?.setCollapsed?.(true, false);
+      await wait(150);
+      const nav = first?.navFileContainerEl ?? first?.containerEl?.querySelector(".nav-files-container");
+      if (nav && nav.scrollHeight > nav.clientHeight) {
+        nav.scrollTop = Math.min(24, nav.scrollHeight - nav.clientHeight);
+      }
+      await wait(80);
+      const expected = {
+        alphaExpanded: items["OmuxStateA"]?.collapsed === false,
+        betaCollapsed: items["OmuxStateB"]?.collapsed === true,
+        scrollTop: nav?.scrollTop ?? 0,
+      };
+      await p.sidebars.select(original);
+      await wait(180);
+      await p.sidebars.select("file-explorer-state");
+      await wait(500);
+      const second = findView();
+      const items2 = second?.fileItems ?? {};
+      const nav2 = second?.navFileContainerEl ?? second?.containerEl?.querySelector(".nav-files-container");
+      const observed = {
+        alphaExpanded: items2["OmuxStateA"]?.collapsed === false,
+        betaCollapsed: items2["OmuxStateB"]?.collapsed === true,
+        scrollTop: nav2?.scrollTop ?? -1,
+      };
+      await p.sidebars.delete("file-explorer-state");
+      await p.sidebars.select(original);
+      return { expected, observed };
+    `);
+    assert.equal(result.expected.alphaExpanded, true);
+    assert.equal(result.expected.betaCollapsed, true);
+    assert.ok(result.expected.scrollTop > 0, `expected scroll position: ${JSON.stringify(result.expected)}`);
+    assert.equal(result.observed.alphaExpanded, true);
+    assert.equal(result.observed.betaCollapsed, true);
+    assert.equal(result.observed.scrollTop, result.expected.scrollTop);
+  });
+
   await time("sidebar actions: rename and close commands update presets", async () => {
     const result = await actionEval("sidebar.actions", `
       const p = app.plugins.plugins.omux;
