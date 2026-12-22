@@ -139,6 +139,29 @@ export async function run(ctx) {
     await sleep(150);
   });
 
+  await time("picker: base mode adds unselectable Workspaces and Sidebar headings", async () => {
+    const result = await actionEval("picker.baseHeadings", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      p.openAllPicker();
+      await wait(90);
+      const modal = Array.from(document.querySelectorAll(".modal-container")).at(-1);
+      const headings = Array.from(modal?.querySelectorAll(".omux-action-group-row") ?? []).map((el) => el.textContent ?? "");
+      const selectableHeadings = Array.from(modal?.querySelectorAll(".omux-action-group-row") ?? [])
+        .some((el) => el.classList.contains("suggestion-item") || !!el.closest(".suggestion-item"));
+      const input = modal?.querySelector(".prompt-input");
+      const query = p.workspaces.names[0] ?? "";
+      input.value = query;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(90);
+      const searchHeadings = Array.from(modal?.querySelectorAll(".omux-action-group-row") ?? []).map((el) => el.textContent ?? "");
+      return { headings, selectableHeadings, searchHeadings };
+    `);
+    assert.deepEqual(result.headings, ["Workspaces", "Sidebar"]);
+    assert.equal(result.selectableHeadings, false);
+    assert.deepEqual(result.searchHeadings, ["Workspaces"]);
+  });
+
   await time("panes: built-in available and preset rows resolve icons", async () => {
     const result = await actionEval("panes.icons", `
       const p = app.plugins.plugins.omux;

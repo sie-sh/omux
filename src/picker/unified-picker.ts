@@ -524,6 +524,29 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     return out;
   }
 
+  private baseSuggestions(query: string): FuzzyMatch<PickItem>[] {
+    const all = this.buildItems();
+    const matches = query.trim().length === 0
+      ? all.map((item) => ({ item, match: { score: 0, matches: [] } }))
+      : super.getSuggestions(query);
+    const order = new Map(all.map((item, index) => [this.itemKey(item), index]));
+    matches.sort((a, b) =>
+      (order.get(this.itemKey(a.item)) ?? Number.MAX_SAFE_INTEGER) -
+      (order.get(this.itemKey(b.item)) ?? Number.MAX_SAFE_INTEGER));
+    let lastSection: "Workspaces" | "Sidebar" | undefined;
+    return matches.map((match) => {
+      const kind = match.item.kind;
+      const section = kind === "workspace" || kind === "tab"
+        ? "Workspaces"
+        : kind === "preset" || kind === "pane"
+          ? "Sidebar"
+          : undefined;
+      if (!section || section === lastSection) return match;
+      lastSection = section;
+      return { ...match, item: { ...match.item, groupHeading: section } };
+    });
+  }
+
   private tabSuggestions(query: string): FuzzyMatch<PickItem>[] {
     const all = this.tabItems();
     const matches = query.trim().length === 0
@@ -616,6 +639,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     if (!this.plugin.isReady()) return [];
     if (this.currentMode() === "actions") return this.actionSuggestions(query);
     if (this.currentMode() === "tabs") return this.tabSuggestions(query);
+    if (this.currentMode() === "base") return this.baseSuggestions(query);
     const typed = query.trim();
     const matches = super.getSuggestions(query);
     if (!typed || !this.canCreateInMode(typed)) return matches;
@@ -681,6 +705,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       const isWorkspace = item.kind === "workspace";
       const name = isWorkspace ? item.workspaceName ?? item.label : item.presetName ?? item.label;
       if (mode === "base") {
+        this.insertGroupHeading(el, item.groupHeading);
         el.addClass("omux-go-row");
         el.style.paddingLeft = "8px";
         const icon = el.createSpan({ cls: "omux-go-icon" });
@@ -722,6 +747,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       return;
     }
     if (item.kind === "pane") {
+      this.insertGroupHeading(el, item.groupHeading);
       el.addClass("omux-go-row", "omux-go-sidebar-pane");
       el.style.paddingLeft = `${8 + (item.indent ?? 1) * 18}px`;
       const icon = el.createSpan({ cls: "omux-go-icon" });

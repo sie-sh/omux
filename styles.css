@@ -101,7 +101,6 @@
 }
 
 .omux-navigation-hud-row.is-exited {
-  text-decoration: line-through;
   opacity: 0.6;
 }
 
