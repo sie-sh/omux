@@ -310,6 +310,44 @@ export async function run(ctx) {
     assert.ok(result.rowIconClass.includes(result.liveIcon), `render icon class: ${result.rowIconClass}`);
   });
 
+  await time("picker: row icons are vertically centered with labels", async () => {
+    const result = await actionEval("picker.iconCenter", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      p.openAllPicker();
+      await wait(90);
+      const modal = Array.from(document.querySelectorAll(".modal-container")).at(-1);
+      const rows = Array.from(modal?.querySelectorAll(".omux-go-row, .omux-pane-row") ?? [])
+        .filter((row) => row.querySelector(".omux-go-icon svg"));
+      const samples = rows.slice(0, 16).map((row) => {
+        const icon = row.querySelector(".omux-go-icon");
+        const svg = icon?.querySelector("svg");
+        const label = row.querySelector(".omux-go-label") ??
+          Array.from(row.querySelectorAll("span")).find((el) => !el.classList.contains("omux-go-icon"));
+        const iconRect = icon?.getBoundingClientRect();
+        const labelRect = label?.getBoundingClientRect();
+        return {
+          alignItems: icon ? getComputedStyle(icon).alignItems : "",
+          svgDisplay: svg ? getComputedStyle(svg).display : "",
+          delta: iconRect && labelRect
+            ? Math.abs((iconRect.top + iconRect.height / 2) - (labelRect.top + labelRect.height / 2))
+            : 99,
+        };
+      });
+      modal?.querySelector(".modal-close-button")?.click();
+      await wait(80);
+      return {
+        count: rows.length,
+        centered: samples.every((sample) => sample.alignItems === "center" && sample.delta <= 1),
+        svgBlock: samples.every((sample) => sample.svgDisplay === "block"),
+        maxDelta: Math.max(0, ...samples.map((sample) => sample.delta)),
+      };
+    `);
+    assert.ok(result.count > 0, "expected picker rows with icons");
+    assert.equal(result.centered, true, `max icon center delta: ${result.maxDelta}`);
+    assert.equal(result.svgBlock, true);
+  });
+
   await time("hud: revolver animation on first and repeat cycles", async () => {
     const result = await actionEval("hud.cycle", `
       const p = app.plugins.plugins.omux;

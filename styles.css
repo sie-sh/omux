@@ -195,6 +195,18 @@
   gap: 8px;
 }
 
+.omux-go-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  line-height: 1;
+}
+
+.omux-go-icon svg {
+  display: block;
+}
+
 .omux-action-group-row {
   padding-left: 8px;
   color: var(--text-muted);
