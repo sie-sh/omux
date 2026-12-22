@@ -12,7 +12,7 @@ import { canonicalizeWorkspaceItem } from "./workspaces";
 import { defaultOmuxSettings, normalizeSettings } from "../settings/model";
 
 export { defaultOmuxSettings };
-export const OMUX_DATA_VERSION = 3;
+export const OMUX_DATA_VERSION = 4;
 
 function stringList(raw: unknown): string[] | undefined {
   if (!Array.isArray(raw)) return undefined;
@@ -94,9 +94,14 @@ function migrateToV3(state: Record<string, unknown>): void {
   state.settings = normalizeSettings(state.settings);
 }
 
+function migrateToV4(state: Record<string, unknown>): void {
+  state.settings = normalizeSettings(state.settings);
+}
+
 const MIGRATIONS: Record<number, (state: Record<string, unknown>) => void> = {
   2: migrateToV2,
   3: migrateToV3,
+  4: migrateToV4,
 };
 
 export function migrateOmuxData(raw: unknown): OmuxData {
@@ -122,6 +127,7 @@ export function migrateOmuxData(raw: unknown): OmuxData {
   } else if (!state.settings) {
     state.settings = defaultOmuxSettings();
   }
+  state.settings = normalizeSettings(state.settings);
   state.version = OMUX_DATA_VERSION;
   return state as unknown as OmuxData;
 }
