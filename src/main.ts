@@ -317,6 +317,10 @@ export default class OmuxPlugin extends Plugin {
     new UnifiedPickerModal(this, { initialModes: ["sidebarOnly"] }).open();
   }
 
+  openTabPicker(): void {
+    new UnifiedPickerModal(this, { initialModes: ["workspace", "tabPicker"] }).open();
+  }
+
   openNewSidebarPresetModal(): void {
     new NameModal(this.app, {
       title: "New sidebar preset",

@@ -25,6 +25,14 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     run: (plugin) => plugin.openWorkspacePicker(),
   },
   {
+    id: "tab:open-picker",
+    name: "Open Tab…",
+    description: "Open the individual tab picker.",
+    category: "workspace",
+    defaultEnabled: true,
+    run: (plugin) => plugin.openTabPicker(),
+  },
+  {
     id: "workspace:next",
     name: "Next Workspace",
     description: "Switch to the next workspace in cycle order.",

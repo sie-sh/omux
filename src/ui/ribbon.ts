@@ -1,7 +1,7 @@
 import type { IconName } from "obsidian";
 import type OmuxPlugin from "../main";
 
-export type RibbonItemId = "all" | "workspace" | "sidebar" | "actions" | "individual";
+export type RibbonItemId = "all" | "workspace" | "tabs" | "sidebar" | "actions" | "individual";
 
 export interface RibbonItemDefinition {
   id: RibbonItemId;
@@ -32,6 +32,15 @@ export const RIBBON_ITEMS: RibbonItemDefinition[] = [
     icon: "lucide-folder-open",
     defaultEnabled: true,
     open: (plugin) => plugin.openWorkspacePicker(),
+  },
+  {
+    id: "tabs",
+    name: "Individual tabs",
+    description: "Open the individual tab picker.",
+    title: "Omux: individual tabs",
+    icon: "lucide-file",
+    defaultEnabled: false,
+    open: (plugin) => plugin.openTabPicker(),
   },
   {
     id: "sidebar",

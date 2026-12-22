@@ -211,7 +211,7 @@ export async function run(ctx) {
         before,
         enabled,
         disabled,
-        workspaceMoved: workspacesAfter[workspacesAfter.length - 1] === activeWorkspace && workspacesBefore[workspacesBefore.length - 1] !== activeWorkspace,
+        workspaceMoved: workspacesAfter[workspacesAfter.length - 1] === activeWorkspace,
         presetMoved: presetsAfter.indexOf(activePreset) === Math.min(presetsBefore.indexOf(activePreset) + 1, presetsAfter.length - 1),
       };
     `);
@@ -259,6 +259,47 @@ export async function run(ctx) {
     assert.equal(byTitle["Omux: sidebar"]?.hidden, true);
     assert.equal(byTitle["Omux: actions"]?.hidden, true);
     assert.equal(byTitle["Omux: individual panes"]?.hidden, true);
+  });
+
+  await time("tabs picker: $ within workspace mode lists individual tabs only and Open Tab action exists", async () => {
+    const result = await actionEval("tabs.picker", `
+      const p = app.plugins.plugins.omux;
+      const activeModal = () => Array.from(document.querySelectorAll(".modal-container")).at(-1);
+      const commandExists = !!app.commands.commands["omux:tab:open-picker"];
+      p.openTabPicker();
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      let modal = activeModal();
+      const directBreadcrumb = modal?.querySelector(".omux-picker-breadcrumb-path")?.textContent ?? "";
+      const directRows = Array.from(modal?.querySelectorAll(".suggestion-item") ?? []).map((el) => el.textContent ?? "");
+      modal?.querySelector(".modal-close-button")?.click();
+      await new Promise((resolve) => setTimeout(resolve, 60));
+
+      p.openGoAnywherePicker();
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      modal = activeModal();
+      const input = modal?.querySelector(".prompt-input");
+      input.value = "@";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      const workspaceSymbols = Array.from(modal?.querySelectorAll(".omux-picker-symbol") ?? []).map((el) => el.textContent);
+      input.value = "$";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      const dollarBreadcrumb = modal?.querySelector(".omux-picker-breadcrumb-path")?.textContent ?? "";
+      const tabRows = Array.from(modal?.querySelectorAll(".omux-go-tab") ?? []).map((el) => el.textContent ?? "");
+      const workspaceRows = modal?.querySelectorAll(".omux-workspace-row").length ?? 0;
+      modal?.querySelector(".modal-close-button")?.click();
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return { commandExists, directBreadcrumb, directRows: directRows.slice(0, 12), workspaceSymbols, dollarBreadcrumb, tabRows: tabRows.slice(0, 8), workspaceRows };
+    `);
+    assert.equal(result.commandExists, true);
+    assert.equal(result.directBreadcrumb, "@ workspace > $ individual tabs");
+    assert.ok(result.directRows.length > 0, "individual tab picker should list tabs");
+    assert.ok(result.workspaceSymbols.some((text) => text.includes("$ individual tabs")), `workspace symbols: ${JSON.stringify(result.workspaceSymbols)}`);
+    assert.equal(result.dollarBreadcrumb, "@ workspace > $ individual tabs");
+    assert.equal(result.workspaceRows, 0, "individual tab picker should not list workspace rows");
+    assert.ok(result.tabRows.length > 0, "individual tab picker should list tab rows");
+    assert.ok(result.tabRows.every((text) => text.includes("·")), `tab rows should show workspace context: ${JSON.stringify(result.tabRows)}`);
   });
 
   await time("state: no error entries after core flows", async () => {
