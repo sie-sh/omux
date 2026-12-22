@@ -90,6 +90,7 @@ Workspace layout includes split direction, nested splits, tab groups, `currentTa
 - `CycleQueue` serializes workspace and sidebar Next/Previous hits, stops queued steps after a failed run, and drives immediate HUD updates with failure retraction.
 - Manager save chains continue after a failed save while propagating the error to the caller.
 - `.obsidian/workspaces.json` is mirrored from the live layout snapshot plus each serialized workspace tree. Mirror write failures are logged and do not undo saved plugin state.
+- Startup restores the main workspace and sidebars before one deferred commit (`WorkspaceManager.commitInitialize`) saves `data.json` and writes the native workspace mirror. The sidebar restore remains an authoritative reconcile and prunes live leaves not represented by the active preset; do not skip it when the stored preset matches.
 - `data.json` carries `version`; all persisted updates are versioned migrations in `src/core/migration.ts` and are idempotent.
 
 Related: [Reconciler](reconciler.md), [Obsidian interop](interop.md), [Development and testing](development.md), [Obsidian API support](../research/obsidian-api-support.md).

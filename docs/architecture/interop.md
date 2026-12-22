@@ -5,6 +5,7 @@ All private/unofficial Obsidian access is confined to host modules.
 - `WorkspaceInterop` owns scoped `setActiveLeaf` suppression, the post-apply focus guard, native sidebar collapse/expand hooks, resize requests, and global-search interception.
 - `probeSidebarCapabilities` classifies every used API as public or unofficial and reports presence at runtime. The API boundary is documented in [Obsidian API support](../research/obsidian-api-support.md).
 - Public methods are wrapped only where needed to observe behavior Obsidian does not emit events for, notably `WorkspaceSidedock.collapse()`/`expand()` and global search. Wrappers restore originals and check identity before restoring.
+- Sidebar-open tracing wraps the workspace leaf-creation methods only for diagnostics; it is gated by debug logging so disabled runs skip stack capture, tree scans, and session-log writes. It observes opens and does not perform the preset prune.
 
 ## Focus guard
 

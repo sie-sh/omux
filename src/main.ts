@@ -213,7 +213,6 @@ export default class OmuxPlugin extends Plugin {
   }
 
   private async initialize(): Promise<void> {
-    const hadDataFile = await this.dataFileExists();
     let loaded: unknown = null;
     let corrupt = false;
     try {
@@ -222,7 +221,7 @@ export default class OmuxPlugin extends Plugin {
       corrupt = true;
       logError("lifecycle", "loadData failed", () => ({ error: String(err) }));
     }
-    if (!corrupt && loaded === null && hadDataFile) {
+    if (!corrupt && loaded === null && await this.dataFileExists()) {
       corrupt = true;
       logError("lifecycle", "data file exists but could not be parsed");
     }
@@ -240,29 +239,24 @@ export default class OmuxPlugin extends Plugin {
         migrated = { version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() };
       }
     }
-    const storedVersion = loaded && typeof loaded === "object" && !Array.isArray(loaded) && "version" in loaded && typeof (loaded as { version?: unknown }).version === "number"
-      ? (loaded as { version: number }).version
-      : 0;
     this.state = migrated;
     setDebugLogging(this.state.settings?.debugLogging === true);
     this.commandController?.sync();
     this.ribbonController?.sync();
-    if (!corrupt && storedVersion !== OMUX_DATA_VERSION) {
-      try {
-        await this.persistData();
-      } catch (err) {
-        reportError("Failed to save migrated Omux data.", "lifecycle", "migration save failed", { error: String(err) });
-      }
-    }
     try {
-      await this.workspaces.initialize();
+      await this.workspaces.initialize({ deferCommit: true });
     } catch (err) {
       reportError("Failed to initialize workspaces.", "lifecycle", "workspace initialize failed", { error: String(err) });
     }
     try {
-      await this.sidebars.initialize();
+      await this.sidebars.initialize({ deferCommit: true });
     } catch (err) {
       reportError("Failed to initialize sidebar presets.", "lifecycle", "sidebar initialize failed", { error: String(err) });
+    }
+    try {
+      await this.workspaces.commitInitialize();
+    } catch (err) {
+      reportError("Failed to save Omux startup state.", "lifecycle", "startup save failed", { error: String(err) });
     }
     this.markReady();
     this.statusBar.setup();

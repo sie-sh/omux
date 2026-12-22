@@ -78,6 +78,32 @@ export async function run(ctx) {
     assert.equal(result.same, false, "Ctrl+Enter should add a pane to the active preset");
   });
 
+  await time("sidebar: restore prunes extra live panes", async () => {
+    const result = await actionEval("sidebar.prune", `
+      const p = app.plugins.plugins.omux;
+      const ws = app.workspace;
+      const views = p.sidebars.getPresetViews(p.sidebars.activePresetName);
+      const existing = new Set([...views.left, ...views.right]);
+      const registry = app.viewRegistry?.viewByType ?? {};
+      const candidate = ["file-explorer", "search", "bookmarks", "backlinks", "outgoing-link", "tag", "outline"]
+        .find((type) => registry[type] && !existing.has(type));
+      if (!candidate) return { skipped: true };
+      const before = ws.getLeavesOfType(candidate).length;
+      await ws.ensureSideLeaf(candidate, "right", { active: false });
+      const withExtra = ws.getLeavesOfType(candidate).length;
+      await p.sidebars.initialize({ deferCommit: true });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const after = ws.getLeavesOfType(candidate).length;
+      const traceEntries = JSON.parse(p.getErrorBundle()).entries.filter((entry) => entry.event === "sidebar-open").length;
+      return { skipped: false, before, withExtra, after, traceEntries };
+    `);
+    assert.equal(result.skipped, false, "fixture should have an unused sidebar view");
+    assert.equal(result.before, 0);
+    assert.equal(result.withExtra, 1);
+    assert.equal(result.after, 0, "restoring the preset should prune the extra sidebar leaf");
+    assert.equal(result.traceEntries, 0, "sidebar-open tracing should be idle when debug logging is off");
+  });
+
   await time("sidebar actions: rename and close commands update presets", async () => {
     const result = await actionEval("sidebar.actions", `
       const p = app.plugins.plugins.omux;
@@ -184,11 +210,11 @@ export async function run(ctx) {
         p.navigationHud.hide();
         p.openWorkspacePicker();
         await new Promise((resolve) => setTimeout(resolve, 50));
-        const pickerText = Array.from(document.querySelectorAll(".suggestion-item"))
-          .map((el) => el.textContent)
-          .join("|");
+        const modal = Array.from(document.querySelectorAll(".modal-container")).at(-1);
+        const pickerText = modal?.textContent ?? "";
+        const pickerRows = modal?.querySelectorAll(".suggestion-item").length ?? 0;
         document.querySelector(".modal-close-button")?.click();
-        return { hudVisible, hudText, pickerText };
+        return { hudVisible, hudText, pickerText, pickerRows };
       } finally {
         p.initialized = wasReady;
         p.navigationHud.hide();
@@ -196,7 +222,8 @@ export async function run(ctx) {
     `);
     assert.equal(result.hudVisible, true);
     assert.equal(result.hudText, "loading...");
-    assert.ok(result.pickerText.includes("loading..."), `picker loading text: ${result.pickerText}`);
+    assert.equal(result.pickerRows, 0, "picker should not render selectable rows while loading");
+    assert.ok(result.pickerText.includes("Loading..."), `picker loading text: ${result.pickerText}`);
   });
 
   await time("commands: toggles default and swap workspace/sidebar order", async () => {

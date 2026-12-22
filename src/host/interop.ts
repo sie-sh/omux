@@ -169,8 +169,9 @@ export class WorkspaceInterop {
       const hadOwn = Object.prototype.hasOwnProperty.call(ws, method);
       const interop = this;
       const wrapped = function (this: unknown, ...args: unknown[]): unknown {
+        if (!logger.isDebugEnabled()) return Reflect.apply(original, this, args);
         const nested = traceDepth > 0;
-        const stack = captureStack();
+        const stack = nested ? "" : captureStack();
         const before = nested ? new Set<string>() : interop.sidebarLeafIds();
         traceDepth += 1;
         let result: unknown;

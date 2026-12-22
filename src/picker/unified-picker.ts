@@ -43,8 +43,7 @@ type ItemKind =
   | "newWorkspace"
   | "newPreset"
   | "createWorkspace"
-  | "createPreset"
-  | "loading";
+  | "createPreset";
 
 interface PickItem {
   kind: ItemKind;
@@ -107,7 +106,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     this.modeStack = [...(options.initialModes ?? [])];
     this.moveTab = options.moveTab === true;
     this.setPlaceholder("Go anywhere…");
-    this.emptyStateText = plugin.isReady() ? "No workspaces" : "loading...";
+    this.emptyStateText = plugin.isReady() ? "No workspaces" : "Loading...";
     this.registerScopeKeys();
     this.updateInstructions();
   }
@@ -320,7 +319,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   }
 
   private emptyStateForMode(): string {
-    if (!this.plugin.isReady()) return "loading...";
+    if (!this.plugin.isReady()) return "Loading...";
     const mode = this.currentMode();
     if (mode === "spaces" && this.moveTab) return "No other spaces";
     if (mode === "actions") return "No actions";
@@ -588,7 +587,6 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
 
   private itemKey(item: PickItem): string {
     switch (item.kind) {
-      case "loading": return "loading";
       case "workspace": case "newWorkspace": case "createWorkspace":
         return `${item.kind}:${item.workspaceName ?? item.label}`;
       case "tab": return `tab:${item.tabId ?? `${item.workspaceName ?? ""}:${item.tabIndex ?? -1}`}`;
@@ -608,9 +606,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   }
 
   getSuggestions(query: string): FuzzyMatch<PickItem>[] {
-    if (!this.plugin.isReady()) {
-      return [{ item: { kind: "loading", label: "loading..." }, match: { score: 0, matches: [] } }];
-    }
+    if (!this.plugin.isReady()) return [];
     if (this.currentMode() === "actions") return this.actionSuggestions(query);
     if (this.currentMode() === "tabs") return this.tabSuggestions(query);
     const typed = query.trim();
@@ -650,11 +646,6 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   renderSuggestion(match: FuzzyMatch<PickItem>, el: HTMLElement): void {
     const item = match.item;
     const mode = this.currentMode();
-    if (item.kind === "loading") {
-      el.addClass("omux-loading-row");
-      el.createSpan({ text: item.label });
-      return;
-    }
     if (item.kind === "createWorkspace" || item.kind === "createPreset") {
       el.addClass("omux-create-row");
       el.createSpan({ cls: "omux-create-label", text: item.label });
@@ -857,8 +848,6 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
 
   onChooseItem(item: PickItem): void {
     switch (item.kind) {
-      case "loading":
-        return;
       case "workspace": {
         const name = item.workspaceName ?? item.label;
         this.close();

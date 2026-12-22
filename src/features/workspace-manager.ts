@@ -141,7 +141,7 @@ export class WorkspaceManager {
     return item;
   }
 
-  async initialize(): Promise<void> {
+  async initialize(options: { deferCommit?: boolean } = {}): Promise<void> {
     const state = this.getState();
     debugLog("workspace", "initialize", () => ({ active: state.workspaces?.active ?? "" }));
     if (!state.workspaces || Object.keys(state.workspaces.items).length === 0) {
@@ -169,7 +169,6 @@ export class WorkspaceManager {
         : names[0] ?? "default";
       state.workspaces = { active, items };
       state.workspaces.recent = this.recentNames;
-      await this.persist();
     }
     const ws = state.workspaces;
     if (!ws) return;
@@ -189,6 +188,11 @@ export class WorkspaceManager {
         this.loading = false;
       }
     }
+    if (options.deferCommit) return;
+    await this.commitInitialize();
+  }
+
+  async commitInitialize(): Promise<void> {
     await this.persist();
     await this.writeNativeCopy();
     this.onChange();

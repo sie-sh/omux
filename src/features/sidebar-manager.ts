@@ -283,7 +283,7 @@ export class SidebarManager {
     return bindings;
   }
 
-  async initialize(): Promise<void> {
+  async initialize(options: { deferCommit?: boolean } = {}): Promise<void> {
     const state = this.getState();
     debugLog("sidebar", "initialize", () => ({ mobile: Platform.isMobile }));
     if (Platform.isMobile) {
@@ -296,14 +296,14 @@ export class SidebarManager {
           recent: state.sidebars?.recent,
           mobile: current.preset,
         };
-        await this.persist();
+        if (!options.deferCommit) await this.persist();
         return;
       }
       this.bindings = this.bindLiveToTarget(existing, current);
       await this.applyPresetObject(existing, "mobile").catch((err) => {
         reportError("Failed to restore mobile sidebar preset.", "sidebar", "initialize mobile failed", { error: String(err) });
       });
-      await this.persist();
+      if (!options.deferCommit) await this.persist();
       this.onChange();
       return;
     }
@@ -316,7 +316,7 @@ export class SidebarManager {
         recent: [name],
         ...(state.sidebars?.mobile ? { mobile: state.sidebars.mobile } : {}),
       };
-      await this.persist();
+      if (!options.deferCommit) await this.persist();
       this.onChange();
       return;
     }
@@ -332,7 +332,7 @@ export class SidebarManager {
       }
       this.touchPresetRecent(active);
     }
-    await this.persist();
+    if (!options.deferCommit) await this.persist();
     this.onChange();
   }
 
