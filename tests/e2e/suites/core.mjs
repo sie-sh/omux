@@ -423,18 +423,14 @@ export async function run(ctx) {
       const hudStyle = hud ? getComputedStyle(hud) : null;
       const ghostStyle = ghost ? getComputedStyle(ghost) : null;
       const enteringStyle = entering ? getComputedStyle(entering) : null;
-      const overlays = Array.from(hud?.querySelectorAll(".omux-navigation-hud-order-overlay") ?? []);
-      const overlayLayer = hud?.querySelector(".omux-navigation-hud-orders");
-      const overlayLayerStyle = overlayLayer ? getComputedStyle(overlayLayer) : null;
+      const tape = hud?.querySelector(".omux-navigation-hud-order-tape");
+      const tapeStyle = tape ? getComputedStyle(tape) : null;
+      const tapeItems = Array.from(hud?.querySelectorAll(".omux-navigation-hud-order-tape-item") ?? []);
       const currentRowOrder = current?.querySelector(".omux-navigation-hud-order");
       const currentRowOrderStyle = currentRowOrder ? getComputedStyle(currentRowOrder) : null;
       const ghostOrderStyle = ghost?.querySelector(".omux-navigation-hud-order")
         ? getComputedStyle(ghost.querySelector(".omux-navigation-hud-order"))
         : null;
-      const ghostOverlay = overlays.find((el) => el.classList.contains("is-ghost"));
-      const enteringOverlay = overlays.find((el) => el.classList.contains("is-entering"));
-      const ghostOverlayStyle = ghostOverlay ? getComputedStyle(ghostOverlay) : null;
-      const enteringOverlayStyle = enteringOverlay ? getComputedStyle(enteringOverlay) : null;
       const tokens = {
         titleColor: titleStyle?.color === probeStyle.color,
         titleSize: titleStyle?.fontSize === probeStyle.fontSize,
@@ -458,20 +454,21 @@ export async function run(ctx) {
         enteringOrder: orderOf(entering),
         trackAnimating: !!hud?.querySelector(".omux-navigation-hud-track")?.classList.contains("is-animating"),
         previousHidden: previous?.style.visibility ?? "",
-        overlayCount: overlays.length,
-        overlayTexts: overlays.map((el) => el.textContent ?? ""),
-        overlayZ: overlayLayerStyle?.zIndex ?? "",
+        tapeAnimated: !!tape?.classList.contains("is-animating"),
+        tapeItemCount: tapeItems.length,
+        tapeTexts: tapeItems.map((el) => el.textContent ?? ""),
+        tapeTransform: tape?.style.transform ?? "",
+        tapeTransition: tapeStyle?.transitionProperty ?? "",
+        tapeZ: tapeStyle?.zIndex ?? "",
         currentRowOrderHidden: currentRowOrderStyle?.visibility === "hidden",
         ghostRowOrderHidden: ghostOrderStyle?.visibility === "hidden",
-        ghostOverlayTransition: ghostOverlayStyle?.transitionProperty ?? "",
-        enteringOverlayTransition: enteringOverlayStyle?.transitionProperty ?? "",
         targetName: names[1],
+        scopeCount: names.length,
       };
       await wait(360);
       const after = {
         ghostGone: !hud?.querySelector(".omux-navigation-hud-swap-ghost"),
-        overlaysGone: !hud?.querySelector(".omux-navigation-hud-order-overlay"),
-        swapLayerGone: !hud?.querySelector(".omux-navigation-hud-orders"),
+        tapeGone: !hud?.querySelector(".omux-navigation-hud-order-tape"),
         swappingClass: !!hud?.classList.contains("is-swapping"),
         currentRowOrderVisible: current?.querySelector(".omux-navigation-hud-order")
           ? getComputedStyle(current.querySelector(".omux-navigation-hud-order")).visibility === "visible"
@@ -482,9 +479,15 @@ export async function run(ctx) {
         enteringTransformCleared: entering?.style.transform === "",
       };
       await p.swapWorkspace("previous");
+      const reverseTape = hud?.querySelector(".omux-navigation-hud-order-tape");
+      const reverse = {
+        tapeTransform: reverseTape?.style.transform ?? "",
+        tapeTexts: Array.from(hud?.querySelectorAll(".omux-navigation-hud-order-tape-item") ?? [])
+          .map((el) => el.textContent ?? ""),
+      };
       p.navigationHud.hide();
       await p.workspaces.load(original);
-      return { immediate, after, tokens, selected: names[0] };
+      return { immediate, after, reverse, tokens, selected: names[0] };
     `);
     assert.equal(result.immediate.title, "Swap · Space");
     assert.equal(result.immediate.current, result.selected);
@@ -497,17 +500,20 @@ export async function run(ctx) {
     assert.equal(result.immediate.enteringClass, true);
     assert.equal(result.immediate.trackAnimating, false);
     assert.equal(result.immediate.previousHidden, "hidden");
-    assert.equal(result.immediate.overlayCount, 3);
-    assert.ok(result.immediate.overlayTexts.includes(result.immediate.currentOrder));
-    assert.ok(result.immediate.overlayTexts.includes(result.immediate.previousOrder));
-    assert.ok(result.immediate.overlayTexts.includes(result.immediate.enteringOrder));
-    assert.ok(Number(result.immediate.overlayZ) > Number(result.tokens.currentZ ?? 0), "overlay should sit above rows");
+    assert.equal(result.immediate.tapeAnimated, true);
+    assert.equal(result.immediate.tapeItemCount, 4);
+    assert.equal(result.immediate.tapeTexts[0], `${result.immediate.scopeCount}.`);
+    assert.equal(result.immediate.tapeTexts[1], result.immediate.previousOrder);
+    assert.equal(result.immediate.tapeTexts[2], result.immediate.currentOrder);
+    assert.equal(result.immediate.tapeTexts[3], result.immediate.enteringOrder);
+    assert.ok(result.immediate.tapeTransform.startsWith("translateY(-"), `tape transform: ${result.immediate.tapeTransform}`);
+    assert.ok(result.immediate.tapeTransition.includes("transform"));
+    assert.ok(Number(result.immediate.tapeZ) > Number(result.tokens.currentZ ?? 0), "tape should sit above rows");
     assert.equal(result.immediate.currentRowOrderHidden, true);
     assert.equal(result.immediate.ghostRowOrderHidden, true);
-    assert.ok(result.immediate.ghostOverlayTransition.includes("transform"));
-    assert.ok(result.immediate.enteringOverlayTransition.includes("transform"));
-    assert.equal(result.after.overlaysGone, true);
-    assert.equal(result.after.swapLayerGone, true);
+    assert.equal(result.after.tapeGone, true);
+    assert.equal(result.reverse.tapeTransform, "translateY(0px)");
+    assert.deepEqual(result.reverse.tapeTexts, result.immediate.tapeTexts);
     assert.equal(result.after.swappingClass, false);
     assert.equal(result.after.currentRowOrderVisible, true);
     assert.equal(result.after.ghostGone, true);

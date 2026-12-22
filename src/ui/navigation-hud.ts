@@ -21,8 +21,9 @@ export class NavigationHud {
   private swapGhost: HTMLElement | null = null;
   private swapRow: HTMLElement | null = null;
   private swapEnteringRow: HTMLElement | null = null;
-  private swapOrderLayer: HTMLElement | null = null;
+  private swapOrderTape: HTMLElement | null = null;
   private swapTimer: number | null = null;
+  private scopeCount = 0;
   private timer: number | null = null;
   private exitTimer: number | null = null;
   private lastKind: NavigationHudKind | null = null;
@@ -50,8 +51,8 @@ export class NavigationHud {
     }
     this.swapGhost?.remove();
     this.swapGhost = null;
-    this.swapOrderLayer?.remove();
-    this.swapOrderLayer = null;
+    this.swapOrderTape?.remove();
+    this.swapOrderTape = null;
     this.el?.classList.remove("is-swapping");
     if (this.swapRow) {
       this.swapRow.style.visibility = "";
@@ -222,6 +223,7 @@ export class NavigationHud {
     if (!sizer) return;
     const digits = Math.max(1, String(Math.max(1, names.length)).length);
     this.el?.style.setProperty("--omux-hud-order-width", `${digits + 1}ch`);
+    this.scopeCount = names.length;
     sizer.replaceChildren();
     for (let index = 0; index < names.length; index += 1) {
       const row = document.createElement("div");
@@ -315,6 +317,19 @@ export class NavigationHud {
     const viewportHeight = viewportRect.height || trackRect.height || rowHeight * 3;
     const targetOffset = targetRect.top - trackRect.top;
     const originOffset = originRect.top - trackRect.top;
+    const previousRect = this.previousRow?.getBoundingClientRect();
+    const nextRect = this.nextRow?.getBoundingClientRect();
+    const currentRowRect = this.currentRow?.getBoundingClientRect();
+    const slotTop = (previousRect?.top ?? nextRect?.top ?? targetRect.top) - viewportRect.top;
+    const rowStep = previousRect && currentRowRect
+      ? currentRowRect.top - previousRect.top
+      : previousRect && nextRect
+        ? (nextRect.top - previousRect.top) / 2
+        : rowHeight + 2;
+    const postTopNumber = Number.parseInt(
+      this.previousRow?.querySelector(".omux-navigation-hud-order")?.textContent ?? "",
+      10,
+    );
     const ghost = target.cloneNode(true) as HTMLElement;
     ghost.className = "omux-navigation-hud-swap-ghost";
     ghost.style.top = `${targetOffset}px`;
@@ -336,49 +351,44 @@ export class NavigationHud {
     entering.style.transform = "translateY(0)";
     this.swapEnteringRow = entering;
 
-    const orders = document.createElement("div");
-    orders.className = "omux-navigation-hud-orders";
-    this.swapOrderLayer = orders;
-    viewport.appendChild(orders);
-    this.el?.classList.add("is-swapping");
-    const addOrder = (row: HTMLElement | null, top: number, height: number): HTMLElement | null => {
-      const orderText = row?.querySelector(".omux-navigation-hud-order")?.textContent ?? "";
-      if (!orderText) return null;
-      const span = document.createElement("span");
-      span.className = "omux-navigation-hud-order omux-navigation-hud-order-overlay";
-      span.textContent = orderText;
-      span.style.top = `${top}px`;
-      span.style.height = `${Math.max(1, height)}px`;
-      orders.appendChild(span);
-      return span;
-    };
-    addOrder(current, (currentRect?.top ?? viewportRect.top) - viewportRect.top, currentRect?.height ?? rowHeight);
-    const ghostNumber = addOrder(target, targetRect.top - viewportRect.top, targetRect.height || rowHeight);
-    if (ghostNumber) {
-      ghostNumber.classList.add("is-ghost");
-      ghostNumber.style.transform = `translateY(${originOffset - targetOffset}px)`;
+    const count = this.scopeCount;
+    let orderTape: HTMLElement | null = null;
+    if (count > 0 && Number.isFinite(postTopNumber) && postTopNumber > 0) {
+      const startNumber = direction === 1
+        ? ((postTopNumber - 2 + count) % count) + 1
+        : postTopNumber;
+      orderTape = document.createElement("div");
+      orderTape.className = "omux-navigation-hud-order-tape";
+      orderTape.style.transform = `translateY(${direction === 1 ? 0 : -rowStep}px)`;
+      for (let index = 0; index < 4; index += 1) {
+        const number = ((startNumber - 1 + index) % count) + 1;
+        const span = document.createElement("span");
+        span.className = "omux-navigation-hud-order omux-navigation-hud-order-tape-item";
+        span.textContent = `${number}.`;
+        span.style.top = `${slotTop + index * rowStep}px`;
+        span.style.height = `${Math.max(1, rowHeight)}px`;
+        orderTape.appendChild(span);
+      }
+      this.swapOrderTape = orderTape;
+      viewport.appendChild(orderTape);
+      this.el?.classList.add("is-swapping");
+      void orderTape.offsetWidth;
+      orderTape.classList.add("is-animating");
+      orderTape.style.transform = `translateY(${direction === 1 ? -rowStep : 0}px)`;
     }
-    const enteringNumber = addOrder(entering, enteringRect.top - viewportRect.top, enteringRect.height || rowHeight);
-    if (enteringNumber) {
-      enteringNumber.classList.add("is-entering");
-      enteringNumber.style.transform = `translateY(${enterStart}px)`;
-    }
-    void orders.offsetWidth;
-    if (ghostNumber) ghostNumber.style.transform = "translateY(0)";
-    if (enteringNumber) enteringNumber.style.transform = "translateY(0)";
 
     this.swapTimer = window.setTimeout(() => {
       this.swapTimer = null;
       const row = this.swapRow;
       const moving = this.swapGhost;
       const enteringRow = this.swapEnteringRow;
-      const orderLayer = this.swapOrderLayer;
+      const tape = this.swapOrderTape;
       this.swapGhost = null;
       this.swapRow = null;
       this.swapEnteringRow = null;
-      this.swapOrderLayer = null;
+      this.swapOrderTape = null;
       moving?.remove();
-      orderLayer?.remove();
+      tape?.remove();
       this.el?.classList.remove("is-swapping");
       if (row) row.style.visibility = "";
       if (enteringRow) enteringRow.style.transform = "";
