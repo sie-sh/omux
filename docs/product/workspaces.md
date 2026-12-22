@@ -10,9 +10,9 @@ Each workspace stores its main-area tree: splits, tab groups, tab order, stacked
 - `Workspaces > Next Space` / `Workspaces > Previous Space` (`Alt+P` / `Alt+U`)
 - `Workspaces > New Space` — immediately creates and switches to the next auto-named `workspace N` (no prompt) with all main tabs cleared and the current sidebars kept.
 - `Workspaces > Recent Space` — switch to the most recently used other workspace.
-- `Workspaces > Space > Rename Workspace…` (`Alt+Shift+N`)
-- `Workspaces > Space > Close Workspace` — closing the last open tab of a workspace also closes that workspace and switches to the next (including when the tab is closed just before a switch, unload, or debounced autosave). Disable **Close workspace when all tabs are closed** under Settings → Behavior to keep the empty workspace instead.
-- `Workspaces > Space > Swap Workspace with Next` / `Workspaces > Space > Swap Workspace with Previous` — reorder the active workspace in cycle order (disabled by default).
+- `Workspaces > Space > Rename Space…` (`Alt+Shift+N`)
+- `Workspaces > Space > Close Space` — closing the last open tab of a workspace also closes that workspace and switches to the next (including when the tab is closed just before a switch, unload, or debounced autosave). Disable **Close workspace when all tabs are closed** under Settings → Behavior to keep the empty workspace instead.
+- `Workspaces > Space > Swap Space with Next` / `Workspaces > Space > Swap Space with Previous` — reorder the active space in cycle order (disabled by default).
 - `Workspaces > Move Tab to Space…` — move the current main tab to another workspace; if the source workspace loses its last tab it is closed and the target workspace becomes active.
 - `Actions…` (`omux:actions`) — opens the unified picker in `>` Omux actions mode.
 

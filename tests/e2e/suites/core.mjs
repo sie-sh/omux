@@ -388,7 +388,7 @@ export async function run(ctx) {
     assert.equal(byTitle["Omux: Workspace"]?.hidden, false);
     for (const title of [
       "Omux: Spaces", "Omux: Tabs", "Omux: Sidebar", "Omux: Presets", "Omux: Panes", "Omux: Actions",
-      "Omux: New Space", "Omux: Rename Workspace", "Omux: Close Workspace",
+      "Omux: New Space", "Omux: Rename Space", "Omux: Close Space",
       "Omux: New Preset", "Omux: Rename Preset", "Omux: Close Preset",
     ]) {
       assert.equal(byTitle[title]?.hidden, true, `${title} hidden by default`);
