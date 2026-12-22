@@ -10,7 +10,7 @@ import { hasOwn } from "./utils";
 import { canonicalizeSidebarPreset } from "./sidebars";
 import { canonicalizeWorkspaceItem } from "./workspaces";
 
-export const OMUX_DATA_VERSION = 2;
+export const OMUX_DATA_VERSION = 3;
 
 export function defaultOmuxSettings(): OmuxSettings {
   return {
@@ -19,7 +19,18 @@ export function defaultOmuxSettings(): OmuxSettings {
     captureSidebarOpenState: true,
     showNavigationHud: true,
     debugLogging: false,
+    commandActions: {},
+    ribbonItems: {},
   };
+}
+
+function booleanMap(raw: unknown): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value === "boolean") out[key] = value;
+  }
+  return out;
 }
 
 function migrateSettings(raw: unknown): OmuxSettings {
@@ -52,6 +63,8 @@ function migrateSettings(raw: unknown): OmuxSettings {
         ? src.showNavigationHud
         : defaults.showNavigationHud,
     debugLogging: src.debugLogging === true,
+    commandActions: booleanMap(src.commandActions),
+    ribbonItems: booleanMap(src.ribbonItems),
   };
   if (src.pickerKeybinds && typeof src.pickerKeybinds === "object" && !Array.isArray(src.pickerKeybinds)) {
     out.pickerKeybinds = { ...(src.pickerKeybinds as Record<string, string>) };
@@ -135,8 +148,13 @@ function migrateToV2(state: Record<string, unknown>): void {
   delete state.sidebarPresetRecency;
 }
 
+function migrateToV3(state: Record<string, unknown>): void {
+  state.settings = migrateSettings(state.settings);
+}
+
 const MIGRATIONS: Record<number, (state: Record<string, unknown>) => void> = {
   2: migrateToV2,
+  3: migrateToV3,
 };
 
 export function migrateOmuxData(raw: unknown): OmuxData {

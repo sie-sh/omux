@@ -199,9 +199,57 @@ export class ObsidianHost {
     );
   }
 
+  private paneVisuals: Record<string, PaneOption> = {};
+
+  scanPaneVisuals(): void {
+    this.ws.iterateAllLeaves((leaf) => {
+      const view = leaf.view as unknown as {
+        getViewType?: () => string;
+        getIcon?: () => string;
+        getDisplayText?: () => string;
+      };
+      const type = typeof view?.getViewType === "function"
+        ? view.getViewType()
+        : leaf.getViewState?.().type;
+      if (!type) return;
+      const label = typeof view?.getDisplayText === "function"
+        ? view.getDisplayText()
+        : typeof leaf.getDisplayText === "function"
+          ? leaf.getDisplayText()
+          : undefined;
+      const icon = typeof view?.getIcon === "function"
+        ? view.getIcon()
+        : typeof leaf.getIcon === "function"
+          ? leaf.getIcon()
+          : undefined;
+      const previous = this.paneVisuals[type];
+      const nextLabel = label && label !== type ? label : previous?.label;
+      const nextIcon = icon ?? previous?.icon;
+      if (nextLabel || nextIcon) {
+        this.paneVisuals[type] = {
+          type,
+          label: nextLabel ?? type,
+          ...(nextIcon ? { icon: nextIcon } : {}),
+        };
+      }
+    });
+  }
+
+  getPaneVisuals(): Record<string, PaneOption> {
+    return { ...this.paneVisuals };
+  }
+
   getAvailablePanes(): PaneOption[] {
     const registry = (this.app as unknown as { viewRegistry?: ViewRegistryLike }).viewRegistry;
-    return discoverPanes(registry);
+    this.scanPaneVisuals();
+    return discoverPanes(registry).map((pane) => {
+      const visual = this.paneVisuals[pane.type];
+      return {
+        ...pane,
+        ...(visual?.label ? { label: visual.label } : {}),
+        ...(visual?.icon ? { icon: visual.icon } : {}),
+      };
+    });
   }
 
   async revealAndActivateLeaf(leaf: WorkspaceLeaf): Promise<void> {

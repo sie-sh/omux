@@ -9,6 +9,8 @@ import {
   type SettingGroupItem,
 } from "obsidian";
 import type OmuxPlugin from "./main";
+import { COMMAND_ACTIONS } from "./commands";
+import { RIBBON_ITEMS } from "./ui/ribbon";
 import {
   PICKER_KEYBIND_CONTROLS,
   customKeybindId,
@@ -33,6 +35,8 @@ function eventKeyName(key: string): string | null {
 }
 
 const PICKER_KEYBIND_PREFIX = "pickerKeybind.";
+const COMMAND_ACTION_PREFIX = "commandAction.";
+const RIBBON_ITEM_PREFIX = "ribbonItem.";
 
 function pickerKeybindAction(key: string): PickerKeybindAction | null {
   if (!key.startsWith(PICKER_KEYBIND_PREFIX)) return null;
@@ -51,6 +55,12 @@ export class OmuxSettingTab extends PluginSettingTab {
     const action = pickerKeybindAction(key);
     if (action) {
       return pickerKeybindChoice(action, this.plugin.getPickerKeybind(action));
+    }
+    if (key.startsWith(COMMAND_ACTION_PREFIX)) {
+      return this.plugin.getCommandActionEnabled(key.slice(COMMAND_ACTION_PREFIX.length));
+    }
+    if (key.startsWith(RIBBON_ITEM_PREFIX)) {
+      return this.plugin.getRibbonItemEnabled(key.slice(RIBBON_ITEM_PREFIX.length));
     }
     switch (key) {
       case "uniqueSidebarPanes":
@@ -72,6 +82,14 @@ export class OmuxSettingTab extends PluginSettingTab {
     const action = pickerKeybindAction(key);
     if (action) {
       await this.plugin.setPickerKeybind(action, String(value));
+      return;
+    }
+    if (key.startsWith(COMMAND_ACTION_PREFIX)) {
+      await this.plugin.setCommandActionEnabled(key.slice(COMMAND_ACTION_PREFIX.length), value === true);
+      return;
+    }
+    if (key.startsWith(RIBBON_ITEM_PREFIX)) {
+      await this.plugin.setRibbonItemEnabled(key.slice(RIBBON_ITEM_PREFIX.length), value === true);
       return;
     }
     switch (key) {
@@ -178,6 +196,20 @@ export class OmuxSettingTab extends PluginSettingTab {
       desc: control.description,
       render: (setting) => this.renderPickerKeybind(setting, control),
     }));
+    const commandItems: SettingGroupItem[] = COMMAND_ACTIONS
+      .filter((action) => !(action.desktopOnly && Platform.isMobile))
+      .map((action) => ({
+        name: action.name,
+        desc: action.description,
+        control: { type: "toggle" as const, key: `${COMMAND_ACTION_PREFIX}${action.id}` },
+      }));
+    const ribbonItems: SettingGroupItem[] = RIBBON_ITEMS
+      .filter((item) => !(item.desktopOnly && Platform.isMobile))
+      .map((item) => ({
+        name: item.name,
+        desc: item.description,
+        control: { type: "toggle" as const, key: `${RIBBON_ITEM_PREFIX}${item.id}` },
+      }));
 
     return [
       {
@@ -212,6 +244,16 @@ export class OmuxSettingTab extends PluginSettingTab {
             control: { type: "toggle", key: "showNavigationHud" },
           },
         ],
+      },
+      {
+        type: "group",
+        heading: "Command actions",
+        items: commandItems,
+      },
+      {
+        type: "group",
+        heading: "Ribbon items",
+        items: ribbonItems,
       },
       {
         type: "page",

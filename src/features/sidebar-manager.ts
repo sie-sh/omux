@@ -110,6 +110,14 @@ export class SidebarManager {
     return this.host.getAvailablePanes();
   }
 
+  refreshPaneVisuals(): void {
+    this.host.scanPaneVisuals();
+  }
+
+  getPaneVisuals(): Record<string, PaneOption> {
+    return this.host.getPaneVisuals();
+  }
+
   private recentPaneTypes(): string[] {
     const state = this.getState();
     const available = this.getAvailablePanes().map((pane) => pane.type);
@@ -519,6 +527,17 @@ export class SidebarManager {
       new Notice(`Renamed sidebar preset to "${name}"`);
       return true;
     });
+  }
+
+  async moveActive(position: "next" | "last"): Promise<void> {
+    if (Platform.isMobile) return;
+    const name = this.activePresetName;
+    const names = this.presetNames;
+    const index = names.indexOf(name);
+    if (index < 0) return;
+    const neighbor = position === "next" ? names[index + 1] : names[names.length - 1];
+    if (!neighbor || neighbor === name) return;
+    await this.reorderPreset(name, neighbor);
   }
 
   async reorderPreset(name: string, neighborName: string): Promise<void> {

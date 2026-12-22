@@ -6,7 +6,8 @@ import type { PickerKeybindAction } from "./core/picker-keybinds";
 import { WorkspaceManager } from "./features/workspace-manager";
 import { SidebarManager } from "./features/sidebar-manager";
 import { ObsidianHost } from "./host/obsidian-host";
-import { registerCommands } from "./commands";
+import { COMMAND_ACTIONS, registerCommands } from "./commands";
+import { RIBBON_ITEMS } from "./ui/ribbon";
 import { OmuxSettingTab } from "./settings";
 import { ConfirmModal, NameModal } from "./ui/name-modal";
 import { UnifiedPickerModal } from "./ui/unified-picker";
@@ -28,6 +29,8 @@ export default class OmuxPlugin extends Plugin {
   private unhookSidebarOpenTracing: (() => void) | null = null;
   private dataSaveChain: Promise<void> = Promise.resolve();
   private readyListeners = new Set<() => void>();
+  private registeredCommandActionIds = new Set<string>();
+  private ribbonEls = new Map<string, HTMLElement>();
 
   isReady(): boolean {
     return this.initialized;
@@ -93,6 +96,7 @@ export default class OmuxPlugin extends Plugin {
       activeSidebarPresetName: () => this.sidebars.activePresetName,
     });
     registerCommands(this);
+    this.setupRibbonItems();
     this.addSettingTab(new OmuxSettingTab(this.app, this));
     this.registerEvent(this.app.workspace.on("layout-change", () => this.handleLayoutChange()));
     this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.handleLayoutChange()));
@@ -120,6 +124,8 @@ export default class OmuxPlugin extends Plugin {
     this.sidebars?.onUnload();
     this.statusBar?.remove();
     this.navigationHud?.destroy();
+    for (const el of this.ribbonEls.values()) el.remove();
+    this.ribbonEls.clear();
     setDebugLogging(false);
   }
 
@@ -225,6 +231,8 @@ export default class OmuxPlugin extends Plugin {
       : 0;
     this.state = migrated;
     setDebugLogging(this.state.settings?.debugLogging === true);
+    this.syncCommandActions();
+    this.syncRibbonItems();
     if (!corrupt && storedVersion !== OMUX_DATA_VERSION) {
       try {
         await this.persistData();
@@ -356,6 +364,68 @@ export default class OmuxPlugin extends Plugin {
     await this.updateSetting({ showNavigationHud: value });
   }
 
+  getCommandActionEnabled(id: string): boolean {
+    const action = COMMAND_ACTIONS.find((item) => item.id === id);
+    return this.state.settings?.commandActions?.[id] ?? action?.defaultEnabled ?? false;
+  }
+
+  async setCommandActionEnabled(id: string, enabled: boolean): Promise<void> {
+    const commandActions = { ...(this.state.settings?.commandActions ?? {}), [id]: enabled };
+    await this.updateSetting({ commandActions });
+    this.syncCommandActions();
+  }
+
+  syncCommandActions(): void {
+    for (const action of COMMAND_ACTIONS) {
+      const enabled = !(action.desktopOnly && Platform.isMobile) && this.getCommandActionEnabled(action.id);
+      const registered = this.registeredCommandActionIds.has(action.id);
+      if (enabled && !registered) {
+        this.addCommand({
+          id: action.id,
+          name: action.name,
+          ...(action.hotkeys ? { hotkeys: action.hotkeys } : {}),
+          callback: () => {
+            void Promise.resolve(action.run(this)).catch((err) => {
+              reportError(`Failed to run "${action.name}".`, "command", "command action failed", { id: action.id, error: String(err) });
+            });
+          },
+        });
+        this.registeredCommandActionIds.add(action.id);
+      } else if (!enabled && registered) {
+        this.removeCommand(action.id);
+        this.registeredCommandActionIds.delete(action.id);
+      }
+    }
+  }
+
+  getRibbonItemEnabled(id: string): boolean {
+    const item = RIBBON_ITEMS.find((candidate) => candidate.id === id);
+    return this.state.settings?.ribbonItems?.[id] ?? item?.defaultEnabled ?? false;
+  }
+
+  async setRibbonItemEnabled(id: string, enabled: boolean): Promise<void> {
+    const ribbonItems = { ...(this.state.settings?.ribbonItems ?? {}), [id]: enabled };
+    await this.updateSetting({ ribbonItems });
+    this.syncRibbonItems();
+  }
+
+  private setupRibbonItems(): void {
+    for (const item of RIBBON_ITEMS) {
+      const el = this.addRibbonIcon(item.icon, item.title, () => item.open(this));
+      this.ribbonEls.set(item.id, el);
+    }
+    this.syncRibbonItems();
+  }
+
+  syncRibbonItems(): void {
+    for (const item of RIBBON_ITEMS) {
+      const el = this.ribbonEls.get(item.id);
+      if (!el) continue;
+      const enabled = !(item.desktopOnly && Platform.isMobile) && this.getRibbonItemEnabled(item.id);
+      el.style.display = enabled ? "" : "none";
+    }
+  }
+
   getPickerKeybind(action: PickerKeybindAction): string | undefined {
     return this.state.settings?.pickerKeybinds?.[action];
   }
@@ -416,6 +486,8 @@ export default class OmuxPlugin extends Plugin {
     } catch (err) {
       reportError("Failed to initialize sidebar presets after reset.", "lifecycle", "reset sidebar initialize failed", { error: String(err) });
     }
+    this.syncCommandActions();
+    this.syncRibbonItems();
     this.updateStatusBar();
     new Notice("Omux state was reset from the current layout.");
   }

@@ -175,6 +175,92 @@ export async function run(ctx) {
     assert.ok(result.pickerText.includes("loading..."), `picker loading text: ${result.pickerText}`);
   });
 
+  await time("commands: toggles default and move workspace/sidebar order", async () => {
+    const result = await actionEval("commands.toggles", `
+      const p = app.plugins.plugins.omux;
+      const before = {
+        moveNextEnabled: p.getCommandActionEnabled("workspace:move-next"),
+        moveLastEnabled: p.getCommandActionEnabled("workspace:move-last"),
+        sidebarMoveNextEnabled: p.getCommandActionEnabled("sidebar:move-next"),
+        sidebarMoveLastEnabled: p.getCommandActionEnabled("sidebar:move-last"),
+        moveNextRegistered: !!app.commands.commands["omux:workspace:move-next"],
+        nextRegistered: !!app.commands.commands["omux:workspace:next"],
+      };
+      await p.setCommandActionEnabled("workspace:move-next", true);
+      const enabled = {
+        enabled: p.getCommandActionEnabled("workspace:move-next"),
+        registered: !!app.commands.commands["omux:workspace:move-next"],
+      };
+      await p.setCommandActionEnabled("workspace:next", false);
+      const disabled = {
+        enabled: p.getCommandActionEnabled("workspace:next"),
+        registered: !!app.commands.commands["omux:workspace:next"],
+      };
+      await p.setCommandActionEnabled("workspace:next", true);
+      await p.setCommandActionEnabled("workspace:move-next", false);
+
+      const workspacesBefore = p.workspaces.names.slice();
+      const activeWorkspace = p.workspaces.activeName;
+      await p.workspaces.moveActive("last");
+      const workspacesAfter = p.workspaces.names.slice();
+      const presetsBefore = p.sidebars.presetNames.slice();
+      const activePreset = p.sidebars.activePresetName;
+      await p.sidebars.moveActive("next");
+      const presetsAfter = p.sidebars.presetNames.slice();
+      return {
+        before,
+        enabled,
+        disabled,
+        workspaceMoved: workspacesAfter[workspacesAfter.length - 1] === activeWorkspace && workspacesBefore[workspacesBefore.length - 1] !== activeWorkspace,
+        presetMoved: presetsAfter.indexOf(activePreset) === Math.min(presetsBefore.indexOf(activePreset) + 1, presetsAfter.length - 1),
+      };
+    `);
+    assert.equal(result.before.moveNextEnabled, false);
+    assert.equal(result.before.moveLastEnabled, false);
+    assert.equal(result.before.sidebarMoveNextEnabled, false);
+    assert.equal(result.before.sidebarMoveLastEnabled, false);
+    assert.equal(result.before.moveNextRegistered, false);
+    assert.equal(result.before.nextRegistered, true);
+    assert.equal(result.enabled.enabled, true);
+    assert.equal(result.enabled.registered, true);
+    assert.equal(result.disabled.enabled, false);
+    assert.equal(result.disabled.registered, false);
+    assert.equal(result.workspaceMoved, true);
+    assert.equal(result.presetMoved, true);
+  });
+
+  await time("ribbon: picker items default to all and workspace", async () => {
+    const result = await actionEval("ribbon.defaults", `
+      const p = app.plugins.plugins.omux;
+      const items = Array.from(document.querySelectorAll(".side-dock-ribbon-action"))
+        .filter((el) => (el.getAttribute("aria-label") ?? "").startsWith("Omux:"))
+        .map((el) => ({ title: el.getAttribute("aria-label"), hidden: el.style.display === "none" }));
+      const before = {
+        all: p.getRibbonItemEnabled("all"),
+        workspace: p.getRibbonItemEnabled("workspace"),
+        sidebar: p.getRibbonItemEnabled("sidebar"),
+        actions: p.getRibbonItemEnabled("actions"),
+        individual: p.getRibbonItemEnabled("individual"),
+      };
+      await p.setRibbonItemEnabled("sidebar", true);
+      const afterToggle = p.getRibbonItemEnabled("sidebar");
+      await p.setRibbonItemEnabled("sidebar", false);
+      return { items, before, afterToggle };
+    `);
+    assert.equal(result.before.all, true);
+    assert.equal(result.before.workspace, true);
+    assert.equal(result.before.sidebar, false);
+    assert.equal(result.before.actions, false);
+    assert.equal(result.before.individual, false);
+    assert.equal(result.afterToggle, true);
+    const byTitle = Object.fromEntries(result.items.map((item) => [item.title, item]));
+    assert.equal(byTitle["Omux: all"]?.hidden, false);
+    assert.equal(byTitle["Omux: workspaces (workspace)"]?.hidden, false);
+    assert.equal(byTitle["Omux: sidebar"]?.hidden, true);
+    assert.equal(byTitle["Omux: actions"]?.hidden, true);
+    assert.equal(byTitle["Omux: individual panes"]?.hidden, true);
+  });
+
   await time("state: no error entries after core flows", async () => {
     const errors = await actionEval("state.readErrors", `const p=app.plugins.plugins.omux; return JSON.parse(p.getErrorBundle()).entries.filter(e=>e.level==="error");`);
     assert.deepEqual(errors, []);

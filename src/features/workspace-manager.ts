@@ -492,6 +492,16 @@ export class WorkspaceManager {
     return true;
   }
 
+  async moveActive(position: "next" | "last"): Promise<void> {
+    const name = this.activeName;
+    const names = this.names;
+    const index = names.indexOf(name);
+    if (index < 0) return;
+    const neighbor = position === "next" ? names[index + 1] : names[names.length - 1];
+    if (!neighbor || neighbor === name) return;
+    await this.reorder(name, neighbor);
+  }
+
   async reorder(name: string, neighborName: string): Promise<void> {
     const ws = this.getState().workspaces;
     if (!ws || name === neighborName || !hasOwn(ws.items, name) || !hasOwn(ws.items, neighborName)) return;

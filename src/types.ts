@@ -75,6 +75,8 @@ export interface OmuxSettings {
   showNavigationHud?: boolean;
   debugLogging?: boolean;
   pickerKeybinds?: Partial<Record<PickerKeybindAction, string>>;
+  commandActions?: Record<string, boolean>;
+  ribbonItems?: Record<string, boolean>;
 }
 
 export interface OmuxData {

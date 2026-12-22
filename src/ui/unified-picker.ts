@@ -45,6 +45,7 @@ interface PickItem {
   presetName?: string;
   viewType?: string;
   pane?: PaneOption;
+  icon?: string;
   actionId?: string;
   active?: boolean;
   indent?: number;
@@ -137,6 +138,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
 
   onOpen(): void {
     super.onOpen();
+    if (!Platform.isMobile) this.plugin.sidebars.refreshPaneVisuals();
     debugLog("picker", "open", () => ({ modes: this.modeStack, moveTab: this.moveTab }));
     const promptEl = (this.inputEl.closest(".prompt") as HTMLElement | null) ?? this.modalEl;
     if (promptEl) {
@@ -160,6 +162,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     if (!this.plugin.isReady()) {
       this.readyUnsubscribe = this.plugin.onReady(() => {
         this.readyUnsubscribe = null;
+        if (!Platform.isMobile) this.plugin.sidebars.refreshPaneVisuals();
         this.updateModeUi();
         this.refreshList();
       });
@@ -389,12 +392,25 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     });
   }
 
-  private addPresetBlock(items: PickItem[], name: string, includePanes: boolean): void {
+  private addPresetBlock(
+    items: PickItem[],
+    name: string,
+    includePanes: boolean,
+    visuals: Record<string, PaneOption>,
+  ): void {
     items.push({ kind: "preset", label: name, presetName: name, active: name === this.plugin.sidebars.activePresetName });
     if (!includePanes) return;
     const preset = this.plugin.sidebars.getPreset(name);
     for (const viewType of presetPaneTypes(preset)) {
-      items.push({ kind: "pane", label: paneLabel(viewType), presetName: name, viewType, indent: 1 });
+      const visual = visuals[viewType];
+      items.push({
+        kind: "pane",
+        label: visual?.label ?? paneLabel(viewType),
+        icon: visual?.icon,
+        presetName: name,
+        viewType,
+        indent: 1,
+      });
     }
   }
 
@@ -415,8 +431,9 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       }));
     }
     if (mode === "base") {
+      const visuals = this.plugin.sidebars.getPaneVisuals();
       for (const name of this.orderedWorkspaceNames()) this.addWorkspaceBlock(items, name, true);
-      if (!Platform.isMobile) for (const name of this.orderedPresetNames()) this.addPresetBlock(items, name, true);
+      if (!Platform.isMobile) for (const name of this.orderedPresetNames()) this.addPresetBlock(items, name, true, visuals);
       return items;
     }
     if (mode === "workspace" || mode === "workspaceOnly") {
@@ -427,7 +444,8 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     }
     if (mode === "sidebar" || mode === "sidebarOnly") {
       if (Platform.isMobile) return items;
-      for (const name of this.orderedPresetNames()) this.addPresetBlock(items, name, mode === "sidebar");
+      const visuals = this.plugin.sidebars.getPaneVisuals();
+      for (const name of this.orderedPresetNames()) this.addPresetBlock(items, name, mode === "sidebar", visuals);
       items.push({ kind: "newPreset", label: "New sidebar preset" });
     }
     return items;
@@ -513,6 +531,8 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     }
     if (item.kind === "availablePane" && item.pane) {
       el.addClass("omux-pane-row");
+      const icon = el.createSpan({ cls: "omux-go-icon" });
+      setIcon(icon, item.pane.icon ?? "lucide-square-dashed");
       el.createSpan({ text: item.pane.label });
       return;
     }
@@ -540,8 +560,10 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       title.createSpan({ text: name });
       if (item.active) title.createSpan({ cls: "flair mod-pop", text: "active" });
       if (isWorkspace) {
-        for (const tab of this.plugin.workspaces.getTabs(name)) {
-          main.createDiv({ cls: "omux-workspace-tab", text: tab.title });
+        if (mode !== "workspace" || this.moveTab) {
+          for (const tab of this.plugin.workspaces.getTabs(name)) {
+            main.createDiv({ cls: "omux-workspace-tab", text: tab.title });
+          }
         }
       } else if (mode !== "sidebar") {
         const preset = this.plugin.sidebars.getPreset(name);
@@ -566,8 +588,8 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       el.addClass("omux-go-row", "omux-go-sidebar-pane");
       el.style.paddingLeft = `${8 + (item.indent ?? 1) * 18}px`;
       const icon = el.createSpan({ cls: "omux-go-icon" });
-      setIcon(icon, "lucide-square-dashed");
-      el.createSpan({ cls: "omux-go-label", text: item.presetName ? `${item.label} · ${item.presetName}` : item.label });
+      setIcon(icon, item.icon ?? "lucide-square-dashed");
+      el.createSpan({ cls: "omux-go-label", text: item.label });
     }
   }
 
