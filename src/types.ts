@@ -73,6 +73,7 @@ export interface OmuxSettings {
   uniqueSidebarPanes?: boolean;
   saveSidebarWidth?: boolean;
   captureSidebarOpenState?: boolean;
+  closeEmptyWorkspaces?: boolean;
   showNavigationHud?: boolean;
   debugLogging?: boolean;
   pickerKeybinds?: Partial<Record<PickerKeybindAction, string>>;

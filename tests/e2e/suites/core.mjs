@@ -420,18 +420,147 @@ export async function run(ctx) {
       const tab = app.setting?.pluginTabs?.find?.((t) => t.id === "omux" || t.plugin === p);
       const defs = tab?.getSettingDefinitions?.() ?? [];
       const mainGroups = defs.filter((d) => d.type === "group").map((d) => d.heading);
+      const behavior = defs.find((d) => d.type === "group" && d.heading === "Behavior");
+      const behaviorNames = (behavior?.items ?? []).map((i) => i.name);
       const custom = defs.find((d) => d.type === "group" && d.heading === "Customization");
       const pages = (custom?.items ?? []).filter((i) => i.type === "page").map((i) => i.name);
       const ribbonPage = (custom?.items ?? []).find((i) => i.type === "page" && i.name === "Ribbon items");
       const commandPage = (custom?.items ?? []).find((i) => i.type === "page" && i.name === "Command actions");
       const ribbonGroups = (ribbonPage?.items ?? []).filter((i) => i.type === "group").map((i) => i.heading);
       const commandGroups = (commandPage?.items ?? []).filter((i) => i.type === "group").map((i) => i.heading);
-      return { mainGroups, pages, ribbonGroups, commandGroups };
+      return { mainGroups, behaviorNames, closeDefault: p.getCloseEmptyWorkspacesEnabled(), pages, ribbonGroups, commandGroups };
     `);
-    assert.deepEqual(result.mainGroups, ["General", "Sidebar", "Customization", "Advanced"]);
+    assert.deepEqual(result.mainGroups, ["General", "Behavior", "Customization", "Advanced"]);
+    assert.equal(result.behaviorNames[0], "Close workspace when all tabs are closed");
+    assert.equal(result.closeDefault, true);
     assert.deepEqual(result.pages, ["Ribbon items", "Command actions", "Picker keybinds", "Picker symbols"]);
     assert.deepEqual(result.ribbonGroups, ["General", "Picker", "Workspace", "Sidebar"]);
     assert.deepEqual(result.commandGroups, ["General", "Picker", "Workspace", "Sidebar"]);
+  });
+
+  await time("navigation: next follows tree order and HUD keeps next underneath", async () => {
+    const result = await actionEval("navigation.order", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const names = p.workspaces.names.slice();
+      const before = p.workspaces.activeName;
+      const index = names.indexOf(before);
+      p.openWorkspacePicker();
+      await wait(80);
+      const modal = Array.from(document.querySelectorAll(".modal-container")).at(-1);
+      const pickerRows = Array.from(modal?.querySelectorAll(".suggestion-item.omux-workspace-row .omux-workspace-title") ?? [])
+        .map((el) => el.firstChild?.textContent ?? "");
+      modal?.querySelector(".modal-close-button")?.click();
+      await wait(60);
+      await p.cycleWorkspace(1);
+      const hud = document.querySelector(".omux-navigation-hud");
+      const rows = {
+        previous: hud?.querySelector(".omux-navigation-hud-previous")?.textContent ?? "",
+        current: hud?.querySelector(".omux-navigation-hud-current")?.textContent ?? "",
+        next: hud?.querySelector(".omux-navigation-hud-next")?.textContent ?? "",
+      };
+      const after = p.workspaces.activeName;
+      await p.workspaces.load(before);
+      await wait(60);
+      return {
+        names,
+        pickerRows,
+        rows,
+        expectedNext: names[(index + 1) % names.length],
+        expectedFollowing: names[(index + 2) % names.length],
+        before,
+        after,
+      };
+    `);
+    assert.deepEqual(result.pickerRows, result.names);
+    assert.equal(result.after, result.expectedNext);
+    assert.equal(result.rows.previous, result.before);
+    assert.equal(result.rows.current, result.expectedNext);
+    assert.equal(result.rows.next, result.expectedFollowing);
+  });
+
+  await time("native: workspace mirror names follow all space actions", async () => {
+    const result = await actionEval("native.workspaceNames", `
+      const p = app.plugins.plugins.omux;
+      const adapter = app.vault.adapter;
+      const path = ".obsidian/workspaces.json";
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const plugin = app.internalPlugins.getPluginById("workspaces");
+      if (!plugin.enabled) await plugin.enable();
+      await wait(80);
+      const original = p.workspaces.activeName;
+      const check = async (label) => {
+        const file = JSON.parse(await adapter.read(path));
+        const fileNames = Object.keys(file.workspaces ?? {});
+        const pluginNames = Object.keys(plugin.instance?.workspaces ?? {});
+        return {
+          label,
+          fileNamesMatch: JSON.stringify(fileNames) === JSON.stringify(p.workspaces.names),
+          pluginNamesMatch: JSON.stringify(pluginNames) === JSON.stringify(p.workspaces.names),
+          fileActiveMatch: file.active === p.workspaces.activeName,
+          pluginActiveMatch: plugin.instance?.activeWorkspace === p.workspaces.activeName,
+        };
+      };
+      const checks = [];
+      await p.workspaces.create("native-name-test");
+      checks.push(await check("create"));
+      await p.workspaces.rename("native-renamed", "native-name-test");
+      checks.push(await check("rename"));
+      const tabsBefore = Object.fromEntries(p.workspaces.names.map((name) => [name, p.workspaces.getTabs(name).map((tab) => tab.title)]));
+      const first = p.workspaces.names[0];
+      await p.workspaces.load(first);
+      await p.workspaces.swapActive("next");
+      const activeAfterSwap = p.workspaces.activeName;
+      const tabsAfter = Object.fromEntries(p.workspaces.names.map((name) => [name, p.workspaces.getTabs(name).map((tab) => tab.title)]));
+      const normalized = (value) => Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]));
+      checks.push(await check("swap"));
+      await p.workspaces.load(original);
+      checks.push(await check("load"));
+      await p.workspaces.delete("native-renamed");
+      checks.push(await check("delete"));
+      return {
+        checks,
+        tabsPreserved: JSON.stringify(normalized(tabsBefore)) === JSON.stringify(normalized(tabsAfter)),
+        activeAfterSwap,
+        names: p.workspaces.names,
+      };
+    `);
+    for (const check of result.checks) {
+      assert.equal(check.fileNamesMatch, true, `${check.label}: file names`);
+      assert.equal(check.pluginNamesMatch, true, `${check.label}: plugin names`);
+      assert.equal(check.fileActiveMatch, true, `${check.label}: file active`);
+      assert.equal(check.pluginActiveMatch, true, `${check.label}: plugin active`);
+    }
+    assert.equal(result.tabsPreserved, true, "swapping workspaces should preserve tab ownership");
+    assert.ok(!result.names.includes("native-renamed"));
+  });
+
+  await time("settings: close workspace when all tabs are closed can be disabled", async () => {
+    const result = await actionEval("settings.closeEmpty", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const original = p.workspaces.activeName;
+      await p.setCloseEmptyWorkspacesEnabled(false);
+      await p.workspaces.create("keep-empty");
+      const note = app.vault.getMarkdownFiles()[0];
+      const leaf = app.workspace.getLeaf("tab");
+      await leaf.openFile(note, { active: true });
+      await wait(450);
+      const tab = p.workspaces.getTabEntries("keep-empty")[0];
+      const closed = tab ? await p.workspaces.closeTab("keep-empty", tab.id) : false;
+      const kept = {
+        closed,
+        exists: p.workspaces.names.includes("keep-empty"),
+        tabs: p.workspaces.getTabs("keep-empty").length,
+      };
+      if (kept.exists) await p.workspaces.delete("keep-empty");
+      await p.workspaces.load(original);
+      await p.setCloseEmptyWorkspacesEnabled(true);
+      return kept;
+    `);
+    assert.equal(result.closed, true);
+    assert.equal(result.exists, true);
+    assert.equal(result.tabs, 0);
   });
 
   await time("state: no error entries after core flows", async () => {

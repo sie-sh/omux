@@ -40,7 +40,16 @@ export function createSettingsSchema(plugin: OmuxPlugin): SettingsSchema {
     return { name, desc, control: { type: "toggle" as const, key } };
   };
 
-  const sidebarItems: SettingGroupItem[] = [
+  const behaviorItems: SettingGroupItem[] = [
+    toggle(
+      "closeEmptyWorkspaces",
+      "Close workspace when all tabs are closed",
+      "Close a workspace automatically once its last tab is closed.",
+      () => plugin.getCloseEmptyWorkspacesEnabled(),
+      (value) => plugin.setCloseEmptyWorkspacesEnabled(value),
+    ),
+  ];
+  if (!Platform.isMobile) behaviorItems.push(
     toggle(
       "uniqueSidebarPanes",
       "Unique Sidebar Panes",
@@ -62,7 +71,7 @@ export function createSettingsSchema(plugin: OmuxPlugin): SettingsSchema {
       () => plugin.sidebars.getSaveSidebarWidth(),
       (value) => plugin.sidebars.setSaveSidebarWidth(value),
     ),
-  ];
+  );
 
   const generalItems: SettingGroupItem[] = [
     toggle(
@@ -195,9 +204,8 @@ export function createSettingsSchema(plugin: OmuxPlugin): SettingsSchema {
       },
       {
         type: "group",
-        heading: "Sidebar",
-        visible: !Platform.isMobile,
-        items: sidebarItems,
+        heading: "Behavior",
+        items: behaviorItems,
       },
       {
         type: "group",

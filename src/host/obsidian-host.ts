@@ -321,15 +321,26 @@ export class ObsidianHost {
     const write = async (): Promise<void> => {
       if (typeof vault.writeConfigJson === "function") {
         await vault.writeConfigJson("workspaces", payload);
-        return;
-      }
-      if (vault.adapter?.write) {
+      } else if (vault.adapter?.write) {
         const configDir = vault.configDir ?? ".obsidian";
         await vault.adapter.write(`${configDir}/workspaces.json`, JSON.stringify(payload, null, 2));
       }
+      this.syncNativeWorkspacePlugin(activeName, workspaces);
     };
     this.nativeWriteChain = this.nativeWriteChain.then(write);
     await this.nativeWriteChain;
+  }
+
+  private syncNativeWorkspacePlugin(activeName: string, workspaces: Record<string, unknown>): void {
+    const internal = (this.app as unknown as {
+      internalPlugins?: { getPluginById?(id: string): unknown };
+    }).internalPlugins;
+    const wrapper = internal?.getPluginById?.("workspaces") as
+      | { enabled?: boolean; instance?: { workspaces?: Record<string, unknown>; activeWorkspace?: string } }
+      | undefined;
+    if (!wrapper?.enabled || !wrapper.instance) return;
+    wrapper.instance.workspaces = workspaces;
+    wrapper.instance.activeWorkspace = activeName;
   }
 
   captureWorkspace(currentBindings: WorkspaceBindings): { item: WorkspaceItem; bindings: WorkspaceBindings } {

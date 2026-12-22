@@ -9,12 +9,13 @@ export function deepClone<T>(value: T): T {
 
 export function swapRecordKeys<T>(record: Record<string, T>, a: string, b: string): Record<string, T> {
   if (a === b || !hasOwn(record, a) || !hasOwn(record, b)) return record;
+  const keys = Object.keys(record);
+  const first = keys.indexOf(a);
+  const second = keys.indexOf(b);
+  if (first < 0 || second < 0) return record;
+  [keys[first], keys[second]] = [keys[second]!, keys[first]!];
   const out: Record<string, T> = {};
-  for (const [key, value] of Object.entries(record)) {
-    if (key === a) out[b] = value;
-    else if (key === b) out[a] = value;
-    else out[key] = value;
-  }
+  for (const key of keys) out[key] = record[key]!;
   return out;
 }
 

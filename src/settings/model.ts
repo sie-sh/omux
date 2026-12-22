@@ -13,6 +13,7 @@ export function defaultOmuxSettings(): OmuxSettings {
     uniqueSidebarPanes: true,
     saveSidebarWidth: false,
     captureSidebarOpenState: true,
+    closeEmptyWorkspaces: true,
     showNavigationHud: true,
     debugLogging: false,
     pickerSymbols: {},
@@ -112,6 +113,9 @@ export function normalizeSettings(raw: unknown): OmuxSettings {
     captureSidebarOpenState: typeof src.captureSidebarOpenState === "boolean"
       ? src.captureSidebarOpenState
       : defaults.captureSidebarOpenState,
+    closeEmptyWorkspaces: typeof src.closeEmptyWorkspaces === "boolean"
+      ? src.closeEmptyWorkspaces
+      : defaults.closeEmptyWorkspaces,
     showNavigationHud: typeof src.showNavigationHud === "boolean"
       ? src.showNavigationHud
       : defaults.showNavigationHud,

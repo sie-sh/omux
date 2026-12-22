@@ -91,7 +91,7 @@ export const PICKER_KEYBIND_CONTROLS: PickerKeybindControl[] = [
   {
     action: "sort",
     name: "Sort",
-    description: "Toggle recent/alphabetical sorting in the picker.",
+    description: "Cycle tree, alphabetical, and recent sorting in the picker.",
     defaultOptionId: "alt-e",
     ctrlOptionId: "ctrl-e",
     options: [

@@ -30,7 +30,6 @@ export class WorkspaceManager {
   private stateRevision = 0;
   private paneCache = new Map<string, Map<string, CapturedPaneState>>();
   private bindings: WorkspaceBindings = new Map();
-  private startupMirrorDirty = false;
   private cycleQueue: CycleQueue;
 
   constructor(
@@ -94,6 +93,10 @@ export class WorkspaceManager {
     return result;
   }
 
+  private shouldCloseEmptyWorkspaces(): boolean {
+    return this.getState().settings?.closeEmptyWorkspaces !== false;
+  }
+
   private activeBecameEmpty(previous: WorkspaceItem | undefined, current: WorkspaceItem): boolean {
     return !!previous &&
       collectWorkspaceTabs(mainOf(previous).root).length > 0 &&
@@ -101,6 +104,7 @@ export class WorkspaceManager {
   }
 
   private async closeActiveIfEmptied(): Promise<boolean> {
+    if (!this.shouldCloseEmptyWorkspaces()) return false;
     const ws = this.getState().workspaces;
     const active = ws?.active;
     if (!ws || !active || !hasOwn(ws.items, active)) return false;
@@ -127,14 +131,6 @@ export class WorkspaceManager {
     await this.writeNativeCopy();
   }
 
-  private schedulePersistAndMirror(): void {
-    window.setTimeout(() => {
-      void this.persistAndMirror().catch((err) => {
-        reportError("Failed to save workspace switch.", "workspace", "switch persist failed", { error: String(err) });
-      });
-    }, 0);
-  }
-
   private makeItemFromRaw(rawMain: unknown, activeLeafId?: string): WorkspaceItem {
     const item = canonicalizeWorkspaceItem({ main: rawMain, activeLeafId });
     const main = mainOf(item);
@@ -144,10 +140,8 @@ export class WorkspaceManager {
 
   async initialize(options: { deferCommit?: boolean } = {}): Promise<void> {
     const state = this.getState();
-    let mirrorDirty = false;
     debugLog("workspace", "initialize", () => ({ active: state.workspaces?.active ?? "" }));
     if (!state.workspaces || Object.keys(state.workspaces.items).length === 0) {
-      mirrorDirty = true;
       const native = await this.host.readNativeWorkspaces();
       if (native.status === "corrupt") {
         reportError("Could not read Obsidian workspaces; using the current layout.", "workspace", "native workspaces corrupt");
@@ -177,7 +171,6 @@ export class WorkspaceManager {
     if (!ws) return;
     ws.recent = this.recentNames;
     const active = ws.items[ws.active];
-    const beforeItem = active ? JSON.stringify(active) : "";
     if (active) {
       this.loading = true;
       try {
@@ -185,7 +178,6 @@ export class WorkspaceManager {
         this.bindings = result.bindings;
         const captured = this.captureActiveWorkspace();
         ws.items[ws.active] = captured.item;
-        if (JSON.stringify(captured.item) !== beforeItem) mirrorDirty = true;
         this.host.requestSaveLayout();
       } catch (err) {
         reportError("Failed to restore the active workspace.", "workspace", "initialize apply failed", { error: String(err) });
@@ -193,17 +185,13 @@ export class WorkspaceManager {
         this.loading = false;
       }
     }
-    this.startupMirrorDirty = mirrorDirty;
     if (options.deferCommit) return;
     await this.commitInitialize();
   }
 
   async commitInitialize(): Promise<void> {
     await this.persist();
-    if (this.startupMirrorDirty) {
-      this.startupMirrorDirty = false;
-      await this.writeNativeCopy();
-    }
+    await this.writeNativeCopy();
     this.onChange();
   }
 
@@ -242,7 +230,7 @@ export class WorkspaceManager {
     const previous = ws.items[active];
     const revision = ++this.stateRevision;
     const captured = this.captureActiveWorkspace();
-    if (this.activeBecameEmpty(previous, captured.item)) {
+    if (this.shouldCloseEmptyWorkspaces() && this.activeBecameEmpty(previous, captured.item)) {
       await this.delete(active);
       return;
     }
@@ -317,7 +305,7 @@ export class WorkspaceManager {
       currentWs.active = name;
       this.touchRecent(name);
       this.host.requestSaveLayout();
-      this.schedulePersistAndMirror();
+      await this.persistAndMirror();
       return true;
     } catch (err) {
       const latest = this.getState().workspaces;
@@ -663,7 +651,9 @@ export class WorkspaceManager {
     if (!item) return false;
     const result = removeTabFromTree(mainOf(item).root, tabId);
     if (!result.removed) return false;
-    if (collectWorkspaceTabs(result.tree).length === 0) return this.delete(workspaceName);
+    if (collectWorkspaceTabs(result.tree).length === 0 && this.shouldCloseEmptyWorkspaces()) {
+      return this.delete(workspaceName);
+    }
     const previousItem = deepClone(item);
     mainOf(item).root = result.tree;
     mainOf(item).activeLeafId = resolveActiveLeafId(result.tree, mainOf(item).activeLeafId);
@@ -835,9 +825,11 @@ export class WorkspaceManager {
       this.paneCache.set(targetName, targetStates);
     }
     if (sourceEmpty) {
-      const remaining = { ...ws.items };
-      delete remaining[active];
-      ws.items = remaining;
+      if (this.shouldCloseEmptyWorkspaces()) {
+        const remaining = { ...ws.items };
+        delete remaining[active];
+        ws.items = remaining;
+      }
       ws.active = targetName;
       this.touchRecent(targetName);
     }

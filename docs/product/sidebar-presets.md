@@ -14,10 +14,10 @@ Presets can leave the left sidebar empty and keep everything in the right sideba
 
 ## Commands (`omux:sidebar:*`, `omux:pane:*`)
 
-- `Open Sidebar…` (`Alt+Ctrl+Y`) — fuzzy picker; type a new name to create and activate a new blank preset. While open: `Alt+E` toggles recent/alphabetical sorting, `Alt+Up/Down` reorders the selected preset, `Ctrl+R` renames it, `Ctrl+Backspace` (or the row X button on hover) deletes it. All picker keybinds are configurable in Settings.
+- `Open Sidebar…` (`Alt+Ctrl+Y`) — fuzzy picker; type a new name to create and activate a new blank preset. While open: `Alt+E` cycles tree/alphabetical/recent sorting, `Alt+Up/Down` reorders the selected preset, `Ctrl+R` renames it, `Ctrl+Backspace` (or the row X button on hover) deletes it. All picker keybinds are configurable in Settings.
 - `New Sidebar Preset…` (`omux:sidebar:new`) — prompted new sidebar preset.
 - `Next Sidebar` / `Previous Sidebar` (`Alt+Ctrl+P` / `Alt+Ctrl+U`)
-- `Open Pane…` (`omux:pane:open-picker`) — opens the unified picker in the nested `$` individual mode under `!` sidebar, then picks which sidebar (left/right), ordered by most recent add. `Alt+E` toggles recent/alphabetical sorting and `Alt+Up/Down` reorders panes (no rename/delete). Choosing a pane from the picker keeps keyboard focus on the active note when a note was focused; if the pane is already open it is revealed instead of duplicated, and with **Unique Sidebar Panes** enabled a pane only present in another preset switches to that preset and reveals it. A failed reveal does not mark the pane handled.
+- `Open Pane…` (`omux:pane:open-picker`) — opens the unified picker in the nested `$` individual mode under `!` sidebar, then picks which sidebar (left/right), ordered by most recent add. `Alt+E` cycles tree/alphabetical/recent sorting and `Alt+Up/Down` reorders panes (no rename/delete). Choosing a pane from the picker keeps keyboard focus on the active note when a note was focused; if the pane is already open it is revealed instead of duplicated, and with **Unique Sidebar Panes** enabled a pane only present in another preset switches to that preset and reveals it. A failed reveal does not mark the pane handled.
 
 ## Global search routing
 

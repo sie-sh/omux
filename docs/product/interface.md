@@ -11,7 +11,7 @@ All pickers use one modal with a breadcrumb path above the input. Breadcrumbs al
 - Base symbols are `>` actions, `@` workspace, and `!` sidebar; `#` is only offered inside `@` workspace and `$` only inside `!` sidebar.
 - `Open Workspace…` starts in `@` workspace → `#` workspaces only; `Open Sidebar…` starts in `!` sidebar mode; `Open Pane…` starts in `!` sidebar → `$` individual; `Move Tab to Workspace…` starts in workspace → workspaces-only move mode; `Commands…` starts in `>` actions mode.
 
-Picker binds: by default `Alt+E` toggles recent/alphabetical sorting, `Alt+Up/Down` reorders the selected workspace/preset/pane and moves a selected tab before the previous or after the next tab across workspaces, `Ctrl+R` renames a workspace/preset, and `Ctrl+Backspace` (or the row X button on hover) closes a tab or deletes a workspace/preset; `Esc` cancels. All picker keybinds are configurable under **Settings → Picker keybinds** with Default, Ctrl, or Custom (keybind picker). In the individual pane picker, `Ctrl+Enter` adds a new pane to the current sidebar preset regardless of Unique Sidebar Panes. Pane mode has no rename/delete.
+Picker binds: by default `Alt+E` cycles tree/alphabetical/recent sorting, `Alt+Up/Down` reorders the selected workspace/preset/pane and moves a selected tab before the previous or after the next tab across workspaces, `Ctrl+R` renames a workspace/preset, and `Ctrl+Backspace` (or the row X button on hover) closes a tab or deletes a workspace/preset; `Esc` cancels. All picker keybinds are configurable under **Settings → Picker keybinds** with Default, Ctrl, or Custom (keybind picker). In the individual pane picker, `Ctrl+Enter` adds a new pane to the current sidebar preset regardless of Unique Sidebar Panes. Pane mode has no rename/delete.
 
 ## Navigation HUD
 
@@ -19,12 +19,15 @@ Cycling workspaces or sidebar presets with the `Next`/`Previous` commands immedi
 
 ## Settings
 
-- **Navigation HUD** — show the HUD when cycling workspaces or sidebar presets (default on).
-- **Unique Sidebar Panes** — picks the sidebar preset with the desired pane when picked (default on).
-- **Save Sidebar Dimensions** — capture and restore sidebar widths and split dimensions in presets (default off).
-- **Capture Open Sidebars** — store and restore which sidebars are open or collapsed in each preset (default on).
+- **General**
+  - **Navigation HUD** — show the HUD when cycling workspaces or sidebar presets (default on).
+- **Behavior**
+  - **Close workspace when all tabs are closed** — close a workspace automatically once its last tab is closed (default on).
+  - **Unique Sidebar Panes** — picks the sidebar preset with the desired pane when picked (default on).
+  - **Capture Open Sidebars** — store and restore which sidebars are open or collapsed in each preset (default on).
+  - **Save Sidebar Width** — capture and restore the side dock width in presets. Pane split dimensions are always captured (default off).
 - **Debug Logging** — write verbose Omux lifecycle, migration, layout, workspace, sidebar, reconcile, interop, and picker events to the developer console (default off).
-- **Picker keybinds** — page with Default, Ctrl, or Custom bindings for Sort, Rename, Delete, Move Up, and Move Down. Custom shows a keybind picker to the left of the dropdown.
+- **Picker keybinds** — page with Default, Ctrl, or Custom bindings for Sort, Rename, Delete, Swap Next, and Swap Previous. Custom shows a keybind picker to the left of the dropdown.
 
 ## Hotkeys
 

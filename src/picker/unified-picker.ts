@@ -94,7 +94,7 @@ function presetPaneTypes(preset: SidebarPreset | undefined): string[] {
 export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   private modeStack: PickerModeKey[];
   private moveTab: boolean;
-  private sortMode: "recent" | "alphabetical" = "recent";
+  private sortMode: "tree" | "recent" | "alphabetical" = "tree";
   private breadcrumbPathEl: HTMLElement | null = null;
   private symbolsEl: HTMLElement | null = null;
   private inputListener: (() => void) | null = null;
@@ -127,7 +127,11 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     switch (action) {
       case "sort": {
         const selected = this.getSelectedItem();
-        this.sortMode = this.sortMode === "recent" ? "alphabetical" : "recent";
+        this.sortMode = this.sortMode === "tree"
+          ? "alphabetical"
+          : this.sortMode === "alphabetical"
+            ? "recent"
+            : "tree";
         this.updateModeUi();
         this.refreshList(selected ? this.itemKey(selected) : undefined);
         return;
@@ -409,6 +413,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   }
 
   private sortNames(names: string[], recent: string[]): string[] {
+    if (this.sortMode === "tree") return [...names];
     if (this.sortMode === "alphabetical") return [...names].sort((a, b) => a.localeCompare(b));
     const order = new Map<string, number>();
     recent.forEach((name, index) => {
@@ -545,7 +550,9 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     }
     if (mode === "panes") {
       if (Platform.isMobile) return items;
-      return this.plugin.sidebars.getOrderedAvailablePanes(this.sortMode).map((pane) => ({
+      return this.plugin.sidebars.getOrderedAvailablePanes(
+        this.sortMode === "alphabetical" ? "alphabetical" : "recent",
+      ).map((pane) => ({
         kind: "availablePane", label: pane.label, pane,
       }));
     }

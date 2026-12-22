@@ -14,6 +14,7 @@ import {
   resolveActiveLeafId,
 } from "../../src/core/workspaces";
 import { captureLeafHistory, restoreLeafHistory } from "../../src/host/pane-state";
+import { swapRecordKeys } from "../../src/core/utils";
 
 describe("tree canonicalization", () => {
   test("normalizes legacy arrays and wraps leaves in a root split", () => {
@@ -109,5 +110,16 @@ describe("workspace tree operations", () => {
     const result = removeTabFromTree(item.surfaces.main.root, leaf.id);
     expect(result.removed?.id).toBe(leaf.id);
     expect(collectWorkspaceTabs(result.tree)).toHaveLength(0);
+  });
+});
+
+describe("record reordering", () => {
+  test("swaps key positions while preserving each value", () => {
+    const record = { a: { id: "A" }, b: { id: "B" }, c: { id: "C" } };
+    const reordered = swapRecordKeys(record, "a", "b");
+    expect(Object.keys(reordered)).toEqual(["b", "a", "c"]);
+    expect(reordered.b).toEqual({ id: "B" });
+    expect(reordered.a).toEqual({ id: "A" });
+    expect(reordered.c).toEqual({ id: "C" });
   });
 });

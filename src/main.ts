@@ -483,6 +483,14 @@ export default class OmuxPlugin extends Plugin {
     }
   }
 
+  getCloseEmptyWorkspacesEnabled(): boolean {
+    return this.state.settings?.closeEmptyWorkspaces !== false;
+  }
+
+  async setCloseEmptyWorkspacesEnabled(value: boolean): Promise<void> {
+    await this.updateSetting({ closeEmptyWorkspaces: value });
+  }
+
   getNavigationHudEnabled(): boolean {
     return this.state.settings?.showNavigationHud !== false;
   }
