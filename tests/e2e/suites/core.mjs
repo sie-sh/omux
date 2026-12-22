@@ -695,6 +695,38 @@ export async function run(ctx) {
     assert.ok(result.pickerText.includes("Loading..."), `picker loading text: ${result.pickerText}`);
   });
 
+  await time("hud: loading exit uses the normal fade-out transition", async () => {
+    const result = await actionEval("hud.loadingExit", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      p.navigationHud.showLoading("workspace");
+      const hud = document.querySelector(".omux-navigation-hud");
+      p.navigationHud.hideLoading();
+      const hudStyle = hud ? getComputedStyle(hud) : null;
+      const leaving = {
+        visible: !!hud?.classList.contains("is-visible"),
+        leavingClass: !!hud?.classList.contains("is-leaving"),
+        transitionProperty: hudStyle?.transitionProperty ?? "",
+        transitionDuration: hudStyle?.transitionDuration ?? "",
+        title: hud?.querySelector(".omux-navigation-hud-title")?.textContent ?? "",
+      };
+      await wait(300);
+      const after = {
+        visible: !!hud?.classList.contains("is-visible"),
+        leavingClass: !!hud?.classList.contains("is-leaving"),
+      };
+      p.navigationHud.hide();
+      return { leaving, after };
+    `);
+    assert.equal(result.leaving.visible, true);
+    assert.equal(result.leaving.leavingClass, true);
+    assert.ok(result.leaving.transitionProperty.includes("opacity"));
+    assert.ok(result.leaving.transitionDuration.includes("0.25s"));
+    assert.equal(result.leaving.title, "Open · Space");
+    assert.equal(result.after.visible, false);
+    assert.equal(result.after.leavingClass, false);
+  });
+
   await time("commands: toggles default and swap workspace/sidebar order", async () => {
     const result = await actionEval("commands.toggles", `
       const p = app.plugins.plugins.omux;
@@ -986,8 +1018,8 @@ export async function run(ctx) {
       const headersSelectable = Array.from(modal?.querySelectorAll(".omux-action-group-row") ?? [])
         .some((el) => el.classList.contains("suggestion-item") || !!el.closest(".suggestion-item"));
       const probe = document.createElement("span");
-      probe.style.color = "var(--text-faint)";
-      probe.style.opacity = "0.6";
+      probe.style.color = "var(--text-muted)";
+      probe.style.opacity = "1";
       modal?.appendChild(probe);
       const probeStyle = probe ? getComputedStyle(probe) : null;
       const separators = [
@@ -1000,10 +1032,23 @@ export async function run(ctx) {
         const style = getComputedStyle(el);
         return style.color === probeStyle?.color && style.opacity === probeStyle?.opacity;
       });
+      const headingStyle = modal?.querySelector(".omux-action-group-row")
+        ? getComputedStyle(modal.querySelector(".omux-action-group-row"))
+        : null;
       probe?.remove();
       modal?.querySelector(".modal-close-button")?.click();
       await new Promise((resolve) => setTimeout(resolve, 60));
-      return { groups, actions: actions.slice(0, 12), actionCount: actions.length, searchGroups, searchActions, headersSelectable, moveTabGroup, separatorsStyled };
+      return {
+        groups,
+        actions: actions.slice(0, 12),
+        actionCount: actions.length,
+        searchGroups,
+        searchActions,
+        headersSelectable,
+        moveTabGroup,
+        separatorsStyled,
+        headingPadding: [headingStyle?.paddingTop ?? "", headingStyle?.paddingBottom ?? ""],
+      };
     `);
     assert.deepEqual(result.groups, ["Commands > General", "Commands > Picker", "Commands > Workspace", "Commands > Sidebar"]);
     assert.ok(result.actionCount > 10, `expected all command actions, got ${result.actionCount}`);
@@ -1014,6 +1059,7 @@ export async function run(ctx) {
     assert.equal(result.headersSelectable, false);
     assert.equal(result.moveTabGroup, "Commands > Workspace");
     assert.equal(result.separatorsStyled, true);
+    assert.deepEqual(result.headingPadding, ["4px", "4px"]);
   });
 
   await time("settings: customization page and group ordering", async () => {

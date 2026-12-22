@@ -96,7 +96,9 @@ export class NavigationHud {
   }
 
   hideLoading(): void {
-    if (this.loading) this.hide();
+    if (!this.loading) return;
+    this.loading = false;
+    this.fadeOut();
   }
 
   show(state: NavigationHudState): void {

@@ -200,8 +200,7 @@
 }
 
 .omux-picker-path-sep {
-  color: var(--text-faint);
-  opacity: 0.6;
+  color: var(--text-muted);
 }
 
 .omux-picker-symbols {
@@ -234,7 +233,7 @@
 }
 
 .omux-action-group-row {
-  padding-left: 8px;
+  padding: 4px 0 4px 8px;
   color: var(--text-muted);
   font-size: 0.85em;
 }
