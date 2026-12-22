@@ -12,13 +12,13 @@ Each apply checks that the live sidebar structure matches the requested preset b
 
 Presets can leave the left sidebar empty and keep everything in the right sidebar.
 
-## Commands (`omux:sidebar:*`, `omux:pane:*`)
+## Commands (`omux:preset:*`, `omux:sidebar`, `omux:presets`, `omux:panes`)
 
 - `Open Sidebar…` (`Alt+Ctrl+Y`) — fuzzy picker; type a new name to create and activate a new blank preset. While open: `Alt+E` cycles tree/alphabetical/recent sorting, `Alt+Up/Down` reorders the selected preset, `Ctrl+R` renames it, `Ctrl+Backspace` (or the row X button on hover) deletes it. All picker keybinds are configurable in Settings.
-- `Sidebars > New Preset…` (`omux:sidebar:new`) — prompted new sidebar preset.
+- `Sidebars > New Preset…` (`omux:preset:new`) — prompted new sidebar preset.
 - `Sidebars > Next Preset` / `Sidebars > Previous Preset` (`Alt+Ctrl+P` / `Alt+Ctrl+U`)
 - `Sidebars > Preset > Rename Preset…`, `Sidebars > Preset > Close Preset`, and `Sidebars > Preset > Swap Preset with Next` / `Sidebars > Preset > Swap Preset with Previous` (swap disabled by default).
-- `Sidebars > Open Panes…` (`omux:pane:open-picker`) — opens the unified picker in the nested `$` individual mode under `!` sidebar, then picks which sidebar (left/right), ordered by most recent add. `Alt+E` cycles tree/alphabetical/recent sorting and `Alt+Up/Down` reorders panes (no rename/delete). Choosing a pane from the picker keeps keyboard focus on the active note when a note was focused; if the pane is already open it is revealed instead of duplicated, and with **Unique Sidebar Panes** enabled a pane only present in another preset switches to that preset and reveals it. A failed reveal does not mark the pane handled.
+- `Sidebars > Open Panes…` (`omux:panes`) — opens the unified picker in the nested `$` individual mode under `!` sidebar, then picks which sidebar (left/right), ordered by most recent add. `Alt+E` cycles tree/alphabetical/recent sorting and `Alt+Up/Down` reorders panes (no rename/delete). Choosing a pane from the picker keeps keyboard focus on the active note when a note was focused; if the pane is already open it is revealed instead of duplicated, and with **Unique Sidebar Panes** enabled a pane only present in another preset switches to that preset and reveals it. A failed reveal does not mark the pane handled.
 
 ## Global search routing
 

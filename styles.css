@@ -61,7 +61,6 @@
   position: relative;
   z-index: 2;
   align-self: stretch;
-  text-align: center;
   font-weight: 700;
   background: var(--background-secondary);
 }

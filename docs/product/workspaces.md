@@ -4,7 +4,7 @@ Omux keeps workspaces as its own source of truth in plugin `data.json` and drive
 
 Each workspace stores its main-area tree: splits, tab groups, tab order, stacked state, active tab, active leaf, and pane view state. Split flex sizing (`dimension`) is captured and restored as part of the tree.
 
-## Commands (`omux:workspace:*`)
+## Commands (`omux:space:*`, `omux:workspace`, `omux:spaces`, `omux:tabs`)
 
 - `Open Workspace…` (`Alt+Y`) — fuzzy vertical list of workspaces with their open tabs listed below each; type a new name to create one. While open: `Alt+E` cycles tree/alphabetical/recent sorting, `Alt+Up/Down` reorders the selected workspace, `Ctrl+R` renames it, `Ctrl+Backspace` (or the row X button on hover) deletes it. All picker keybinds are configurable in Settings.
 - `Workspaces > Next Space` / `Workspaces > Previous Space` (`Alt+P` / `Alt+U`)

@@ -223,7 +223,6 @@ export class NavigationHud {
     if (!track || !target) return;
     const text = target.textContent ?? "";
     if (!text) return;
-    this.clearSwapAnimation();
     track.classList.remove("is-animating");
     track.style.transform = "";
     const trackRect = track.getBoundingClientRect();
