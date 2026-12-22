@@ -83,7 +83,7 @@ export async function run(ctx) {
       const p = app.plugins.plugins.omux;
       await p.sidebars.create("action-preset");
       const created = p.sidebars.activePresetName;
-      app.commands.executeCommandById("omux:sidebar:rename");
+      app.commands.executeCommandById("omux:preset:rename");
       await new Promise((resolve) => setTimeout(resolve, 80));
       let modal = Array.from(document.querySelectorAll(".modal-container")).at(-1);
       const input = modal?.querySelector(".omux-name-input");
@@ -91,7 +91,7 @@ export async function run(ctx) {
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       await new Promise((resolve) => setTimeout(resolve, 150));
       const afterRename = { active: p.sidebars.activePresetName, names: p.sidebars.presetNames };
-      app.commands.executeCommandById("omux:sidebar:close");
+      app.commands.executeCommandById("omux:preset:close");
       await new Promise((resolve) => setTimeout(resolve, 150));
       const afterDelete = { active: p.sidebars.activePresetName, names: p.sidebars.presetNames };
       return { created, afterRename, afterDelete };
@@ -103,7 +103,7 @@ export async function run(ctx) {
   });
 
   await time("picker: opens with entries and closes", async () => {
-    await action("picker.open", () => runCommand("omux:go-anywhere:open-picker"));
+    await action("picker.open", () => runCommand("omux:all"));
     const count = await action("picker.waitSuggestions", () => waitFor(async () => {
       const n = await evalJs(`return document.querySelectorAll(".suggestion-item").length;`);
       return n > 0 ? n : null;
@@ -203,30 +203,30 @@ export async function run(ctx) {
     const result = await actionEval("commands.toggles", `
       const p = app.plugins.plugins.omux;
       const before = {
-        moveNextEnabled: p.getCommandActionEnabled("workspace:swap-next"),
-        moveLastEnabled: p.getCommandActionEnabled("workspace:swap-previous"),
-        sidebarMoveNextEnabled: p.getCommandActionEnabled("sidebar:swap-next"),
-        sidebarMoveLastEnabled: p.getCommandActionEnabled("sidebar:swap-previous"),
-        moveNextRegistered: !!app.commands.commands["omux:workspace:swap-next"],
-        nextRegistered: !!app.commands.commands["omux:workspace:next"],
-        spacesPickerRegistered: (app.commands.commands["omux:workspace:open-spaces-picker"]?.name ?? "").endsWith("Open Spaces…"),
-        presetsPickerRegistered: (app.commands.commands["omux:sidebar:open-presets-picker"]?.name ?? "").endsWith("Open Presets…"),
-        sidebarRenameRegistered: !!app.commands.commands["omux:sidebar:rename"],
-        sidebarCloseRegistered: !!app.commands.commands["omux:sidebar:close"],
-        sidebarRecentRegistered: !!app.commands.commands["omux:sidebar:recent"],
+        moveNextEnabled: p.getCommandActionEnabled("space:swap-next"),
+        moveLastEnabled: p.getCommandActionEnabled("space:swap-previous"),
+        sidebarMoveNextEnabled: p.getCommandActionEnabled("preset:swap-next"),
+        sidebarMoveLastEnabled: p.getCommandActionEnabled("preset:swap-previous"),
+        moveNextRegistered: !!app.commands.commands["omux:space:swap-next"],
+        nextRegistered: !!app.commands.commands["omux:space:next"],
+        spacesPickerRegistered: (app.commands.commands["omux:spaces"]?.name ?? "").endsWith("Open Spaces…"),
+        presetsPickerRegistered: (app.commands.commands["omux:presets"]?.name ?? "").endsWith("Open Presets…"),
+        sidebarRenameRegistered: !!app.commands.commands["omux:preset:rename"],
+        sidebarCloseRegistered: !!app.commands.commands["omux:preset:close"],
+        sidebarRecentRegistered: !!app.commands.commands["omux:preset:recent"],
       };
-      await p.setCommandActionEnabled("workspace:swap-next", true);
+      await p.setCommandActionEnabled("space:swap-next", true);
       const enabled = {
-        enabled: p.getCommandActionEnabled("workspace:swap-next"),
-        registered: !!app.commands.commands["omux:workspace:swap-next"],
+        enabled: p.getCommandActionEnabled("space:swap-next"),
+        registered: !!app.commands.commands["omux:space:swap-next"],
       };
-      await p.setCommandActionEnabled("workspace:next", false);
+      await p.setCommandActionEnabled("space:next", false);
       const disabled = {
-        enabled: p.getCommandActionEnabled("workspace:next"),
-        registered: !!app.commands.commands["omux:workspace:next"],
+        enabled: p.getCommandActionEnabled("space:next"),
+        registered: !!app.commands.commands["omux:space:next"],
       };
-      await p.setCommandActionEnabled("workspace:next", true);
-      await p.setCommandActionEnabled("workspace:swap-next", false);
+      await p.setCommandActionEnabled("space:next", true);
+      await p.setCommandActionEnabled("space:swap-next", false);
 
       const workspacesBefore = p.workspaces.names.slice();
       const activeWorkspace = p.workspaces.activeName;
@@ -273,8 +273,8 @@ export async function run(ctx) {
         .map((el) => ({ title: el.getAttribute("aria-label"), hidden: el.style.display === "none" }));
       const ids = [
         "all", "workspace", "spaces", "tabs", "sidebar", "presets", "panes", "actions",
-        "workspace:new", "workspace:rename", "workspace:close",
-        "sidebar:new", "sidebar:rename", "sidebar:close",
+        "space:new", "space:rename", "space:close",
+        "preset:new", "preset:rename", "preset:close",
       ];
       const before = Object.fromEntries(ids.map((id) => [id, p.getRibbonItemEnabled(id)]));
       await p.setRibbonItemEnabled("sidebar", true);
@@ -284,8 +284,8 @@ export async function run(ctx) {
     `);
     for (const id of [
       "all", "workspace", "spaces", "tabs", "sidebar", "presets", "panes", "actions",
-      "workspace:new", "workspace:rename", "workspace:close",
-      "sidebar:new", "sidebar:rename", "sidebar:close",
+      "space:new", "space:rename", "space:close",
+      "preset:new", "preset:rename", "preset:close",
     ]) {
       assert.equal(result.before[id], id === "all" || id === "workspace", `${id} default`);
     }
@@ -306,7 +306,7 @@ export async function run(ctx) {
     const result = await actionEval("tabs.picker", `
       const p = app.plugins.plugins.omux;
       const activeModal = () => Array.from(document.querySelectorAll(".modal-container")).at(-1);
-      const commandExists = !!app.commands.commands["omux:tab:open-picker"];
+      const commandExists = !!app.commands.commands["omux:tabs"];
       p.openTabsPicker();
       await new Promise((resolve) => setTimeout(resolve, 80));
       let modal = activeModal();

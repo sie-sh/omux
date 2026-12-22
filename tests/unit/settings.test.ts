@@ -22,20 +22,26 @@ describe("settings normalization", () => {
     const settings = normalizeSettings({
       pickerSymbols: { workspace: "^", unknown: "x", actions: "" },
       commandActions: {
-        "workspace:move-next": true,
-        "workspace:next": false,
+        "space:swap-next": true,
+        "space:next": false,
         unknown: true,
       },
       ribbonItems: { all: false, workspace: true, unknown: true },
     });
     expect(settings.pickerSymbols).toEqual({ workspace: "^", actions: ">" });
-    expect(settings.commandActions).toEqual({ "workspace:swap": true, "workspace:navigate": false });
+    expect(settings.commandActions).toEqual({ "space:swap": true, "space:navigate": false });
     expect(settings.ribbonItems).toEqual({ all: false, workspace: true });
-    expect(normalizeSettings({ pickerKeybinds: { moveUp: "ctrl-up", moveDown: "alt-down" } }).pickerKeybinds)
+    expect(normalizeSettings({ pickerKeybinds: { swapPrevious: "ctrl-up", swapNext: "alt-down" } }).pickerKeybinds)
       .toEqual({ swapPrevious: "ctrl-up", swapNext: "alt-down" });
-    expect(normalizeSettings({ ribbonItems: { individual: true }, pickerSymbols: { workspacesOnly: "#", individual: "$" } }))
-      .toMatchObject({ ribbonItems: { panes: true }, pickerSymbols: { entities: "#", items: "$" } });
-    expect(normalizeSettings({ commandActions: { "go-anywhere:open-picker": false, "workspace:open-picker": false } }).commandActions)
+    expect(normalizeSettings({ ribbonItems: { panes: true, "space:new": true }, pickerSymbols: { entities: "#", items: "$" } }))
+      .toMatchObject({ ribbonItems: { panes: true, "space:new": true }, pickerSymbols: { entities: "#", items: "$" } });
+    expect(normalizeSettings({ commandActions: { all: false, workspace: false } }).commandActions)
       .toEqual({ all: false, workspace: false });
+    expect(normalizeSettings({
+      pickerKeybinds: { moveUp: "ctrl-up" },
+      commandActions: { "workspace:move-next": true },
+      ribbonItems: { individual: true },
+      pickerSymbols: { workspacesOnly: "#" },
+    })).toMatchObject({ commandActions: {}, ribbonItems: {}, pickerSymbols: {} });
   });
 });

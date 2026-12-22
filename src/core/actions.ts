@@ -24,7 +24,6 @@ export type PickerPath =
   | "actions";
 
 export interface ActionCommand {
-  id?: string;
   name: string;
   hotkeys?: Hotkey[];
   defaultEnabled: boolean;
@@ -56,7 +55,7 @@ export const ACTIONS: ActionDefinition[] = [
     label: "All",
     description: "Open the all picker.",
     group: "general",
-    command: { id: "go-anywhere:open-picker", name: "Open All…", defaultEnabled: true },
+    command: { name: "Open All…", defaultEnabled: true },
     ribbon: { icon: "lucide-layers", defaultEnabled: true },
     picker: { path: "all" },
   },
@@ -65,12 +64,12 @@ export const ACTIONS: ActionDefinition[] = [
     label: "Actions",
     description: "Open the Omux actions picker.",
     group: "general",
-    command: { id: "commands", name: "Open Actions…", defaultEnabled: true },
+    command: { name: "Open Actions…", defaultEnabled: true },
     ribbon: { icon: "lucide-zap", defaultEnabled: false },
     picker: { path: "actions" },
   },
   {
-    id: "workspace:new",
+    id: "space:new",
     label: "New Space",
     description: "Create a new saved space.",
     group: "workspace",
@@ -78,7 +77,7 @@ export const ACTIONS: ActionDefinition[] = [
     ribbon: { icon: "lucide-plus", defaultEnabled: false },
   },
   {
-    id: "workspace:rename",
+    id: "space:rename",
     label: "Rename Space",
     description: "Rename the active space.",
     group: "workspace",
@@ -86,7 +85,7 @@ export const ACTIONS: ActionDefinition[] = [
     ribbon: { icon: "lucide-pencil", defaultEnabled: false },
   },
   {
-    id: "workspace:close",
+    id: "space:close",
     label: "Close Space",
     description: "Close the active space.",
     group: "workspace",
@@ -94,42 +93,42 @@ export const ACTIONS: ActionDefinition[] = [
     ribbon: { icon: "lucide-x", defaultEnabled: false },
   },
   {
-    id: "workspace:next",
+    id: "space:next",
     label: "Next Space",
     description: "Switch to the next space in cycle order.",
     group: "workspace",
     command: { name: "Next Space", hotkeys: [{ modifiers: ["Alt"], key: "P" }], defaultEnabled: true },
   },
   {
-    id: "workspace:previous",
+    id: "space:previous",
     label: "Previous Space",
     description: "Switch to the previous space in cycle order.",
     group: "workspace",
     command: { name: "Previous Space", hotkeys: [{ modifiers: ["Alt"], key: "U" }], defaultEnabled: true },
   },
   {
-    id: "workspace:swap-next",
+    id: "space:swap-next",
     label: "Swap Space Next",
     description: "Swap the active space with the next space in cycle order.",
     group: "workspace",
     command: { name: "Swap Space Next", defaultEnabled: false },
   },
   {
-    id: "workspace:swap-previous",
+    id: "space:swap-previous",
     label: "Swap Space Previous",
     description: "Swap the active space with the previous space in cycle order.",
     group: "workspace",
     command: { name: "Swap Space Previous", defaultEnabled: false },
   },
   {
-    id: "workspace:recent",
+    id: "space:recent",
     label: "Recent Space",
     description: "Switch to the most recent other space.",
     group: "workspace",
     command: { name: "Recent Space", defaultEnabled: true },
   },
   {
-    id: "sidebar:new",
+    id: "preset:new",
     label: "New Preset",
     description: "Create a new sidebar preset.",
     group: "sidebar",
@@ -138,7 +137,7 @@ export const ACTIONS: ActionDefinition[] = [
     ribbon: { icon: "lucide-plus", defaultEnabled: false },
   },
   {
-    id: "sidebar:rename",
+    id: "preset:rename",
     label: "Rename Preset",
     description: "Rename the active sidebar preset.",
     group: "sidebar",
@@ -147,7 +146,7 @@ export const ACTIONS: ActionDefinition[] = [
     ribbon: { icon: "lucide-pencil", defaultEnabled: false },
   },
   {
-    id: "sidebar:close",
+    id: "preset:close",
     label: "Close Preset",
     description: "Close the active sidebar preset.",
     group: "sidebar",
@@ -156,7 +155,7 @@ export const ACTIONS: ActionDefinition[] = [
     ribbon: { icon: "lucide-x", defaultEnabled: false },
   },
   {
-    id: "sidebar:next",
+    id: "preset:next",
     label: "Next Preset",
     description: "Switch to the next sidebar preset in cycle order.",
     group: "sidebar",
@@ -164,7 +163,7 @@ export const ACTIONS: ActionDefinition[] = [
     command: { name: "Next Preset", hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "P" }], defaultEnabled: true },
   },
   {
-    id: "sidebar:previous",
+    id: "preset:previous",
     label: "Previous Preset",
     description: "Switch to the previous sidebar preset in cycle order.",
     group: "sidebar",
@@ -172,7 +171,7 @@ export const ACTIONS: ActionDefinition[] = [
     command: { name: "Previous Preset", hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "U" }], defaultEnabled: true },
   },
   {
-    id: "sidebar:swap-next",
+    id: "preset:swap-next",
     label: "Swap Preset Next",
     description: "Swap the active sidebar preset with the next preset in cycle order.",
     group: "sidebar",
@@ -180,7 +179,7 @@ export const ACTIONS: ActionDefinition[] = [
     command: { name: "Swap Preset Next", defaultEnabled: false },
   },
   {
-    id: "sidebar:swap-previous",
+    id: "preset:swap-previous",
     label: "Swap Preset Previous",
     description: "Swap the active sidebar preset with the previous preset in cycle order.",
     group: "sidebar",
@@ -188,7 +187,7 @@ export const ACTIONS: ActionDefinition[] = [
     command: { name: "Swap Preset Previous", defaultEnabled: false },
   },
   {
-    id: "sidebar:recent",
+    id: "preset:recent",
     label: "Recent Preset",
     description: "Switch to the most recent other sidebar preset.",
     group: "sidebar",
@@ -200,7 +199,7 @@ export const ACTIONS: ActionDefinition[] = [
     label: "Workspace",
     description: "Open the workspace picker.",
     group: "picker",
-    command: { id: "workspace:open-picker", name: "Open Workspace…", hotkeys: [{ modifiers: ["Alt"], key: "Y" }], defaultEnabled: true },
+    command: { name: "Open Workspace…", hotkeys: [{ modifiers: ["Alt"], key: "Y" }], defaultEnabled: true },
     ribbon: { icon: "lucide-folder-open", defaultEnabled: true },
     picker: { path: "workspace" },
   },
@@ -209,7 +208,7 @@ export const ACTIONS: ActionDefinition[] = [
     label: "Spaces",
     description: "Open the saved spaces picker.",
     group: "picker",
-    command: { id: "workspace:open-spaces-picker", name: "Open Spaces…", defaultEnabled: true },
+    command: { name: "Open Spaces…", defaultEnabled: true },
     ribbon: { icon: "lucide-folder", defaultEnabled: false },
     picker: { path: "workspace > spaces" },
   },
@@ -218,7 +217,7 @@ export const ACTIONS: ActionDefinition[] = [
     label: "Tabs",
     description: "Open the individual tabs picker.",
     group: "picker",
-    command: { id: "tab:open-picker", name: "Open Tabs…", defaultEnabled: true },
+    command: { name: "Open Tabs…", defaultEnabled: true },
     ribbon: { icon: "lucide-file", defaultEnabled: false },
     picker: { path: "workspace > tabs" },
   },
@@ -228,7 +227,7 @@ export const ACTIONS: ActionDefinition[] = [
     description: "Open the sidebar picker.",
     group: "picker",
     desktopOnly: true,
-    command: { id: "sidebar:open-preset-picker", name: "Open Sidebar…", hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "Y" }], defaultEnabled: true },
+    command: { name: "Open Sidebar…", hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "Y" }], defaultEnabled: true },
     ribbon: { icon: "lucide-panel-right", defaultEnabled: false },
     picker: { path: "sidebar" },
   },
@@ -238,7 +237,7 @@ export const ACTIONS: ActionDefinition[] = [
     description: "Open the sidebar presets picker.",
     group: "picker",
     desktopOnly: true,
-    command: { id: "sidebar:open-presets-picker", name: "Open Presets…", defaultEnabled: true },
+    command: { name: "Open Presets…", defaultEnabled: true },
     ribbon: { icon: "lucide-list", defaultEnabled: false },
     picker: { path: "sidebar > presets" },
   },
@@ -248,12 +247,12 @@ export const ACTIONS: ActionDefinition[] = [
     description: "Open the sidebar panes picker.",
     group: "picker",
     desktopOnly: true,
-    command: { id: "pane:open-picker", name: "Open Panes…", defaultEnabled: true },
+    command: { name: "Open Panes…", defaultEnabled: true },
     ribbon: { icon: "lucide-square-dashed", defaultEnabled: false },
     picker: { path: "sidebar > panes" },
   },
   {
-    id: "workspace:move-tab",
+    id: "space:move-tab",
     label: "Move Tab",
     description: "Move the current tab to another space.",
     group: "picker",
@@ -281,12 +280,12 @@ export const RIBBON_ACTION_IDS: string[] = [
   "presets",
   "panes",
   "actions",
-  "workspace:new",
-  "workspace:rename",
-  "workspace:close",
-  "sidebar:new",
-  "sidebar:rename",
-  "sidebar:close",
+  "space:new",
+  "space:rename",
+  "space:close",
+  "preset:new",
+  "preset:rename",
+  "preset:close",
 ];
 
 export function actionById(id: string): ActionDefinition | undefined {
@@ -294,7 +293,7 @@ export function actionById(id: string): ActionDefinition | undefined {
 }
 
 export function commandIdForAction(action: ActionDefinition): string {
-  return action.command?.id ?? action.id;
+  return action.id;
 }
 
 export function actionCommandId(actionId: string): string {
@@ -314,38 +313,38 @@ export interface ActionToggle {
 
 const GROUPED_TOGGLES: Array<Omit<ActionToggle, "actionIds"> & { ids: string[] }> = [
   {
-    id: "workspace:navigate",
+    id: "space:navigate",
     name: "Next / Previous Space",
     description: "Enable switching to the next or previous space in cycle order.",
     group: "workspace",
     defaultEnabled: true,
-    ids: ["workspace:next", "workspace:previous"],
+    ids: ["space:next", "space:previous"],
   },
   {
-    id: "workspace:swap",
+    id: "space:swap",
     name: "Swap Space Next / Previous",
     description: "Enable swapping the active space with the next or previous space in cycle order.",
     group: "workspace",
     defaultEnabled: false,
-    ids: ["workspace:swap-next", "workspace:swap-previous"],
+    ids: ["space:swap-next", "space:swap-previous"],
   },
   {
-    id: "sidebar:navigate",
+    id: "preset:navigate",
     name: "Next / Previous Preset",
     description: "Enable switching to the next or previous sidebar preset in cycle order.",
     group: "sidebar",
     defaultEnabled: true,
     desktopOnly: true,
-    ids: ["sidebar:next", "sidebar:previous"],
+    ids: ["preset:next", "preset:previous"],
   },
   {
-    id: "sidebar:swap",
+    id: "preset:swap",
     name: "Swap Preset Next / Previous",
     description: "Enable swapping the active sidebar preset with the next or previous preset in cycle order.",
     group: "sidebar",
     defaultEnabled: false,
     desktopOnly: true,
-    ids: ["sidebar:swap-next", "sidebar:swap-previous"],
+    ids: ["preset:swap-next", "preset:swap-previous"],
   },
 ];
 
