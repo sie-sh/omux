@@ -175,6 +175,7 @@ export class NavigationHud {
     this.hide();
     this.el?.remove();
     this.el = null;
+    this.sizerEl?.remove();
     this.titleEl = null;
     this.viewportEl = null;
     this.sizerEl = null;
@@ -227,16 +228,19 @@ export class NavigationHud {
     const sizer = this.sizerEl;
     if (!sizer) return;
     const digits = Math.max(1, String(Math.max(1, names.length)).length);
-    this.el?.style.setProperty("--omux-hud-order-width", `${digits + 1}ch`);
+    const orderWidth = `${digits + 1}ch`;
+    this.el?.style.setProperty("--omux-hud-order-width", orderWidth);
+    sizer.style.setProperty("--omux-hud-order-width", orderWidth);
     this.scopeCount = names.length;
     sizer.replaceChildren();
+    let width = 0;
     for (let index = 0; index < names.length; index += 1) {
       const row = document.createElement("div");
       row.className = "omux-navigation-hud-row";
       this.setRowContent(row, names[index] ?? "", index);
       sizer.appendChild(row);
+      width = Math.max(width, Math.ceil(row.getBoundingClientRect().width));
     }
-    const width = names.length === 0 ? 0 : Math.ceil(sizer.getBoundingClientRect().width);
     if (this.viewportEl) this.viewportEl.style.width = width > 0 ? `${width}px` : "";
   }
 
@@ -254,10 +258,6 @@ export class NavigationHud {
     viewport.className = "omux-navigation-hud-viewport";
     el.appendChild(viewport);
     this.viewportEl = viewport;
-    const sizer = document.createElement("div");
-    sizer.className = "omux-navigation-hud-sizer";
-    el.appendChild(sizer);
-    this.sizerEl = sizer;
     const track = document.createElement("div");
     track.className = "omux-navigation-hud-track";
     viewport.appendChild(track);
@@ -273,6 +273,11 @@ export class NavigationHud {
     document.body.appendChild(el);
     this.el = el;
     this.track = track;
+    const sizer = document.createElement("div");
+    sizer.className = "omux-navigation-hud-sizer";
+    sizer.setAttribute("aria-hidden", "true");
+    document.body.appendChild(sizer);
+    this.sizerEl = sizer;
     return el;
   }
 

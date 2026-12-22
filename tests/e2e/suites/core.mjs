@@ -369,6 +369,7 @@ export async function run(ctx) {
         titleOutsideViewport: !!title && !!viewport && !viewport.contains(title),
         trackInsideViewport: !!track && !!viewport && viewport.contains(track),
         transition: track ? getComputedStyle(track).transitionProperty : "",
+        transitionDuration: track ? getComputedStyle(track).transitionDuration : "",
         willChange: track ? getComputedStyle(track).willChange : "",
         radius: hud ? getComputedStyle(hud).borderRadius : "",
         rowTransitionProperty: currentRowStyle?.transitionProperty ?? "",
@@ -394,6 +395,7 @@ export async function run(ctx) {
     assert.equal(result.firstState.titleOutsideViewport, true);
     assert.equal(result.firstState.trackInsideViewport, true);
     assert.ok(result.firstState.transition.includes("transform"), `track transition: ${result.firstState.transition}`);
+    assert.ok(result.firstState.transitionDuration.includes("0.15s"));
     assert.equal(result.firstState.willChange, "transform");
     assert.equal(result.firstState.radius, "12px");
     assert.ok(result.firstState.rowTransitionProperty.includes("color"));
@@ -498,6 +500,7 @@ export async function run(ctx) {
         tapeTexts: tapeItems.map((el) => el.textContent ?? ""),
         tapeTransform: tape?.style.transform ?? "",
         tapeTransition: tapeStyle?.transitionProperty ?? "",
+        tapeTransitionDuration: tapeStyle?.transitionDuration ?? "",
         tapeZ: tapeStyle?.zIndex ?? "",
         currentRowOrderHidden: currentRowOrderStyle?.visibility === "hidden",
         ghostRowOrderHidden: ghostOrderStyle?.visibility === "hidden",
@@ -555,6 +558,7 @@ export async function run(ctx) {
     assert.equal(result.immediate.tapeTexts[3], result.immediate.enteringOrder);
     assert.ok(result.immediate.tapeTransform.startsWith("translateY(-"), `tape transform: ${result.immediate.tapeTransform}`);
     assert.ok(result.immediate.tapeTransition.includes("transform"));
+    assert.ok(result.immediate.tapeTransitionDuration.includes("0.15s"));
     assert.ok(Number(result.immediate.tapeZ) > Number(result.tokens.currentZ ?? 0), "tape should sit above rows");
     assert.equal(result.immediate.currentRowOrderHidden, true);
     assert.equal(result.immediate.ghostRowOrderHidden, true);
@@ -590,7 +594,7 @@ export async function run(ctx) {
     assert.ok(result.enteringStart.ghostTransition.includes("transform"));
     assert.ok(result.enteringStart.ghostTransition.includes("color"));
     assert.ok(result.enteringStart.ghostTransition.includes("opacity"));
-    assert.ok(result.enteringStart.ghostTransitionDuration.includes("0.15s"));
+    assert.ok(result.enteringStart.ghostTransitionDuration.startsWith("0.15s"));
     assert.ok(result.tokens.currentTransitionProperty.includes("color"));
     assert.ok(result.tokens.currentTransitionProperty.includes("opacity"));
     assert.ok(result.tokens.currentTransitionProperty.includes("background-color"));
@@ -1290,10 +1294,11 @@ export async function run(ctx) {
         "three",
         "four",
       ];
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const expectedLong = names[1].slice(0, 20) + "…";
       const capture = () => {
         const hud = document.querySelector(".omux-navigation-hud");
-        const sizer = hud?.querySelector(".omux-navigation-hud-sizer");
+        const sizer = document.querySelector(".omux-navigation-hud-sizer");
         const viewport = hud?.querySelector(".omux-navigation-hud-viewport");
         const rowInfo = (selector) => {
           const row = hud?.querySelector(selector);
@@ -1307,11 +1312,14 @@ export async function run(ctx) {
           hudWidth: Math.round(hud?.getBoundingClientRect().width ?? 0),
           sizerRows: sizer?.children.length ?? 0,
           sizerVisibility: sizer ? getComputedStyle(sizer).visibility : "",
+          sizerInBody: sizer?.parentElement === document.body,
           previous: rowInfo(".omux-navigation-hud-previous"),
           current: rowInfo(".omux-navigation-hud-current"),
           next: rowInfo(".omux-navigation-hud-next"),
         };
       };
+      p.navigationHud.hide();
+      await wait(40);
       p.navigationHud.show({ kind: "workspace", current: "one", names });
       const first = capture();
       p.navigationHud.show({ kind: "workspace", current: "three", names });
@@ -1323,6 +1331,7 @@ export async function run(ctx) {
     `);
     assert.equal(result.first.sizerRows, 4);
     assert.equal(result.first.sizerVisibility, "hidden");
+    assert.equal(result.first.sizerInBody, true);
     assert.equal(result.first.previous.order, "4.");
     assert.equal(result.first.previous.label, "four");
     assert.equal(result.first.current.order, "1.");
@@ -1339,6 +1348,7 @@ export async function run(ctx) {
     assert.equal(result.first.viewportWidth, result.second.viewportWidth);
     assert.equal(result.second.viewportWidth, result.longCurrent.viewportWidth);
     assert.equal(result.first.hudWidth, result.second.hudWidth);
+    assert.equal(result.second.hudWidth, result.longCurrent.hudWidth);
   });
 
   await time("native: workspace mirror names follow all space actions", async () => {
