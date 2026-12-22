@@ -89,7 +89,7 @@ export function renderPickerKeybindSetting(setting: Setting, control: PickerKeyb
   setting.addDropdown((dropdown: DropdownComponent) => {
     dropdown.addOptions({
       default: `${defaultLabel} (default)`,
-      custom: "Custom >",
+      custom: "Custom",
     });
     dropdown.setValue(choice);
     dropdown.onChange(async (value) => {
