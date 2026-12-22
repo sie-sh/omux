@@ -15,77 +15,28 @@ import {
   resolvePickerKeybind,
   type PickerKeybindAction,
 } from "./keybinds";
+import {
+  availablePickerActions,
+  isPickerActionAvailable,
+  type PickerAction,
+} from "./picker-actions";
+import { orderPickerMatches } from "./picker-suggestions";
 import type { PickerSymbolAction } from "./symbols";
+import type {
+  ChooserLike,
+  PickerAvailableActions,
+  PickerCurrentMode,
+  PickerHint,
+  PickerInternals,
+  PickerModeKey,
+  PickerSortMode,
+  PickItem,
+  UnifiedPickerOptions,
+} from "./types";
 import { NameModal } from "../ui/name-modal";
 import { debugLog } from "../logging";
 
-export type PickerModeKey =
-  | "actions"
-  | "workspace"
-  | "spaces"
-  | "tabs"
-  | "sidebar"
-  | "presets"
-  | "panes";
-
-export interface UnifiedPickerOptions {
-  initialModes?: PickerModeKey[];
-  moveTab?: boolean;
-}
-
-type ItemKind =
-  | "workspace"
-  | "tab"
-  | "preset"
-  | "pane"
-  | "availablePane"
-  | "action"
-  | "newWorkspace"
-  | "newPreset"
-  | "createWorkspace"
-  | "createPreset";
-
-interface PickItem {
-  kind: ItemKind;
-  label: string;
-  workspaceName?: string;
-  tabIndex?: number;
-  tabId?: string;
-  presetName?: string;
-  viewType?: string;
-  pane?: PaneOption;
-  icon?: string;
-  actionId?: string;
-  group?: ActionGroup;
-  groupHeading?: string;
-  active?: boolean;
-  indent?: number;
-  queryName?: string;
-}
-
-interface ChooserLike<T> {
-  selectedItem: number;
-  values?: FuzzyMatch<T>[] | null;
-  setSelectedItem?(index: number, evt: unknown): void;
-}
-
-interface PickerHint {
-  command: string;
-  purpose: string;
-}
-
-interface PickerAvailableActions {
-  sort: boolean;
-  swap: boolean;
-  rename: boolean;
-  delete: boolean;
-  newPane: boolean;
-}
-
-interface PickerInternals {
-  updateSuggestions?: () => void;
-  chooser?: ChooserLike<PickItem>;
-}
+export type { PickerModeKey, UnifiedPickerOptions } from "./types";
 
 const BASE_SYMBOLS: Array<{ action: PickerSymbolAction; label: string }> = [
   { action: "actions", label: "actions" },
@@ -107,7 +58,7 @@ function presetPaneTypes(preset: SidebarPreset | undefined): string[] {
 export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   private modeStack: PickerModeKey[];
   private moveTab: boolean;
-  private sortMode: "tree" | "recent" | "alphabetical" = "tree";
+  private sortMode: PickerSortMode = "tree";
   private breadcrumbPathEl: HTMLElement | null = null;
   private symbolsEl: HTMLElement | null = null;
   private inputListener: (() => void) | null = null;
@@ -132,40 +83,49 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       const option = resolvePickerKeybind(control.action, this.plugin.getPickerKeybind(control.action));
       for (const spec of option.specs) {
         this.scope.register(spec.modifiers, spec.key, () => {
-          this.runKeybindAction(control.action);
+          this.runAction(control.action);
           return false;
         });
       }
     }
   }
 
-  private runKeybindAction(action: PickerKeybindAction): void {
-    const available = this.availableActions(this.getSelectedItem(), this.currentMode());
+  private actionAvailable(action: PickerAction, item = this.getSelectedItem()): boolean {
+    return isPickerActionAvailable(action, this.availableActions(item, this.currentMode()));
+  }
+
+  private runAction(action: PickerAction): void {
+    const item = this.getSelectedItem();
+    if (!item || !this.actionAvailable(action, item)) return;
     switch (action) {
-      case "sort": {
-        if (!available.sort) return;
-        const selected = this.getSelectedItem();
+      case "sort":
         this.sortMode = this.sortMode === "tree"
           ? "alphabetical"
           : this.sortMode === "alphabetical"
             ? "recent"
             : "tree";
         this.updateModeUi();
-        this.refreshList(selected ? this.itemKey(selected) : undefined);
+        this.refreshList(this.itemKey(item));
         return;
-      }
       case "rename":
-        if (available.rename) this.renameSelected();
+        this.renameSelected(item);
         return;
       case "delete":
-        if (available.delete) this.deleteSelected();
+        this.deleteSelected(item);
         return;
       case "swapNext":
-        if (available.swap) this.swapSelected(1);
+        this.swapSelected(item, 1);
         return;
       case "swapPrevious":
-        if (available.swap) this.swapSelected(-1);
+        this.swapSelected(item, -1);
         return;
+      case "newPane": {
+        const pane = item.pane;
+        if (!pane) return;
+        this.close();
+        if (!Platform.isMobile) void this.plugin.sidebars.spawnPane(pane.type);
+        return;
+      }
     }
   }
 
@@ -231,7 +191,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     super.onClose();
   }
 
-  private currentMode(): "base" | PickerModeKey {
+  private currentMode(): PickerCurrentMode {
     return this.modeStack[this.modeStack.length - 1] ?? "base";
   }
 
@@ -283,14 +243,10 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
 
   private handleKeyDown(evt: KeyboardEvent): void {
     if (evt.key === "Enter" && (evt.ctrlKey || evt.metaKey) && !evt.altKey && !evt.shiftKey) {
-      const item = this.getSelectedItem();
-      const mode = this.currentMode();
-      if (item?.kind === "availablePane" && item.pane && (mode === "panes" || mode === "base")) {
-        evt.preventDefault();
-        evt.stopPropagation();
-        this.close();
-        if (!Platform.isMobile) void this.plugin.sidebars.spawnPane(item.pane.type);
-      }
+      if (!this.actionAvailable("newPane")) return;
+      evt.preventDefault();
+      evt.stopPropagation();
+      this.runAction("newPane");
       return;
     }
     if (evt.ctrlKey || evt.metaKey || evt.altKey || evt.shiftKey) return;
@@ -399,39 +355,11 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     return `${up} / ${down}`;
   }
 
-  private availableActions(item: PickItem | undefined, mode: "base" | PickerModeKey): PickerAvailableActions {
-    const none: PickerAvailableActions = { sort: false, swap: false, rename: false, delete: false, newPane: false };
-    if (!item || this.moveTab) return none;
-    const swap = this.sortMode !== "alphabetical";
-    const all = { sort: true, swap, rename: true, delete: true, newPane: false };
-    switch (mode) {
-      case "actions":
-        return none;
-      case "panes":
-        return item.kind === "availablePane" ? { ...none, swap, newPane: true } : none;
-      case "tabs":
-        return item.kind === "tab" ? { ...none, sort: true, swap, delete: true } : none;
-      case "workspace":
-      case "spaces":
-        if (item.kind === "workspace") return all;
-        if (item.kind === "tab" && mode === "workspace") {
-          return { ...none, sort: true, swap, delete: true };
-        }
-        return none;
-      case "sidebar":
-      case "presets":
-        return item.kind === "preset" ? all : none;
-      case "base":
-        if (item.kind === "workspace" || item.kind === "preset") return all;
-        if (item.kind === "tab") return { ...none, sort: true, swap, delete: true };
-        if (item.kind === "availablePane") return { ...none, swap, newPane: true };
-        return none;
-      default:
-        return none;
-    }
+  private availableActions(item: PickItem | undefined, mode: PickerCurrentMode): PickerAvailableActions {
+    return availablePickerActions(item, mode, this.sortMode, this.moveTab);
   }
 
-  private primaryHint(item: PickItem | undefined, mode: "base" | PickerModeKey): PickerHint {
+  private primaryHint(item: PickItem | undefined, mode: PickerCurrentMode): PickerHint {
     if (this.moveTab && (mode === "workspace" || mode === "spaces")) {
       return { command: "↵", purpose: "move tab" };
     }
@@ -596,25 +524,15 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     return group ? `Commands > ${ACTION_GROUP_HEADINGS[group]}` : "Commands";
   }
 
-  private actionSuggestions(query: string): FuzzyMatch<PickItem>[] {
-    const all = this.actionItems();
+  private orderedSuggestions(
+    all: PickItem[],
+    query: string,
+    headingFor: (item: PickItem) => string | undefined,
+  ): FuzzyMatch<PickItem>[] {
     const matches = query.trim().length === 0
       ? all.map((item) => ({ item, match: { score: 0, matches: [] } }))
       : super.getSuggestions(query);
-    const order = new Map(all.map((item, index) => [this.itemKey(item), index]));
-    matches.sort((a, b) =>
-      (order.get(this.itemKey(a.item)) ?? Number.MAX_SAFE_INTEGER) -
-      (order.get(this.itemKey(b.item)) ?? Number.MAX_SAFE_INTEGER));
-    let lastGroup: ActionGroup | undefined;
-    return matches.map((match) => {
-      const group = match.item.group;
-      if (!group || group === lastGroup) return match;
-      lastGroup = group;
-      return {
-        ...match,
-        item: { ...match.item, groupHeading: this.commandGroupHeading(group) },
-      };
-    });
+    return orderPickerMatches(matches, all, (item) => this.itemKey(item), headingFor);
   }
 
   private tabItems(): PickItem[] {
@@ -635,49 +553,21 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     return out;
   }
 
-  private baseSuggestions(query: string): FuzzyMatch<PickItem>[] {
-    const all = this.buildItems();
-    const matches = query.trim().length === 0
-      ? all.map((item) => ({ item, match: { score: 0, matches: [] } }))
-      : super.getSuggestions(query);
-    const order = new Map(all.map((item, index) => [this.itemKey(item), index]));
-    matches.sort((a, b) =>
-      (order.get(this.itemKey(a.item)) ?? Number.MAX_SAFE_INTEGER) -
-      (order.get(this.itemKey(b.item)) ?? Number.MAX_SAFE_INTEGER));
-    let lastSection: string | undefined;
-    return matches.map((match) => {
-      const kind = match.item.kind;
-      const section = kind === "workspace" || kind === "tab"
-        ? "Workspaces"
-        : kind === "preset" || kind === "pane"
-          ? "Sidebar"
-          : kind === "action"
-            ? this.commandGroupHeading(match.item.group)
-            : kind === "availablePane"
-              ? "Panes"
-              : undefined;
-      if (!section || section === lastSection) return match;
-      lastSection = section;
-      return { ...match, item: { ...match.item, groupHeading: section } };
-    });
-  }
-
-  private tabSuggestions(query: string): FuzzyMatch<PickItem>[] {
-    const all = this.tabItems();
-    const matches = query.trim().length === 0
-      ? all.map((item) => ({ item, match: { score: 0, matches: [] } }))
-      : super.getSuggestions(query);
-    const order = new Map(all.map((item, index) => [this.itemKey(item), index]));
-    matches.sort((a, b) =>
-      (order.get(this.itemKey(a.item)) ?? Number.MAX_SAFE_INTEGER) -
-      (order.get(this.itemKey(b.item)) ?? Number.MAX_SAFE_INTEGER));
-    let lastWorkspace: string | undefined;
-    return matches.map((match) => {
-      const workspace = match.item.workspaceName;
-      if (!workspace || workspace === lastWorkspace) return match;
-      lastWorkspace = workspace;
-      return { ...match, item: { ...match.item, groupHeading: workspace } };
-    });
+  private baseSectionHeading(item: PickItem): string | undefined {
+    switch (item.kind) {
+      case "workspace":
+      case "tab":
+        return "Workspaces";
+      case "preset":
+      case "pane":
+        return "Sidebar";
+      case "action":
+        return this.commandGroupHeading(item.group);
+      case "availablePane":
+        return "Panes";
+      default:
+        return undefined;
+    }
   }
 
   private buildItems(): PickItem[] {
@@ -752,9 +642,17 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
 
   getSuggestions(query: string): FuzzyMatch<PickItem>[] {
     if (!this.plugin.isReady()) return [];
-    if (this.currentMode() === "actions") return this.actionSuggestions(query);
-    if (this.currentMode() === "tabs") return this.tabSuggestions(query);
-    if (this.currentMode() === "base") return this.baseSuggestions(query);
+    const mode = this.currentMode();
+    if (mode === "actions") {
+      return this.orderedSuggestions(this.actionItems(), query, (item) =>
+        item.group ? this.commandGroupHeading(item.group) : undefined);
+    }
+    if (mode === "tabs") {
+      return this.orderedSuggestions(this.tabItems(), query, (item) => item.workspaceName);
+    }
+    if (mode === "base") {
+      return this.orderedSuggestions(this.buildItems(), query, (item) => this.baseSectionHeading(item));
+    }
     const typed = query.trim();
     const matches = super.getSuggestions(query);
     if (!typed || !this.canCreateInMode(typed)) return matches;
@@ -908,30 +806,13 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     this.scheduleInstructionUpdate();
   }
 
-  private swapSelected(delta: number): void {
-    const item = this.getSelectedItem();
-    if (!item || this.sortMode === "alphabetical") return;
-    if (item.kind === "tab") {
-      if (!item.tabId || !item.workspaceName || this.moveTab) return;
-      const full = this.buildItems();
-      const index = full.findIndex((candidate) => this.itemKey(candidate) === this.itemKey(item));
-      let neighbor: PickItem | undefined;
-      for (let i = index + delta; i >= 0 && i < full.length; i += delta) {
-        if (full[i]?.kind === "tab") {
-          neighbor = full[i];
-          break;
-        }
-      }
-      if (!neighbor?.workspaceName) return;
-      void this.plugin.workspaces
-        .moveTabAcrossWorkspaces(item.workspaceName, item.tabId, neighbor.workspaceName, neighbor.tabId ?? null, delta < 0 ? "before" : "after")
-        .then((moved) => { if (moved) this.refreshList(`tab:${item.tabId}`); });
-      return;
-    }
-    const mode = this.currentMode();
-    const isPane = item.kind === "availablePane" && (mode === "panes" || mode === "base");
-    if (item.kind !== "workspace" && item.kind !== "preset" && !isPane) return;
-    if (this.moveTab) return;
+  private swapSelected(item: PickItem, delta: number): void {
+    if (
+      item.kind !== "tab" &&
+      item.kind !== "availablePane" &&
+      item.kind !== "workspace" &&
+      item.kind !== "preset"
+    ) return;
     const full = this.buildItems();
     const index = full.findIndex((candidate) => this.itemKey(candidate) === this.itemKey(item));
     let neighbor: PickItem | undefined;
@@ -942,7 +823,14 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       }
     }
     if (!neighbor) return;
-    if (isPane) {
+    if (item.kind === "tab") {
+      if (!item.tabId || !item.workspaceName || !neighbor.workspaceName) return;
+      void this.plugin.workspaces
+        .moveTabAcrossWorkspaces(item.workspaceName, item.tabId, neighbor.workspaceName, neighbor.tabId ?? null, delta < 0 ? "before" : "after")
+        .then((moved) => { if (moved) this.refreshList(`tab:${item.tabId}`); });
+      return;
+    }
+    if (item.kind === "availablePane") {
       const paneType = item.pane?.type;
       const neighborType = neighbor.pane?.type;
       if (paneType && neighborType) void this.plugin.sidebars.reorderPane(paneType, neighborType).then(() => this.refreshList(this.itemKey(item)));
@@ -956,9 +844,8 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     void Promise.resolve(promise).then(() => this.refreshList(this.itemKey(item)));
   }
 
-  private renameSelected(): void {
-    const item = this.getSelectedItem();
-    if (!item || this.moveTab || (item.kind !== "workspace" && item.kind !== "preset")) return;
+  private renameSelected(item: PickItem): void {
+    if (item.kind !== "workspace" && item.kind !== "preset") return;
     const isWorkspace = item.kind === "workspace";
     const oldName = isWorkspace ? item.workspaceName ?? item.label : item.presetName ?? item.label;
     const noun = isWorkspace ? "space" : "sidebar preset";
@@ -978,9 +865,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     }).open();
   }
 
-  private deleteSelected(): void {
-    const item = this.getSelectedItem();
-    if (!item || this.moveTab) return;
+  private deleteSelected(item: PickItem): void {
     if (item.kind === "tab") this.closeTabItem(item);
     else if (item.kind === "workspace" || item.kind === "preset") void this.deleteItem(item);
   }
