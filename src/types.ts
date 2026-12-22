@@ -75,6 +75,7 @@ export interface OmuxSettings {
   captureSidebarOpenState?: boolean;
   closeEmptyWorkspaces?: boolean;
   showNavigationHud?: boolean;
+  minimalStatusBar?: boolean;
   debugLogging?: boolean;
   pickerKeybinds?: Partial<Record<PickerKeybindAction, string>>;
   pickerSymbols?: Partial<Record<PickerSymbolAction, string>>;

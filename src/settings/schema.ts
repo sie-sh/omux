@@ -73,7 +73,7 @@ export function createSettingsSchema(plugin: OmuxPlugin): SettingsSchema {
     ),
   );
 
-  const generalItems: SettingGroupItem[] = [
+  const appearanceItems: SettingGroupItem[] = [
     toggle(
       "showNavigationHud",
       "Navigation HUD",
@@ -82,6 +82,17 @@ export function createSettingsSchema(plugin: OmuxPlugin): SettingsSchema {
       (value) => plugin.setNavigationHudEnabled(value),
     ),
   ];
+  if (!Platform.isMobile) {
+    appearanceItems.push(
+      toggle(
+        "minimalStatusBar",
+        "Minimal status bar",
+        "Show one compact status item with no icons: space · preset. Names truncate after 8 characters; clicking opens the picker.",
+        () => plugin.getMinimalStatusBarEnabled(),
+        (value) => plugin.setMinimalStatusBarEnabled(value),
+      ),
+    );
+  }
 
   const keybindItems: SettingDefinitionItem[] = PICKER_KEYBIND_CONTROLS.map((control) => {
     const key = `pickerKeybind.${control.action}`;
@@ -199,13 +210,13 @@ export function createSettingsSchema(plugin: OmuxPlugin): SettingsSchema {
     definitions: [
       {
         type: "group",
-        heading: "General",
-        items: generalItems,
+        heading: "Behavior",
+        items: behaviorItems,
       },
       {
         type: "group",
-        heading: "Behavior",
-        items: behaviorItems,
+        heading: "Appearance",
+        items: appearanceItems,
       },
       {
         type: "group",

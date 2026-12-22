@@ -30,6 +30,7 @@ export class WorkspaceManager {
   private stateRevision = 0;
   private paneCache = new Map<string, Map<string, CapturedPaneState>>();
   private bindings: WorkspaceBindings = new Map();
+  private reorderQueue: Promise<void> = Promise.resolve();
   private cycleQueue: CycleQueue;
 
   constructor(
@@ -494,14 +495,26 @@ export class WorkspaceManager {
     return true;
   }
 
-  async swapActive(direction: SwapDirection): Promise<boolean> {
-    const name = this.activeName;
-    const neighbor = swapNeighbor(this.names, name, direction);
-    if (!neighbor || neighbor === name) return false;
-    return this.reorder(name, neighbor);
+  private serializeReorder<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.reorderQueue.then(task, task);
+    this.reorderQueue = next.then(() => undefined, () => undefined);
+    return next;
+  }
+
+  async swapActive(direction: SwapDirection, onPlanned?: () => void): Promise<boolean> {
+    return this.serializeReorder(async () => {
+      const name = this.activeName;
+      const neighbor = swapNeighbor(this.names, name, direction);
+      if (!neighbor || neighbor === name) return false;
+      return this.reorderUnlocked(name, neighbor, onPlanned);
+    });
   }
 
   async reorder(name: string, neighborName: string): Promise<boolean> {
+    return this.serializeReorder(() => this.reorderUnlocked(name, neighborName));
+  }
+
+  private async reorderUnlocked(name: string, neighborName: string, onPlanned?: () => void): Promise<boolean> {
     const ws = this.getState().workspaces;
     if (!ws || name === neighborName || !hasOwn(ws.items, name) || !hasOwn(ws.items, neighborName)) return false;
     const previousItems = ws.items;
@@ -514,6 +527,7 @@ export class WorkspaceManager {
       ws.recent = recent;
     }
     ws.items = swapRecordKeys(ws.items, name, neighborName);
+    onPlanned?.();
     try {
       await this.persistAndMirror();
     } catch (err) {

@@ -244,6 +244,48 @@ export async function run(ctx) {
     assert.equal(result.tokens.currentAboveGhost, true);
   });
 
+  await time("hud: repeated workspace swaps wrap and keep updating", async () => {
+    const result = await actionEval("hud.swapRepeat", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const original = p.workspaces.activeName;
+      const before = p.workspaces.names.slice();
+      await p.workspaces.load(before[before.length - 1]);
+      const first = p.swapWorkspace("next");
+      await wait(20);
+      const hud = () => document.querySelector(".omux-navigation-hud");
+      const duringFirst = {
+        visible: !!hud()?.classList.contains("is-visible"),
+        title: hud()?.querySelector(".omux-navigation-hud-title")?.textContent ?? "",
+      };
+      await first;
+      const afterFirst = { names: p.workspaces.names.slice(), active: p.workspaces.activeName };
+      const repeated = [p.swapWorkspace("next"), p.swapWorkspace("next"), p.swapWorkspace("next")];
+      await wait(20);
+      const duringRepeat = {
+        visible: !!hud()?.classList.contains("is-visible"),
+        title: hud()?.querySelector(".omux-navigation-hud-title")?.textContent ?? "",
+      };
+      await Promise.all(repeated);
+      await wait(200);
+      const afterRepeat = {
+        names: p.workspaces.names.slice(),
+        active: p.workspaces.activeName,
+        visible: !!hud()?.classList.contains("is-visible"),
+      };
+      p.navigationHud.hide();
+      await p.workspaces.load(original);
+      return { before, duringFirst, afterFirst, duringRepeat, afterRepeat };
+    `);
+    assert.equal(result.duringFirst.visible, true);
+    assert.equal(result.duringFirst.title, "Swap");
+    assert.equal(result.afterFirst.active, result.afterFirst.names[0]);
+    assert.equal(result.duringRepeat.visible, true);
+    assert.equal(result.duringRepeat.title, "Swap");
+    assert.notDeepEqual(result.afterRepeat.names, result.afterFirst.names);
+    assert.equal(result.afterRepeat.visible, true);
+  });
+
   await time("native: sidebar apply saves Obsidian workspace layout", async () => {
     const result = await actionEval("native.saveLayout", `
       const p = app.plugins.plugins.omux;
@@ -335,8 +377,8 @@ export async function run(ctx) {
         before,
         enabled,
         disabled,
-        workspaceMoved: workspacesAfter.indexOf(activeWorkspace) === Math.min(workspaceIndex + 1, workspacesAfter.length - 1),
-        presetMoved: presetsAfter.indexOf(activePreset) === Math.max(presetIndex - 1, 0),
+        workspaceMoved: workspacesAfter.indexOf(activeWorkspace) === (workspaceIndex + 1) % workspacesAfter.length,
+        presetMoved: presetsAfter.indexOf(activePreset) === (presetIndex - 1 + presetsAfter.length) % presetsAfter.length,
       };
     `);
     assert.equal(result.before.moveNextEnabled, false);
@@ -488,20 +530,58 @@ export async function run(ctx) {
       const mainGroups = defs.filter((d) => d.type === "group").map((d) => d.heading);
       const behavior = defs.find((d) => d.type === "group" && d.heading === "Behavior");
       const behaviorNames = (behavior?.items ?? []).map((i) => i.name);
+      const appearance = defs.find((d) => d.type === "group" && d.heading === "Appearance");
+      const appearanceNames = (appearance?.items ?? []).map((i) => i.name);
       const custom = defs.find((d) => d.type === "group" && d.heading === "Customization");
       const pages = (custom?.items ?? []).filter((i) => i.type === "page").map((i) => i.name);
       const ribbonPage = (custom?.items ?? []).find((i) => i.type === "page" && i.name === "Ribbon items");
       const commandPage = (custom?.items ?? []).find((i) => i.type === "page" && i.name === "Command actions");
       const ribbonGroups = (ribbonPage?.items ?? []).filter((i) => i.type === "group").map((i) => i.heading);
       const commandGroups = (commandPage?.items ?? []).filter((i) => i.type === "group").map((i) => i.heading);
-      return { mainGroups, behaviorNames, closeDefault: p.getCloseEmptyWorkspacesEnabled(), pages, ribbonGroups, commandGroups };
+      return { mainGroups, behaviorNames, appearanceNames, minimalDefault: p.getMinimalStatusBarEnabled(), closeDefault: p.getCloseEmptyWorkspacesEnabled(), pages, ribbonGroups, commandGroups };
     `);
-    assert.deepEqual(result.mainGroups, ["General", "Behavior", "Customization", "Advanced"]);
+    assert.deepEqual(result.mainGroups, ["Behavior", "Appearance", "Customization", "Advanced"]);
     assert.equal(result.behaviorNames[0], "Close workspace when all tabs are closed");
     assert.equal(result.closeDefault, true);
+    assert.deepEqual(result.appearanceNames, ["Navigation HUD", "Minimal status bar"]);
+    assert.equal(result.minimalDefault, false);
     assert.deepEqual(result.pages, ["Ribbon items", "Command actions", "Picker keybinds", "Picker symbols"]);
     assert.deepEqual(result.ribbonGroups, ["General", "Picker", "Workspace", "Sidebar"]);
     assert.deepEqual(result.commandGroups, ["General", "Picker", "Workspace", "Sidebar"]);
+  });
+
+  await time("settings: minimal status bar is one iconless item that opens the picker", async () => {
+    const result = await actionEval("settings.minimalStatusBar", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const short = (value) => value.length > 8 ? value.slice(0, 8) + "…" : value;
+      const before = document.querySelectorAll(".omux-status-item").length;
+      await p.setMinimalStatusBarEnabled(true);
+      const items = Array.from(document.querySelectorAll(".omux-status-item"));
+      const item = items[0];
+      const text = item?.textContent ?? "";
+      const expected = short(p.workspaces.activeName) + " · " + short(p.sidebars.activePresetName);
+      const icons = item?.querySelectorAll(".icon").length ?? -1;
+      item?.click();
+      await wait(90);
+      const modal = Array.from(document.querySelectorAll(".modal-container")).at(-1);
+      const breadcrumb = modal?.querySelector(".omux-picker-breadcrumb-path")?.textContent ?? "";
+      const modalsBeforeContext = document.querySelectorAll(".modal-container").length;
+      item?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      await wait(60);
+      const contextOpenedPicker = document.querySelectorAll(".modal-container").length > modalsBeforeContext;
+      await p.setMinimalStatusBarEnabled(false);
+      const after = document.querySelectorAll(".omux-status-item").length;
+      return { before, count: items.length, text, expected, icons, breadcrumb, contextOpenedPicker, after };
+    `);
+    assert.equal(result.before, 2);
+    assert.equal(result.count, 1);
+    assert.equal(result.text, result.expected);
+    assert.ok(result.text.includes(" · "));
+    assert.equal(result.icons, 0);
+    assert.equal(result.breadcrumb, "omux");
+    assert.equal(result.contextOpenedPicker, false);
+    assert.equal(result.after, 2);
   });
 
   await time("navigation: next follows tree order and HUD keeps next underneath", async () => {

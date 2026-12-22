@@ -1,7 +1,10 @@
 export type SwapDirection = "next" | "previous";
 
 export function swapNeighbor(names: readonly string[], active: string, direction: SwapDirection): string | undefined {
+  if (names.length < 2) return undefined;
   const index = names.indexOf(active);
   if (index < 0) return undefined;
-  return direction === "next" ? names[index + 1] : names[index - 1];
+  const step = direction === "next" ? 1 : -1;
+  const neighbor = names[(index + step + names.length) % names.length];
+  return neighbor === active ? undefined : neighbor;
 }

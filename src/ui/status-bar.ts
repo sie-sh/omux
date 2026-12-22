@@ -2,6 +2,7 @@ import { Menu, MenuItem, Platform, Plugin, setIcon, setTooltip } from "obsidian"
 import { hideCurrentSubmenu, openSubmenuLeft } from "../host/obsidian-menu";
 
 export interface StatusBarActions {
+  openAllPicker(): void;
   openWorkspacePicker(): void;
   newWorkspace(): void;
   selectWorkspace(name: string): void;
@@ -22,17 +23,75 @@ interface MenuItemInternals {
   dom?: HTMLElement;
 }
 
+const STATUS_NAME_LIMIT = 8;
+
+function shortStatusName(name: string, fallback: string): string {
+  const value = name || fallback;
+  return value.length > STATUS_NAME_LIMIT ? `${value.slice(0, STATUS_NAME_LIMIT)}…` : value;
+}
+
 export class StatusBarController {
   private items: HTMLElement[] = [];
   private workspaceText: HTMLElement | null = null;
   private sidebarText: HTMLElement | null = null;
+  private minimalText: HTMLElement | null = null;
+  private minimal = false;
   private ready = false;
+  private workspaceName = "";
+  private sidebarName = "";
 
   constructor(private plugin: Plugin, private actions: StatusBarActions) {}
 
-  setup(): void {
-    if (this.ready || Platform.isMobile) return;
+  setup(minimal = false): void {
+    if (Platform.isMobile) return;
+    this.teardown();
     this.ready = true;
+    this.minimal = minimal;
+    if (minimal) this.buildMinimal();
+    else this.buildFull();
+    this.renderText();
+  }
+
+  setMinimal(minimal: boolean): void {
+    if (this.minimal === minimal) return;
+    this.minimal = minimal;
+    if (!this.ready || Platform.isMobile) return;
+    this.teardown();
+    this.ready = true;
+    if (minimal) this.buildMinimal();
+    else this.buildFull();
+    this.renderText();
+  }
+
+  update(workspaceName: string, sidebarName: string): void {
+    this.workspaceName = workspaceName;
+    this.sidebarName = sidebarName;
+    this.renderText();
+  }
+
+  remove(): void {
+    this.teardown();
+    this.ready = false;
+  }
+
+  private teardown(): void {
+    for (const item of this.items) item.remove();
+    this.items = [];
+    this.workspaceText = null;
+    this.sidebarText = null;
+    this.minimalText = null;
+  }
+
+  private renderText(): void {
+    if (this.workspaceText) this.workspaceText.textContent = this.workspaceName || "No space";
+    if (this.sidebarText) this.sidebarText.textContent = this.sidebarName || "No preset";
+    if (this.minimalText) {
+      this.minimalText.textContent =
+        `${shortStatusName(this.workspaceName, "No space")} · ${shortStatusName(this.sidebarName, "No preset")}`;
+    }
+  }
+
+  private buildFull(): void {
     const workspaceItem = this.plugin.addStatusBarItem();
     workspaceItem.addClass("omux-status-item", "omux-status-workspace", "mod-clickable");
     workspaceItem.setAttribute("aria-label", "Current space");
@@ -65,17 +124,18 @@ export class StatusBarController {
     this.items = [workspaceItem, sidebarItem];
   }
 
-  update(workspaceName: string, sidebarName: string): void {
-    if (this.workspaceText) this.workspaceText.textContent = workspaceName || "No space";
-    if (this.sidebarText) this.sidebarText.textContent = sidebarName || "No preset";
-  }
-
-  remove(): void {
-    for (const item of this.items) item.remove();
-    this.items = [];
-    this.workspaceText = null;
-    this.sidebarText = null;
-    this.ready = false;
+  private buildMinimal(): void {
+    const item = this.plugin.addStatusBarItem();
+    item.addClass("omux-status-item", "omux-status-minimal", "mod-clickable");
+    item.setAttribute("aria-label", "Current space and sidebar preset");
+    setTooltip(item, "Current space and sidebar preset — click to open the picker");
+    this.minimalText = item.createSpan({ cls: "omux-status-text" });
+    item.addEventListener("click", (evt) => {
+      evt.preventDefault();
+      evt.stopPropagation();
+      this.actions.openAllPicker();
+    });
+    this.items = [item];
   }
 
   private showWorkspaceMenu(anchorEl: HTMLElement): void {

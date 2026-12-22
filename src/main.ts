@@ -88,6 +88,7 @@ export default class OmuxPlugin extends Plugin {
     this.workspaces = new WorkspaceManager(host, () => this.state, () => this.persistData(), () => this.updateStatusBar());
     this.sidebars = new SidebarManager(host, () => this.state, () => this.persistData(), () => this.updateStatusBar());
     this.statusBar = new StatusBarController(this, {
+      openAllPicker: () => this.openAllPicker(),
       openWorkspacePicker: () => this.openWorkspacePicker(),
       newWorkspace: () => this.newSpace(),
       selectWorkspace: (name) => void this.workspaces.load(name),
@@ -294,7 +295,7 @@ export default class OmuxPlugin extends Plugin {
     );
     const readyStart = stamp();
     this.markReady();
-    this.statusBar.setup();
+    this.statusBar.setup(this.getMinimalStatusBarEnabled());
     this.updateStatusBar();
     if (timings) {
       timings.readySetupMs = elapsed(readyStart);
@@ -323,6 +324,7 @@ export default class OmuxPlugin extends Plugin {
   }
 
   private updateStatusBar(): void {
+    this.statusBar?.setMinimal(this.getMinimalStatusBarEnabled());
     this.statusBar?.update(this.workspaces.activeName, this.sidebars.activePresetName);
   }
 
@@ -499,6 +501,15 @@ export default class OmuxPlugin extends Plugin {
     await this.updateSetting({ showNavigationHud: value });
   }
 
+  getMinimalStatusBarEnabled(): boolean {
+    return this.state.settings?.minimalStatusBar === true;
+  }
+
+  async setMinimalStatusBarEnabled(value: boolean): Promise<void> {
+    await this.updateSetting({ minimalStatusBar: value });
+    this.updateStatusBar();
+  }
+
   getCommandActionEnabled(id: string): boolean {
     const toggle = actionToggle(id);
     const key = toggle?.id ?? id;
@@ -627,23 +638,31 @@ export default class OmuxPlugin extends Plugin {
   }
 
   async swapWorkspace(direction: "next" | "previous"): Promise<void> {
-    const moved = await this.workspaces.swapActive(direction);
-    if (!moved || !this.getNavigationHudEnabled()) return;
-    this.navigationHud.showReorder({
-      kind: "workspace",
-      current: this.workspaces.activeName,
-      names: this.workspaces.names,
-    }, direction === "next" ? 1 : -1);
+    let shown = false;
+    const moved = await this.workspaces.swapActive(direction, () => {
+      if (!this.getNavigationHudEnabled()) return;
+      shown = true;
+      this.navigationHud.showReorder({
+        kind: "workspace",
+        current: this.workspaces.activeName,
+        names: this.workspaces.names,
+      }, direction === "next" ? 1 : -1);
+    });
+    if (!moved && shown) this.navigationHud.hide();
   }
 
   async swapSidebar(direction: "next" | "previous"): Promise<void> {
-    const moved = await this.sidebars.swapActive(direction);
-    if (!moved || !this.getNavigationHudEnabled()) return;
-    this.navigationHud.showReorder({
-      kind: "sidebar",
-      current: this.sidebars.activePresetName,
-      names: this.sidebars.presetNames,
-    }, direction === "next" ? 1 : -1);
+    let shown = false;
+    const moved = await this.sidebars.swapActive(direction, () => {
+      if (!this.getNavigationHudEnabled()) return;
+      shown = true;
+      this.navigationHud.showReorder({
+        kind: "sidebar",
+        current: this.sidebars.activePresetName,
+        names: this.sidebars.presetNames,
+      }, direction === "next" ? 1 : -1);
+    });
+    if (!moved && shown) this.navigationHud.hide();
   }
 
   async cycleWorkspace(delta: number): Promise<void> {

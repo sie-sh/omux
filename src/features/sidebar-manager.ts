@@ -557,43 +557,52 @@ export class SidebarManager {
     });
   }
 
-  async swapActive(direction: SwapDirection): Promise<boolean> {
+  async swapActive(direction: SwapDirection, onPlanned?: () => void): Promise<boolean> {
     if (Platform.isMobile) return false;
-    const name = this.activePresetName;
-    const neighbor = swapNeighbor(this.presetNames, name, direction);
-    if (!neighbor || neighbor === name) return false;
-    return this.reorderPreset(name, neighbor);
+    return this.runExclusive(async () => {
+      const name = this.activePresetName;
+      const neighbor = swapNeighbor(this.presetNames, name, direction);
+      if (!neighbor || neighbor === name) return false;
+      return this.reorderPresetUnlocked(name, neighbor, onPlanned);
+    });
   }
 
   async reorderPreset(name: string, neighborName: string): Promise<boolean> {
     if (Platform.isMobile || name === neighborName) return false;
-    return this.runExclusive(async () => {
-      const sidebars = this.getState().sidebars;
-      if (!sidebars || !hasOwn(sidebars.presets, name) || !hasOwn(sidebars.presets, neighborName)) return false;
-      const snapshot = deepClone(sidebars);
-      const recent = this.recentPresetNames;
-      const first = recent.indexOf(name);
-      const second = recent.indexOf(neighborName);
-      if (first >= 0 && second >= 0) {
-        [recent[first], recent[second]] = [recent[second] as string, recent[first] as string];
-        sidebars.recent = recent;
+    return this.runExclusive(() => this.reorderPresetUnlocked(name, neighborName));
+  }
+
+  private async reorderPresetUnlocked(
+    name: string,
+    neighborName: string,
+    onPlanned?: () => void,
+  ): Promise<boolean> {
+    const sidebars = this.getState().sidebars;
+    if (!sidebars || !hasOwn(sidebars.presets, name) || !hasOwn(sidebars.presets, neighborName)) return false;
+    const snapshot = deepClone(sidebars);
+    const recent = this.recentPresetNames;
+    const first = recent.indexOf(name);
+    const second = recent.indexOf(neighborName);
+    if (first >= 0 && second >= 0) {
+      [recent[first], recent[second]] = [recent[second] as string, recent[first] as string];
+      sidebars.recent = recent;
+    }
+    sidebars.presets = swapRecordKeys(sidebars.presets, name, neighborName);
+    onPlanned?.();
+    try {
+      await this.persist();
+    } catch (err) {
+      const latest = this.getState().sidebars;
+      if (latest) {
+        latest.presets = snapshot.presets;
+        if (snapshot.recent) latest.recent = snapshot.recent;
+        else delete latest.recent;
       }
-      sidebars.presets = swapRecordKeys(sidebars.presets, name, neighborName);
-      try {
-        await this.persist();
-      } catch (err) {
-        const latest = this.getState().sidebars;
-        if (latest) {
-          latest.presets = snapshot.presets;
-          if (snapshot.recent) latest.recent = snapshot.recent;
-          else delete latest.recent;
-        }
-        reportError("Failed to save sidebar preset order.", "sidebar", "reorder failed", { error: String(err) });
-        return false;
-      }
-      this.onChange();
-      return true;
-    });
+      reportError("Failed to save sidebar preset order.", "sidebar", "reorder failed", { error: String(err) });
+      return false;
+    }
+    this.onChange();
+    return true;
   }
 
   async delete(name: string): Promise<boolean> {

@@ -19,15 +19,16 @@ Cycling workspaces or sidebar presets with the `Next`/`Previous` commands immedi
 
 ## Settings
 
-- **General**
-  - **Navigation HUD** — show the HUD when cycling workspaces or sidebar presets (default on).
 - **Behavior**
   - **Close workspace when all tabs are closed** — close a workspace automatically once its last tab is closed (default on).
   - **Unique Sidebar Panes** — picks the sidebar preset with the desired pane when picked (default on).
   - **Capture Open Sidebars** — store and restore which sidebars are open or collapsed in each preset (default on).
   - **Save Sidebar Width** — capture and restore the side dock width in presets. Pane split dimensions are always captured (default off).
-- **Debug Logging** — write verbose Omux lifecycle, migration, layout, workspace, sidebar, reconcile, interop, and picker events to the developer console (default off).
-- **Picker keybinds** — page with Default, Ctrl, or Custom bindings for Sort, Rename, Delete, Swap Next, and Swap Previous. Custom shows a keybind picker to the left of the dropdown.
+- **Appearance**
+  - **Navigation HUD** — show the HUD when cycling workspaces or sidebar presets (default on).
+  - **Minimal status bar** — show one compact status item with no icons displaying `space · preset`; each name is truncated after 8 characters. Clicking opens the go-anywhere picker (default off).
+- **Customization** — subpages for **Ribbon items**, **Command actions**, **Picker keybinds**, and **Picker symbols**. Picker keybinds use Default, Ctrl, or Custom bindings with a keybind picker beside the dropdown.
+- **Advanced** — **Debug Logging**, **Error bundle**, and **Reset plugin state**.
 
 ## Hotkeys
 

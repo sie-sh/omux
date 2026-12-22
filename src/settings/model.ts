@@ -15,6 +15,7 @@ export function defaultOmuxSettings(): OmuxSettings {
     captureSidebarOpenState: true,
     closeEmptyWorkspaces: true,
     showNavigationHud: true,
+    minimalStatusBar: false,
     debugLogging: false,
     pickerSymbols: {},
     commandActions: {},
@@ -119,6 +120,7 @@ export function normalizeSettings(raw: unknown): OmuxSettings {
     showNavigationHud: typeof src.showNavigationHud === "boolean"
       ? src.showNavigationHud
       : defaults.showNavigationHud,
+    minimalStatusBar: src.minimalStatusBar === true,
     debugLogging: src.debugLogging === true,
     pickerSymbols: normalizePickerSymbols(src.pickerSymbols),
     commandActions: normalizeCommandActions(src.commandActions),
