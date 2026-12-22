@@ -343,7 +343,7 @@ export async function run(ctx) {
     assert.ok(result.tabRows.every((text) => text.includes("·")), `tab rows should show workspace context: ${JSON.stringify(result.tabRows)}`);
   });
 
-  await time("actions picker: groups commands by General, Workspace, Sidebar, Picker with indentation", async () => {
+  await time("actions picker: groups commands by General, Picker, Workspace, Sidebar with indentation", async () => {
     const result = await actionEval("actions.picker", `
       const p = app.plugins.plugins.omux;
       const activeModal = () => Array.from(document.querySelectorAll(".modal-container")).at(-1);
@@ -367,11 +367,11 @@ export async function run(ctx) {
       await new Promise((resolve) => setTimeout(resolve, 60));
       return { groups, actions: actions.slice(0, 12), actionCount: actions.length, searchGroups, searchActions, headersSelectable };
     `);
-    assert.deepEqual(result.groups, ["General", "Workspace", "Sidebar", "Picker"]);
+    assert.deepEqual(result.groups, ["General", "Picker", "Workspace", "Sidebar"]);
     assert.ok(result.actionCount > 10, `expected all command actions, got ${result.actionCount}`);
     assert.equal(result.actions[0]?.label, "Open All…");
     assert.equal(result.actions[0]?.padding, "26px");
-    assert.deepEqual(result.searchGroups, ["Workspace", "Picker"]);
+    assert.deepEqual(result.searchGroups, ["Picker", "Workspace"]);
     assert.ok(result.searchActions.every((label) => label.toLowerCase().includes("space")), `unexpected search actions: ${JSON.stringify(result.searchActions)}`);
     assert.equal(result.headersSelectable, false);
   });
@@ -392,8 +392,8 @@ export async function run(ctx) {
     `);
     assert.deepEqual(result.mainGroups, ["General", "Sidebar", "Customization", "Advanced"]);
     assert.deepEqual(result.pages, ["Ribbon items", "Command actions", "Picker keybinds", "Picker symbols"]);
-    assert.deepEqual(result.ribbonGroups, ["General", "Workspace", "Sidebar", "Picker"]);
-    assert.deepEqual(result.commandGroups, ["General", "Workspace", "Sidebar", "Picker"]);
+    assert.deepEqual(result.ribbonGroups, ["General", "Picker", "Workspace", "Sidebar"]);
+    assert.deepEqual(result.commandGroups, ["General", "Picker", "Workspace", "Sidebar"]);
   });
 
   await time("state: no error entries after core flows", async () => {

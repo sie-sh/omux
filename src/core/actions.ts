@@ -2,7 +2,7 @@ import type { Hotkey, IconName } from "obsidian";
 
 export type ActionGroup = "general" | "workspace" | "sidebar" | "picker";
 
-export const ACTION_GROUP_ORDER: ActionGroup[] = ["general", "workspace", "sidebar", "picker"];
+export const ACTION_GROUP_ORDER: ActionGroup[] = ["general", "picker", "workspace", "sidebar"];
 
 export const ACTION_GROUP_HEADINGS: Record<ActionGroup, string> = {
   general: "General",
