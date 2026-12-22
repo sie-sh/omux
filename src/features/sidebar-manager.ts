@@ -301,7 +301,13 @@ export class SidebarManager {
         if (!options.deferCommit) await this.persist();
         return;
       }
+      const bindStartedAt = performance.now();
       this.bindings = this.bindLiveToTarget(existing, current);
+      debugLog("sidebar", "startup capture", () => ({
+        bindMs: Math.round((performance.now() - bindStartedAt) * 100) / 100,
+        left: current.bindings.left.size,
+        right: current.bindings.right.size,
+      }));
       await this.applyPresetObject(existing, "mobile", { preserveUncachedHistory: true }).catch((err) => {
         reportError("Failed to restore mobile sidebar preset.", "sidebar", "initialize mobile failed", { error: String(err) });
       });
@@ -325,8 +331,17 @@ export class SidebarManager {
     const active = state.sidebars.active;
     const target = this.getPreset(active);
     if (target) {
+      const captureStartedAt = performance.now();
       const current = this.captureCurrent({ deep: false });
+      const captureMs = Math.round((performance.now() - captureStartedAt) * 100) / 100;
+      const bindStartedAt = performance.now();
       this.bindings = this.bindLiveToTarget(target, current);
+      debugLog("sidebar", "startup capture", () => ({
+        captureMs,
+        bindMs: Math.round((performance.now() - bindStartedAt) * 100) / 100,
+        left: current.bindings.left.size,
+        right: current.bindings.right.size,
+      }));
       try {
         await this.applyPresetObject(target, active, { preserveUncachedHistory: true });
       } catch (err) {

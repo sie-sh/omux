@@ -766,6 +766,9 @@ export class ObsidianHost {
     cache?: { get(id: string): CapturedPaneState | undefined },
     options: { preserveUncachedHistory?: boolean } = {},
   ): Promise<{ bindings: SidebarBindings; failedViewTypes: string[] }> {
+    const applyStartedAt = performance.now();
+    const timings: Record<string, number> = {};
+    const elapsed = (since: number): number => Math.round((performance.now() - since) * 100) / 100;
     const ws = this.ws;
     const target = canonicalizeSidebarPreset(preset);
     const failed = new Set<string>();
@@ -774,6 +777,7 @@ export class ObsidianHost {
     const oldActiveRoot = oldActive?.getRoot?.();
     const oldActiveMain = !!oldActive && oldActiveRoot === ws.rootSplit;
     for (const side of ["left", "right"] as const) {
+      const sideStartedAt = performance.now();
       const surface = target.surfaces[side];
       const sideRoot = side === "left" ? ws.leftSplit : ws.rightSplit;
       const desiredFiltered = filterMissingViews(surface.root, failed, (type) => this.canCreateView(type));
@@ -806,6 +810,10 @@ export class ObsidianHost {
       }
       const createLeaf = (tabs: unknown, index: number, desired: TreeLeafNode) =>
         this.createSidebarLeaf(sideRoot, desired, tabs, index);
+      timings[`${side}PrepareMs`] = elapsed(sideStartedAt);
+      timings[`${side}LiveLeaves`] = liveLeaves.length;
+      timings[`${side}DesiredLeaves`] = desiredLeaves.length;
+      const reconcileStartedAt = performance.now();
       if (isMobileDrawer(sideRoot)) {
         await this.applyMobileDrawerSide(sideRoot, desiredRoot, matched, createLeaf);
       } else {
@@ -820,6 +828,8 @@ export class ObsidianHost {
           requestResize: false,
         });
       }
+      timings[`${side}ReconcileMs`] = elapsed(reconcileStartedAt);
+      const postStartedAt = performance.now();
       const liveAfter = collectLiveLeaves(sideRoot);
       const reverse = new Map<WorkspaceLeaf, string>();
       for (const [id, leaf] of sideBindings) reverse.set(leaf, id);
@@ -840,7 +850,10 @@ export class ObsidianHost {
         if (surface.open && sideRoot.collapsed) sideRoot.expand();
         else if (!surface.open && !sideRoot.collapsed) sideRoot.collapse();
       }
+      timings[`${side}PostMs`] = elapsed(postStartedAt);
+      timings[`${side}TotalMs`] = elapsed(sideStartedAt);
     }
+    const focusStartedAt = performance.now();
     // Preserve main-note focus and restore cached cursor/scroll for represented leaves.
     if (oldActiveMain && oldActive && ws.activeLeaf !== oldActive && oldActive.getRoot() === ws.rootSplit) {
       activateLeaf(ws, oldActive, true);
@@ -863,6 +876,8 @@ export class ObsidianHost {
       }
     }
     for (const [leaf, state] of restore) restorePaneState(leaf, state, false);
+    timings.focusRestoreMs = elapsed(focusStartedAt);
+    const verifyStartedAt = performance.now();
     // Verify represented leaves and open state.
     for (const side of ["left", "right"] as const) {
       const surface = target.surfaces[side];
@@ -888,8 +903,15 @@ export class ObsidianHost {
         }
       }
     }
+    timings.verifyMs = elapsed(verifyStartedAt);
+    const resizeStartedAt = performance.now();
     this.interop.requestResize();
+    timings.resizeMs = elapsed(resizeStartedAt);
+    const saveStartedAt = performance.now();
     await this.saveNativeLayout();
+    timings.saveNativeLayoutMs = elapsed(saveStartedAt);
+    timings.totalMs = elapsed(applyStartedAt);
+    debugLog("sidebar-host", "apply timings", () => ({ ...timings }));
     debugLog("sidebar-host", "apply complete", () => ({ failed: [...failed] }));
     return { bindings: nextBindings, failedViewTypes: [...failed] };
   }
