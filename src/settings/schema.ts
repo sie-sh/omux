@@ -87,7 +87,7 @@ export function createSettingsSchema(plugin: OmuxPlugin): SettingsSchema {
       toggle(
         "minimalStatusBar",
         "Minimal status bar",
-        "Show one compact status item with no icons: space · preset. Names truncate after 12 characters; clicking opens the picker.",
+        "Show one compact status item with no icons: space · preset. Clicking opens the picker.",
         () => plugin.getMinimalStatusBarEnabled(),
         (value) => plugin.setMinimalStatusBarEnabled(value),
       ),
