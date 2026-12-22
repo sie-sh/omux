@@ -255,8 +255,8 @@ export const ACTIONS: ActionDefinition[] = [
     id: "space:move-tab",
     label: "Move Tab",
     description: "Move the current tab to another space.",
-    group: "picker",
-    command: { name: "Workspaces > Move Tab to Space…", defaultEnabled: true },
+    group: "workspace",
+    command: { name: "Workspaces > Space > Move Tab to Space…", defaultEnabled: true },
   },
 ];
 

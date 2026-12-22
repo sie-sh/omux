@@ -86,7 +86,7 @@ export default class OmuxPlugin extends Plugin {
     const host = this.host;
     this.unhookSidebarOpenTracing = host.hookSidebarOpenTracing();
     this.workspaces = new WorkspaceManager(host, () => this.state, () => this.persistData(), () => this.updateStatusBar());
-    this.sidebars = new SidebarManager(host, () => this.state, () => this.persistData(), () => this.updateStatusBar());
+    this.sidebars = new SidebarManager(host, () => this.state, () => this.persistData(), () => this.updateStatusBar(), () => this.initialized);
     this.statusBar = new StatusBarController(this, {
       openAllPicker: () => this.openAllPicker(),
       openWorkspacePicker: () => this.openWorkspacePicker(),

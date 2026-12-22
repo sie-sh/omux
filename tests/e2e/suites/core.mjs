@@ -180,6 +180,9 @@ export async function run(ctx) {
       const presetModal = Array.from(document.querySelectorAll(".modal-container")).at(-1);
       const presetRows = Array.from(presetModal?.querySelectorAll(".omux-go-sidebar-pane") ?? []);
       const presetIcons = presetRows.map((row) => row.querySelector(".omux-go-icon svg"));
+      await wait(180);
+      const saved = JSON.parse(await app.vault.adapter.read(".obsidian/plugins/omux/data.json"));
+      const visualTypes = Object.keys(saved.paneVisuals ?? {});
       return {
         present,
         missing,
@@ -188,6 +191,7 @@ export async function run(ctx) {
         presetPaneRows: presetRows.length,
         presetMissingIcons: presetIcons.filter((svg) => !svg).length,
         presetGenericIcons: presetIcons.filter((svg) => svg?.classList.contains("lucide-square-dashed")).length,
+        visualTypes,
       };
     `);
     assert.ok(result.present.length >= 6, `present: ${JSON.stringify(result.present)}`);
@@ -197,6 +201,8 @@ export async function run(ctx) {
     assert.ok(result.presetPaneRows > 0);
     assert.equal(result.presetMissingIcons, 0);
     assert.equal(result.presetGenericIcons, 0);
+    assert.ok(result.visualTypes.includes("outline"), `persisted pane visuals: ${JSON.stringify(result.visualTypes)}`);
+    assert.equal(result.visualTypes.includes("markdown"), false);
   });
 
   await time("hud: revolver animation on first and repeat cycles", async () => {
@@ -233,7 +239,7 @@ export async function run(ctx) {
       return { firstState, repeatState };
     `);
     assert.equal(result.firstState.visible, true);
-    assert.equal(result.firstState.title, "Open");
+    assert.equal(result.firstState.title, "Open · Space");
     assert.equal(result.firstState.track, true);
     assert.equal(result.firstState.animating, true);
     assert.equal(result.firstState.overflow, "hidden");
@@ -306,7 +312,7 @@ export async function run(ctx) {
       await p.workspaces.load(original);
       return { immediate, after, tokens, selected: names[0] };
     `);
-    assert.equal(result.immediate.title, "Swap");
+    assert.equal(result.immediate.title, "Swap · Space");
     assert.equal(result.immediate.current, result.selected);
     assert.equal(result.immediate.previous, result.immediate.targetName);
     assert.equal(result.immediate.ghost, result.immediate.targetName);
@@ -362,10 +368,10 @@ export async function run(ctx) {
       return { before, duringFirst, afterFirst, duringRepeat, afterRepeat };
     `);
     assert.equal(result.duringFirst.visible, true);
-    assert.equal(result.duringFirst.title, "Swap");
+    assert.equal(result.duringFirst.title, "Swap · Space");
     assert.equal(result.afterFirst.active, result.afterFirst.names[0]);
     assert.equal(result.duringRepeat.visible, true);
-    assert.equal(result.duringRepeat.title, "Swap");
+    assert.equal(result.duringRepeat.title, "Swap · Space");
     assert.notDeepEqual(result.afterRepeat.names, result.afterFirst.names);
     assert.equal(result.afterRepeat.visible, true);
   });
@@ -585,6 +591,12 @@ export async function run(ctx) {
         label: el.textContent ?? "",
         padding: el.style.paddingLeft,
       }));
+      let group = "";
+      let moveTabGroup = "";
+      for (const el of modal?.querySelectorAll(".omux-action-group-row, .omux-action-row") ?? []) {
+        if (el.classList.contains("omux-action-group-row")) group = el.textContent ?? "";
+        else if ((el.textContent ?? "") === "Space > Move Tab to Space…") moveTabGroup = group;
+      }
       const input = modal?.querySelector(".prompt-input");
       input.value = "space";
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -595,7 +607,7 @@ export async function run(ctx) {
         .some((el) => el.classList.contains("suggestion-item") || !!el.closest(".suggestion-item"));
       modal?.querySelector(".modal-close-button")?.click();
       await new Promise((resolve) => setTimeout(resolve, 60));
-      return { groups, actions: actions.slice(0, 12), actionCount: actions.length, searchGroups, searchActions, headersSelectable };
+      return { groups, actions: actions.slice(0, 12), actionCount: actions.length, searchGroups, searchActions, headersSelectable, moveTabGroup };
     `);
     assert.deepEqual(result.groups, ["General", "Picker", "Workspace", "Sidebar"]);
     assert.ok(result.actionCount > 10, `expected all command actions, got ${result.actionCount}`);
@@ -604,6 +616,7 @@ export async function run(ctx) {
     assert.deepEqual(result.searchGroups, ["Picker", "Workspace"]);
     assert.ok(result.searchActions.every((label) => label.toLowerCase().includes("space")), `unexpected search actions: ${JSON.stringify(result.searchActions)}`);
     assert.equal(result.headersSelectable, false);
+    assert.equal(result.moveTabGroup, "Workspace");
   });
 
   await time("settings: customization page and group ordering", async () => {

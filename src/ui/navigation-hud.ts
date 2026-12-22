@@ -58,15 +58,19 @@ export class NavigationHud {
     }
   }
 
-  private setTitle(text: "Open" | "Swap"): void {
+  private setTitle(text: string): void {
     if (this.titleEl && this.titleEl.textContent !== text) this.titleEl.textContent = text;
+  }
+
+  private kindLabel(kind: NavigationHudKind): string {
+    return kind === "workspace" ? "Space" : "Preset";
   }
 
   showLoading(kind: NavigationHudKind): void {
     const el = this.ensureElement();
     this.clearTimers();
     this.loading = true;
-    this.setTitle("Open");
+    this.setTitle(`Open · ${this.kindLabel(kind)}`);
     this.setRow(this.previousRow, "", false, false);
     this.setRow(this.currentRow, "loading...", true, false);
     this.setRow(this.nextRow, "", false, false);
@@ -103,7 +107,7 @@ export class NavigationHud {
     const el = this.ensureElement();
     this.clearTimers();
     this.loading = false;
-    this.setTitle(action);
+    this.setTitle(`${action} · ${this.kindLabel(state.kind)}`);
     const index = state.names.indexOf(state.current);
     const count = state.names.length;
     const previous = index >= 0 && count > 1 ? state.names[(index - 1 + count) % count] ?? "" : "";

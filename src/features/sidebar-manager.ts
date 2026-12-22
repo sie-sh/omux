@@ -15,6 +15,7 @@ import {
   applySidebarCapturePolicy,
   collectSidebarViewTypes,
   emptySidebarPreset,
+  mergePaneVisuals,
   paneLabel,
   presetHasSidebarPane,
   sidebarTreeContainsType,
@@ -50,6 +51,7 @@ export class SidebarManager {
     private getState: () => OmuxData,
     private persist: () => Promise<void>,
     private onChange: () => void,
+    private isReady: () => boolean = () => true,
   ) {
     this.bindings = host.getSidebarBindingsEmpty();
     this.cycleQueue = new CycleQueue({
@@ -112,7 +114,27 @@ export class SidebarManager {
   }
 
   refreshPaneVisuals(): void {
+    if (!this.isReady()) {
+      this.host.scanPaneVisuals();
+      return;
+    }
+    this.capturePaneVisuals({ persist: true });
+  }
+
+  private recordPaneVisuals(): boolean {
     this.host.scanPaneVisuals();
+    const state = this.getState();
+    const { visuals, changed } = mergePaneVisuals(state.paneVisuals, this.host.getPaneVisuals());
+    if (changed) state.paneVisuals = visuals;
+    return changed;
+  }
+
+  private capturePaneVisuals(options: { persist?: boolean } = {}): void {
+    if (!this.recordPaneVisuals()) return;
+    if (!options.persist) return;
+    void this.persist().catch((err) => {
+      reportError("Failed to save pane visuals.", "sidebar", "pane visuals persist failed", { error: String(err) });
+    });
   }
 
   getPaneVisuals(): Record<string, PaneOption> {
@@ -287,6 +309,8 @@ export class SidebarManager {
 
   async initialize(options: { deferCommit?: boolean } = {}): Promise<void> {
     const state = this.getState();
+    this.host.mergePaneVisuals(state.paneVisuals);
+    this.recordPaneVisuals();
     debugLog("sidebar", "initialize", () => ({ mobile: Platform.isMobile }));
     if (Platform.isMobile) {
       const current = this.captureCurrent({ deep: false });
@@ -379,6 +403,7 @@ export class SidebarManager {
       debugLog("sidebar", "apply complete", () => ({ label, failed: result.failedViewTypes }));
     } finally {
       this.applying = false;
+      this.recordPaneVisuals();
     }
   }
 
@@ -399,6 +424,7 @@ export class SidebarManager {
 
   onLayoutChange(): void {
     if (this.applying) return;
+    this.capturePaneVisuals({ persist: true });
     if (Date.now() - this.lastApplyAt < 120) return;
     if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => {

@@ -83,12 +83,18 @@ export interface OmuxSettings {
   ribbonItems?: Record<string, boolean>;
 }
 
+export interface PaneVisual {
+  label?: string;
+  icon?: string;
+}
+
 export interface OmuxData {
   version: number;
   workspaces?: WorkspacesState;
   sidebars?: SidebarsState;
   sidebarSideRecency?: Array<"left" | "right">;
   paneRecency?: string[];
+  paneVisuals?: Record<string, PaneVisual>;
   settings?: OmuxSettings;
 }
 

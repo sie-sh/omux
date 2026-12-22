@@ -1,6 +1,7 @@
 import type { App, Workspace, WorkspaceLeaf, ViewState } from "obsidian";
 import type {
   PaneOption,
+  PaneVisual,
   SerializedLayout,
   SidebarPreset,
   SidebarSurface,
@@ -28,6 +29,7 @@ import {
 import {
   canonicalizeSidebarPreset,
   discoverPanes,
+  isBuiltInContentView,
   sidebarRootForSide,
   type SidebarSideId,
 } from "../core/sidebars";
@@ -201,7 +203,27 @@ export class ObsidianHost {
 
   private paneVisuals: Record<string, PaneOption> = {};
 
-  scanPaneVisuals(): void {
+  mergePaneVisuals(raw: Record<string, PaneVisual> | undefined): void {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+    for (const [type, value] of Object.entries(raw)) {
+      if (!type || isBuiltInContentView(type) || !value || typeof value !== "object" || Array.isArray(value)) continue;
+      const entry = value as PaneVisual;
+      const label = typeof entry.label === "string" && entry.label !== type ? entry.label : undefined;
+      const icon = typeof entry.icon === "string" ? entry.icon : undefined;
+      if (!label && !icon) continue;
+      const previous = this.paneVisuals[type];
+      const nextLabel = previous?.label ?? label;
+      const nextIcon = icon ?? previous?.icon;
+      this.paneVisuals[type] = {
+        type,
+        label: nextLabel ?? type,
+        ...(nextIcon ? { icon: nextIcon } : {}),
+      };
+    }
+  }
+
+  scanPaneVisuals(): boolean {
+    let changed = false;
     this.ws.iterateAllLeaves((leaf) => {
       const view = leaf.view as unknown as {
         getViewType?: () => string;
@@ -211,7 +233,7 @@ export class ObsidianHost {
       const type = typeof view?.getViewType === "function"
         ? view.getViewType()
         : leaf.getViewState?.().type;
-      if (!type) return;
+      if (!type || isBuiltInContentView(type)) return;
       const label = typeof view?.getDisplayText === "function"
         ? view.getDisplayText()
         : typeof leaf.getDisplayText === "function"
@@ -225,14 +247,18 @@ export class ObsidianHost {
       const previous = this.paneVisuals[type];
       const nextLabel = label && label !== type ? label : previous?.label;
       const nextIcon = icon ?? previous?.icon;
-      if (nextLabel || nextIcon) {
-        this.paneVisuals[type] = {
-          type,
-          label: nextLabel ?? type,
-          ...(nextIcon ? { icon: nextIcon } : {}),
-        };
+      if (!nextLabel && !nextIcon) return;
+      const next: PaneOption = {
+        type,
+        label: nextLabel ?? type,
+        ...(nextIcon ? { icon: nextIcon } : {}),
+      };
+      if (!previous || previous.label !== next.label || previous.icon !== next.icon) {
+        this.paneVisuals[type] = next;
+        changed = true;
       }
     });
+    return changed;
   }
 
   getPaneVisuals(): Record<string, PaneOption> {

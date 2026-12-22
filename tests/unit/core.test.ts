@@ -4,6 +4,7 @@ import {
   appendSidebarPane,
   applySidebarCapturePolicy,
   emptySidebarPreset,
+  mergePaneVisuals,
   paneIcon,
   presetHasSidebarPane,
 } from "../../src/core/sidebars";
@@ -102,6 +103,19 @@ describe("sidebar core", () => {
     expect(paneIcon("recent-files")).toBe("lucide-clock");
     expect(paneIcon("calendar")).toBe("lucide-calendar-check");
     expect(paneIcon("sync")).toBe("lucide-refresh-ccw");
+  });
+
+  test("accumulates observed pane visuals and skips unchanged scans", () => {
+    const observed = { "recent-files": { type: "recent-files", label: "Recent files", icon: "clock" } };
+    const first = mergePaneVisuals(undefined, observed);
+    expect(first.changed).toBe(true);
+    expect(first.visuals["recent-files"]).toEqual({ label: "Recent files", icon: "clock" });
+    expect(mergePaneVisuals(first.visuals, observed).changed).toBe(false);
+    const updated = mergePaneVisuals(first.visuals, {
+      "recent-files": { type: "recent-files", label: "Recent Files", icon: "lucide-clock" },
+    });
+    expect(updated.changed).toBe(true);
+    expect(updated.visuals["recent-files"]).toEqual({ label: "Recent Files", icon: "lucide-clock" });
   });
 });
 

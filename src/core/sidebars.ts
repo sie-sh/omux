@@ -1,6 +1,7 @@
 import type {
   OmuxSettings,
   PaneOption,
+  PaneVisual,
   SidebarPreset,
   SurfaceLayout,
   TreeLeafNode,
@@ -52,6 +53,10 @@ const BUILTIN_PANE_ICONS: Record<string, string> = {
 
 export function paneIcon(type: string): string | undefined {
   return BUILTIN_PANE_ICONS[type];
+}
+
+export function isBuiltInContentView(type: string): boolean {
+  return BUILTIN_VIEW_TYPES[type] === true;
 }
 
 const FALLBACK_PANES = [
@@ -181,6 +186,34 @@ export function applySidebarCapturePolicy(
     delete out.surfaces.right.open;
   }
   return out;
+}
+
+export function mergePaneVisuals(
+  stored: Record<string, PaneVisual> | undefined,
+  observed: Record<string, PaneOption>,
+): { visuals: Record<string, PaneVisual>; changed: boolean } {
+  const visuals: Record<string, PaneVisual> = {};
+  if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+    for (const [type, entry] of Object.entries(stored)) {
+      if (!type || isBuiltInContentView(type) || !entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+      const label = typeof entry.label === "string" && entry.label !== type ? entry.label : undefined;
+      const icon = typeof entry.icon === "string" && entry.icon ? entry.icon : undefined;
+      if (!label && !icon) continue;
+      visuals[type] = { ...(label ? { label } : {}), ...(icon ? { icon } : {}) };
+    }
+  }
+  let changed = false;
+  for (const [type, visual] of Object.entries(observed)) {
+    if (isBuiltInContentView(type)) continue;
+    const label = typeof visual.label === "string" && visual.label !== type ? visual.label : undefined;
+    const icon = typeof visual.icon === "string" && visual.icon ? visual.icon : undefined;
+    if (!label && !icon) continue;
+    const previous = visuals[type];
+    if ((previous?.label ?? undefined) === label && (previous?.icon ?? undefined) === icon) continue;
+    visuals[type] = { ...(label ? { label } : {}), ...(icon ? { icon } : {}) };
+    changed = true;
+  }
+  return { visuals, changed };
 }
 
 export function paneLabel(type: string): string {
