@@ -210,16 +210,20 @@ export async function run(ctx) {
       const headings = Array.from(modal?.querySelectorAll(".omux-action-group-row") ?? []).map((el) => el.textContent ?? "");
       const selectableHeadings = Array.from(modal?.querySelectorAll(".omux-action-group-row") ?? [])
         .some((el) => el.classList.contains("suggestion-item") || !!el.closest(".suggestion-item"));
+      const commandRows = modal?.querySelectorAll(".suggestion-item.omux-action-row").length ?? 0;
+      const paneRows = modal?.querySelectorAll(".suggestion-item.omux-pane-row").length ?? 0;
       const input = modal?.querySelector(".prompt-input");
       const query = p.workspaces.names[0] ?? "";
       input.value = query;
       input.dispatchEvent(new Event("input", { bubbles: true }));
       await wait(90);
       const searchHeadings = Array.from(modal?.querySelectorAll(".omux-action-group-row") ?? []).map((el) => el.textContent ?? "");
-      return { headings, selectableHeadings, searchHeadings };
+      return { headings, selectableHeadings, commandRows, paneRows, searchHeadings };
     `);
-    assert.deepEqual(result.headings, ["Workspaces", "Sidebar"]);
+    assert.deepEqual(result.headings, ["Workspaces", "Sidebar", "Commands", "Panes"]);
     assert.equal(result.selectableHeadings, false);
+    assert.ok(result.commandRows > 0, "base picker should include command rows");
+    assert.ok(result.paneRows > 0, "base picker should include full panes rows");
     assert.deepEqual(result.searchHeadings, ["Workspaces"]);
   });
 
@@ -329,6 +333,8 @@ export async function run(ctx) {
       const previous = hud?.querySelector(".omux-navigation-hud-previous");
       const entering = hud?.querySelector(".omux-navigation-hud-next");
       const ghost = hud?.querySelector(".omux-navigation-hud-swap-ghost");
+      const labelOf = (el) => el?.querySelector(".omux-navigation-hud-label")?.textContent ?? "";
+      const orderOf = (el) => el?.querySelector(".omux-navigation-hud-order")?.textContent ?? "";
       const probe = document.createElement("div");
       probe.style.color = "var(--text-faint)";
       probe.style.fontSize = "var(--font-ui-small)";
@@ -350,9 +356,11 @@ export async function run(ctx) {
       probe.remove();
       const immediate = {
         title: title?.textContent ?? "",
-        current: current?.textContent ?? "",
-        previous: previous?.textContent ?? "",
-        ghost: ghost?.textContent ?? "",
+        current: labelOf(current),
+        currentOrder: orderOf(current),
+        previous: labelOf(previous),
+        previousOrder: orderOf(previous),
+        ghost: labelOf(ghost),
         ghostTransition: ghostStyle?.transitionProperty ?? "",
         enteringTransition: enteringStyle?.transitionProperty ?? "",
         enteringClass: !!entering?.classList.contains("is-swap-entering"),
@@ -375,7 +383,9 @@ export async function run(ctx) {
     `);
     assert.equal(result.immediate.title, "Swap · Space");
     assert.equal(result.immediate.current, result.selected);
+    assert.equal(result.immediate.currentOrder, "2.");
     assert.equal(result.immediate.previous, result.immediate.targetName);
+    assert.equal(result.immediate.previousOrder, "1.");
     assert.equal(result.immediate.ghost, result.immediate.targetName);
     assert.ok(result.immediate.ghostTransition.includes("transform"), `ghost transition: ${result.immediate.ghostTransition}`);
     assert.ok(result.immediate.enteringTransition.includes("transform"), `entering transition: ${result.immediate.enteringTransition}`);
@@ -557,6 +567,9 @@ export async function run(ctx) {
       const items = Array.from(document.querySelectorAll(".side-dock-ribbon-action"))
         .filter((el) => (el.getAttribute("aria-label") ?? "").startsWith("Omux:"))
         .map((el) => ({ title: el.getAttribute("aria-label"), hidden: el.style.display === "none" }));
+      const ribbonMeta = app.workspace.leftRibbon.items
+        .filter((item) => item.title.startsWith("Omux:"))
+        .map((item) => ({ title: item.title, hidden: item.hidden }));
       const ids = [
         "all", "workspace", "spaces", "tabs", "sidebar", "presets", "panes", "actions",
         "space:new", "space:rename", "space:close",
@@ -565,8 +578,10 @@ export async function run(ctx) {
       const before = Object.fromEntries(ids.map((id) => [id, p.getRibbonItemEnabled(id)]));
       await p.setRibbonItemEnabled("sidebar", true);
       const afterToggle = p.getRibbonItemEnabled("sidebar");
+      const afterToggleHidden = app.workspace.leftRibbon.items.find((item) => item.title === "Omux: Sidebar")?.hidden;
       await p.setRibbonItemEnabled("sidebar", false);
-      return { items, before, afterToggle };
+      const afterRestoreHidden = app.workspace.leftRibbon.items.find((item) => item.title === "Omux: Sidebar")?.hidden;
+      return { items, ribbonMeta, before, afterToggle, afterToggleHidden, afterRestoreHidden };
     `);
     for (const id of [
       "all", "workspace", "spaces", "tabs", "sidebar", "presets", "panes", "actions",
@@ -576,7 +591,10 @@ export async function run(ctx) {
       assert.equal(result.before[id], id === "all" || id === "workspace", `${id} default`);
     }
     assert.equal(result.afterToggle, true);
+    assert.equal(result.afterToggleHidden, false);
+    assert.equal(result.afterRestoreHidden, true);
     const byTitle = Object.fromEntries(result.items.map((item) => [item.title, item]));
+    const byMetaTitle = Object.fromEntries(result.ribbonMeta.map((item) => [item.title, item]));
     assert.equal(byTitle["Omux: All"]?.hidden, false);
     assert.equal(byTitle["Omux: Workspace"]?.hidden, false);
     for (const title of [
@@ -585,7 +603,10 @@ export async function run(ctx) {
       "Omux: New Preset", "Omux: Rename Preset", "Omux: Close Preset",
     ]) {
       assert.equal(byTitle[title]?.hidden, true, `${title} hidden by default`);
+      assert.equal(byMetaTitle[title]?.hidden, true, `${title} hidden metadata by default`);
     }
+    assert.equal(byMetaTitle["Omux: All"]?.hidden, false);
+    assert.equal(byMetaTitle["Omux: Workspace"]?.hidden, false);
   });
 
   await time("tabs picker: $ within workspace mode lists tabs only and Open Tabs action exists", async () => {
@@ -758,10 +779,17 @@ export async function run(ctx) {
       await wait(60);
       await p.cycleWorkspace(1);
       const hud = document.querySelector(".omux-navigation-hud");
+      const rowInfo = (selector) => {
+        const row = hud?.querySelector(selector);
+        return {
+          label: row?.querySelector(".omux-navigation-hud-label")?.textContent ?? "",
+          order: row?.querySelector(".omux-navigation-hud-order")?.textContent ?? "",
+        };
+      };
       const rows = {
-        previous: hud?.querySelector(".omux-navigation-hud-previous")?.textContent ?? "",
-        current: hud?.querySelector(".omux-navigation-hud-current")?.textContent ?? "",
-        next: hud?.querySelector(".omux-navigation-hud-next")?.textContent ?? "",
+        previous: rowInfo(".omux-navigation-hud-previous"),
+        current: rowInfo(".omux-navigation-hud-current"),
+        next: rowInfo(".omux-navigation-hud-next"),
       };
       const after = p.workspaces.activeName;
       await p.workspaces.load(before);
@@ -778,9 +806,73 @@ export async function run(ctx) {
     `);
     assert.deepEqual(result.pickerRows, result.names);
     assert.equal(result.after, result.expectedNext);
-    assert.equal(result.rows.previous, result.before);
-    assert.equal(result.rows.current, result.expectedNext);
-    assert.equal(result.rows.next, result.expectedFollowing);
+    assert.equal(result.rows.previous.label, result.before);
+    assert.equal(result.rows.current.label, result.expectedNext);
+    assert.equal(result.rows.next.label, result.expectedFollowing);
+    const count = result.names.length;
+    assert.equal(result.rows.previous.order, `${(result.names.indexOf(result.before) % count) + 1}.`);
+    assert.equal(result.rows.current.order, `${(result.names.indexOf(result.expectedNext) % count) + 1}.`);
+    assert.equal(result.rows.next.order, `${(result.names.indexOf(result.expectedFollowing) % count) + 1}.`);
+  });
+
+  await time("hud: stable width renders all entries offscreen with numbers and 20-char truncation", async () => {
+    const result = await actionEval("hud.stableWidth", `
+      const p = app.plugins.plugins.omux;
+      const names = [
+        "one",
+        "a-name-longer-than-twenty-characters",
+        "three",
+        "four",
+      ];
+      const expectedLong = names[1].slice(0, 20) + "…";
+      const capture = () => {
+        const hud = document.querySelector(".omux-navigation-hud");
+        const sizer = hud?.querySelector(".omux-navigation-hud-sizer");
+        const viewport = hud?.querySelector(".omux-navigation-hud-viewport");
+        const rowInfo = (selector) => {
+          const row = hud?.querySelector(selector);
+          return {
+            order: row?.querySelector(".omux-navigation-hud-order")?.textContent ?? "",
+            label: row?.querySelector(".omux-navigation-hud-label")?.textContent ?? "",
+          };
+        };
+        return {
+          viewportWidth: viewport?.style.width ?? "",
+          hudWidth: Math.round(hud?.getBoundingClientRect().width ?? 0),
+          sizerRows: sizer?.children.length ?? 0,
+          sizerVisibility: sizer ? getComputedStyle(sizer).visibility : "",
+          previous: rowInfo(".omux-navigation-hud-previous"),
+          current: rowInfo(".omux-navigation-hud-current"),
+          next: rowInfo(".omux-navigation-hud-next"),
+        };
+      };
+      p.navigationHud.show({ kind: "workspace", current: "one", names });
+      const first = capture();
+      p.navigationHud.show({ kind: "workspace", current: "three", names });
+      const second = capture();
+      p.navigationHud.show({ kind: "workspace", current: names[1], names });
+      const longCurrent = capture();
+      p.navigationHud.hide();
+      return { first, second, longCurrent, expectedLong };
+    `);
+    assert.equal(result.first.sizerRows, 4);
+    assert.equal(result.first.sizerVisibility, "hidden");
+    assert.equal(result.first.previous.order, "4.");
+    assert.equal(result.first.previous.label, "four");
+    assert.equal(result.first.current.order, "1.");
+    assert.equal(result.first.current.label, "one");
+    assert.equal(result.first.next.order, "2.");
+    assert.equal(result.first.next.label, result.expectedLong);
+    assert.equal(result.second.previous.order, "2.");
+    assert.equal(result.second.previous.label, result.expectedLong);
+    assert.equal(result.second.current.order, "3.");
+    assert.equal(result.second.current.label, "three");
+    assert.equal(result.longCurrent.current.order, "2.");
+    assert.equal(result.longCurrent.current.label, result.expectedLong);
+    assert.ok(result.first.viewportWidth.length > 0);
+    assert.equal(result.first.viewportWidth, result.second.viewportWidth);
+    assert.equal(result.second.viewportWidth, result.longCurrent.viewportWidth);
+    assert.equal(result.first.hudWidth, result.second.hudWidth);
   });
 
   await time("native: workspace mirror names follow all space actions", async () => {

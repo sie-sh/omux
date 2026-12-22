@@ -22,6 +22,30 @@ type StartupLoadResult =
   | { ok: true; loaded: unknown }
   | { ok: false; error: unknown };
 
+interface RibbonItemState {
+  id: string;
+  title: string;
+  hidden: boolean;
+}
+
+interface LeftRibbonState {
+  items: RibbonItemState[];
+  onChange(save: boolean): void;
+}
+
+function isRibbonItemState(value: unknown): value is RibbonItemState {
+  return !!value && typeof value === "object" &&
+    "id" in value && typeof value.id === "string" &&
+    "title" in value && typeof value.title === "string" &&
+    "hidden" in value && typeof value.hidden === "boolean";
+}
+
+function isLeftRibbonState(value: unknown): value is LeftRibbonState {
+  return !!value && typeof value === "object" &&
+    "items" in value && Array.isArray(value.items) && value.items.every(isRibbonItemState) &&
+    "onChange" in value && typeof value.onChange === "function";
+}
+
 export default class OmuxPlugin extends Plugin {
   state: OmuxData = { version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() };
   initialized = false;
@@ -113,6 +137,7 @@ export default class OmuxPlugin extends Plugin {
     });
     this.ribbonController = new RibbonController({
       addRibbonIcon: (icon, title, callback) => this.addRibbonIcon(icon, title, callback),
+      setRibbonItemsHidden: (entries) => this.setRibbonItemsHidden(entries),
       isActionEnabled: (id) => this.getRibbonItemEnabled(id),
       context: () => this,
       reportError: (message, err, id) => reportError(message, "ribbon", "ribbon action failed", { id, error: String(err) }),
@@ -522,6 +547,22 @@ export default class OmuxPlugin extends Plugin {
     const commandActions = { ...(this.state.settings?.commandActions ?? {}), [key]: enabled };
     await this.updateSetting({ commandActions });
     this.commandController?.sync();
+  }
+
+  setRibbonItemsHidden(entries: Array<{ title: string; hidden: boolean }>): void {
+    const ribbon = this.app.workspace.leftRibbon;
+    if (!isLeftRibbonState(ribbon)) return;
+    let changed = false;
+    for (const entry of entries) {
+      // Mobile ribbon menu filters leftRibbon.items on hidden; CSS display alone does not hide it there.
+      const id = `${this.manifest.id}:${entry.title}`;
+      const item = ribbon.items.find((candidate) => candidate.id === id) ??
+        ribbon.items.find((candidate) => candidate.title === entry.title);
+      if (!item || item.hidden === entry.hidden) continue;
+      item.hidden = entry.hidden;
+      changed = true;
+    }
+    if (changed) ribbon.onChange(false);
   }
 
   getRibbonItemEnabled(id: string): boolean {

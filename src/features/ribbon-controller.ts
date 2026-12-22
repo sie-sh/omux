@@ -5,6 +5,7 @@ import type { ActionContext } from "./action-context";
 
 export interface RibbonControllerHost {
   addRibbonIcon(icon: IconName, title: string, callback: () => void): HTMLElement;
+  setRibbonItemsHidden(entries: Array<{ title: string; hidden: boolean }>): void;
   isActionEnabled(id: string): boolean;
   context(): ActionContext;
   reportError(message: string, error: unknown, id: string): void;
@@ -29,13 +30,16 @@ export class RibbonController {
   }
 
   sync(): void {
+    const states: Array<{ title: string; hidden: boolean }> = [];
     for (const action of RIBBON_ACTIONS) {
       if (!action.ribbon) continue;
       const el = this.elements.get(action.id);
       if (!el) continue;
       const enabled = !(action.desktopOnly && Platform.isMobile) && this.host.isActionEnabled(action.id);
       el.style.display = enabled ? "" : "none";
+      states.push({ title: `Omux: ${action.label}`, hidden: !enabled });
     }
+    this.host.setRibbonItemsHidden(states);
   }
 
   destroy(): void {

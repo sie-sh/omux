@@ -486,6 +486,18 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     return out;
   }
 
+  private baseActionItems(): PickItem[] {
+    return this.actionItems().map((item) => ({ ...item, indent: 0 }));
+  }
+
+  private availablePaneItems(): PickItem[] {
+    return this.plugin.sidebars.getOrderedAvailablePanes(
+      this.sortMode === "alphabetical" ? "alphabetical" : "recent",
+    ).map((pane) => ({
+      kind: "availablePane", label: pane.label, pane,
+    }));
+  }
+
   private actionSuggestions(query: string): FuzzyMatch<PickItem>[] {
     const all = this.actionItems();
     const matches = query.trim().length === 0
@@ -533,14 +545,18 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     matches.sort((a, b) =>
       (order.get(this.itemKey(a.item)) ?? Number.MAX_SAFE_INTEGER) -
       (order.get(this.itemKey(b.item)) ?? Number.MAX_SAFE_INTEGER));
-    let lastSection: "Workspaces" | "Sidebar" | undefined;
+    let lastSection: "Workspaces" | "Sidebar" | "Commands" | "Panes" | undefined;
     return matches.map((match) => {
       const kind = match.item.kind;
       const section = kind === "workspace" || kind === "tab"
         ? "Workspaces"
         : kind === "preset" || kind === "pane"
           ? "Sidebar"
-          : undefined;
+          : kind === "action"
+            ? "Commands"
+            : kind === "availablePane"
+              ? "Panes"
+              : undefined;
       if (!section || section === lastSection) return match;
       lastSection = section;
       return { ...match, item: { ...match.item, groupHeading: section } };
@@ -573,16 +589,16 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     }
     if (mode === "panes") {
       if (Platform.isMobile) return items;
-      return this.plugin.sidebars.getOrderedAvailablePanes(
-        this.sortMode === "alphabetical" ? "alphabetical" : "recent",
-      ).map((pane) => ({
-        kind: "availablePane", label: pane.label, pane,
-      }));
+      return this.availablePaneItems();
     }
     if (mode === "base") {
       const visuals = this.plugin.sidebars.getPaneVisuals();
       for (const name of this.orderedWorkspaceNames()) this.addWorkspaceBlock(items, name, true);
-      if (!Platform.isMobile) for (const name of this.orderedPresetNames()) this.addPresetBlock(items, name, true, visuals);
+      if (!Platform.isMobile) {
+        for (const name of this.orderedPresetNames()) this.addPresetBlock(items, name, true, visuals);
+      }
+      items.push(...this.baseActionItems());
+      if (!Platform.isMobile) items.push(...this.availablePaneItems());
       return items;
     }
     if (mode === "workspace" || mode === "spaces") {
@@ -688,6 +704,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       return;
     }
     if (item.kind === "availablePane" && item.pane) {
+      this.insertGroupHeading(el, item.groupHeading);
       el.addClass("omux-pane-row");
       const icon = el.createSpan({ cls: "omux-go-icon" });
       setIcon(icon, item.pane.icon ?? "lucide-square-dashed");

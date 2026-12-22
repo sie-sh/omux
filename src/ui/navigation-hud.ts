@@ -12,6 +12,8 @@ export interface NavigationHudState {
 export class NavigationHud {
   private el: HTMLElement | null = null;
   private titleEl: HTMLElement | null = null;
+  private viewportEl: HTMLElement | null = null;
+  private sizerEl: HTMLElement | null = null;
   private track: HTMLElement | null = null;
   private previousRow: HTMLElement | null = null;
   private currentRow: HTMLElement | null = null;
@@ -71,6 +73,7 @@ export class NavigationHud {
     this.clearTimers();
     this.loading = true;
     this.setTitle(`Open · ${this.kindLabel(kind)}`);
+    this.updateSizer([]);
     this.setRow(this.previousRow, "", false, false);
     this.setRow(this.currentRow, "loading...", true, false);
     this.setRow(this.nextRow, "", false, false);
@@ -110,12 +113,15 @@ export class NavigationHud {
     this.setTitle(`${action} · ${this.kindLabel(state.kind)}`);
     const index = state.names.indexOf(state.current);
     const count = state.names.length;
-    const previous = index >= 0 && count > 1 ? state.names[(index - 1 + count) % count] ?? "" : "";
-    const next = index >= 0 && count > 1 ? state.names[(index + 1) % count] ?? "" : "";
+    const previousIndex = index >= 0 && count > 1 ? (index - 1 + count) % count : null;
+    const nextIndex = index >= 0 && count > 1 ? (index + 1) % count : null;
+    const previous = previousIndex === null ? "" : state.names[previousIndex] ?? "";
+    const next = nextIndex === null ? "" : state.names[nextIndex] ?? "";
     const exited = state.exited && state.exited !== state.current ? state.exited : "";
-    this.setRow(this.previousRow, previous, false, !!previous && previous === exited);
-    this.setRow(this.currentRow, state.current, true, false);
-    this.setRow(this.nextRow, next, false, !!next && next === exited);
+    this.updateSizer(state.names);
+    this.setRow(this.previousRow, previous, false, !!previous && previous === exited, previousIndex);
+    this.setRow(this.currentRow, state.current, true, false, index >= 0 ? index : null);
+    this.setRow(this.nextRow, next, false, !!next && next === exited, nextIndex);
     el.dataset.kind = state.kind;
     this.position(el);
     el.classList.remove("is-leaving");
@@ -162,18 +168,65 @@ export class NavigationHud {
     this.el?.remove();
     this.el = null;
     this.titleEl = null;
+    this.viewportEl = null;
+    this.sizerEl = null;
     this.track = null;
     this.previousRow = null;
     this.currentRow = null;
     this.nextRow = null;
   }
 
-  private setRow(row: HTMLElement | null, name: string, current: boolean, exited: boolean): void {
+  private truncateName(name: string): string {
+    return name.length > 20 ? `${name.slice(0, 20)}…` : name;
+  }
+
+  private setRowContent(row: HTMLElement, name: string, order: number | null): void {
+    let orderEl = row.querySelector(".omux-navigation-hud-order");
+    if (!orderEl) {
+      orderEl = document.createElement("span");
+      orderEl.className = "omux-navigation-hud-order";
+      row.appendChild(orderEl);
+    }
+    let labelEl = row.querySelector(".omux-navigation-hud-label");
+    if (!labelEl) {
+      labelEl = document.createElement("span");
+      labelEl.className = "omux-navigation-hud-label";
+      row.appendChild(labelEl);
+    }
+    const orderText = order === null ? "" : `${order + 1}.`;
+    if (orderEl.textContent !== orderText) orderEl.textContent = orderText;
+    const labelText = name ? this.truncateName(name) : "";
+    if (labelEl.textContent !== labelText) labelEl.textContent = labelText;
+  }
+
+  private setRow(
+    row: HTMLElement | null,
+    name: string,
+    current: boolean,
+    exited: boolean,
+    order: number | null = null,
+  ): void {
     if (!row) return;
-    if (row.textContent !== name) row.textContent = name;
+    this.setRowContent(row, name, order);
     row.classList.toggle("is-empty", !name);
     row.classList.toggle("is-current", current);
     row.classList.toggle("is-exited", exited);
+  }
+
+  private updateSizer(names: string[]): void {
+    const sizer = this.sizerEl;
+    if (!sizer) return;
+    const digits = Math.max(1, String(Math.max(1, names.length)).length);
+    this.el?.style.setProperty("--omux-hud-order-width", `${digits + 1}ch`);
+    sizer.replaceChildren();
+    for (let index = 0; index < names.length; index += 1) {
+      const row = document.createElement("div");
+      row.className = "omux-navigation-hud-row";
+      this.setRowContent(row, names[index] ?? "", index);
+      sizer.appendChild(row);
+    }
+    const width = names.length === 0 ? 0 : Math.ceil(sizer.getBoundingClientRect().width);
+    if (this.viewportEl) this.viewportEl.style.width = width > 0 ? `${width}px` : "";
   }
 
   private ensureElement(): HTMLElement {
@@ -189,6 +242,11 @@ export class NavigationHud {
     const viewport = document.createElement("div");
     viewport.className = "omux-navigation-hud-viewport";
     el.appendChild(viewport);
+    this.viewportEl = viewport;
+    const sizer = document.createElement("div");
+    sizer.className = "omux-navigation-hud-sizer";
+    el.appendChild(sizer);
+    this.sizerEl = sizer;
     const track = document.createElement("div");
     track.className = "omux-navigation-hud-track";
     viewport.appendChild(track);
@@ -247,9 +305,8 @@ export class NavigationHud {
     const viewportHeight = track.parentElement?.getBoundingClientRect().height || trackRect.height || rowHeight * 3;
     const targetOffset = targetRect.top - trackRect.top;
     const originOffset = originRect.top - trackRect.top;
-    const ghost = document.createElement("div");
+    const ghost = target.cloneNode(true) as HTMLElement;
     ghost.className = "omux-navigation-hud-swap-ghost";
-    ghost.textContent = text;
     ghost.style.top = `${targetOffset}px`;
     ghost.style.height = `${rowHeight}px`;
     ghost.style.transform = `translateY(${originOffset - targetOffset}px)`;
