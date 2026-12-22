@@ -44,6 +44,7 @@ export class SidebarManager {
   private applying = false;
   private saveTimer: number | null = null;
   private lastApplyAt = 0;
+  private livePreset: string | null = null;
   private cycleQueue: CycleQueue;
 
   constructor(
@@ -267,6 +268,13 @@ export class SidebarManager {
     };
   }
 
+  private clearSaveTimer(): void {
+    if (this.saveTimer !== null) {
+      window.clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+  }
+
   private captureActivePreset(): SidebarPreset {
     const captured = this.captureCurrent();
     const state = this.getState();
@@ -309,6 +317,7 @@ export class SidebarManager {
 
   async initialize(options: { deferCommit?: boolean } = {}): Promise<void> {
     const state = this.getState();
+    this.livePreset = null;
     this.host.mergePaneVisuals(state.paneVisuals);
     this.recordPaneVisuals();
     debugLog("sidebar", "initialize", () => ({ mobile: Platform.isMobile }));
@@ -322,6 +331,7 @@ export class SidebarManager {
           recent: state.sidebars?.recent,
           mobile: current.preset,
         };
+        this.livePreset = "mobile";
         if (!options.deferCommit) await this.persist();
         return;
       }
@@ -335,9 +345,15 @@ export class SidebarManager {
           right: current.bindings.right.size,
         }));
       }
-      await this.applyPresetObject(existing, "mobile", { preserveUncachedHistory: true }).catch((err) => {
+      let applied = false;
+      try {
+        const failed = await this.applyPresetObject(existing, "mobile", { preserveUncachedHistory: true });
+        applied = failed.length === 0;
+      } catch (err) {
+        await this.restoreLivePreset(current.raw, current.bindings);
         reportError("Failed to restore mobile sidebar preset.", "sidebar", "initialize mobile failed", { error: String(err) });
-      });
+      }
+      if (applied) this.livePreset = "mobile";
       if (!options.deferCommit) await this.persist();
       this.onChange();
       return;
@@ -351,6 +367,7 @@ export class SidebarManager {
         recent: [name],
         ...(state.sidebars?.mobile ? { mobile: state.sidebars.mobile } : {}),
       };
+      this.livePreset = name;
       if (!options.deferCommit) await this.persist();
       this.onChange();
       return;
@@ -371,12 +388,18 @@ export class SidebarManager {
           right: current.bindings.right.size,
         }));
       }
+      let applied = false;
       try {
-        await this.applyPresetObject(target, active, { preserveUncachedHistory: true });
+        const failed = await this.applyPresetObject(target, active, { preserveUncachedHistory: true });
+        applied = failed.length === 0;
       } catch (err) {
+        await this.restoreLivePreset(current.raw, current.bindings);
         reportError(`Failed to restore sidebar preset "${active}".`, "sidebar", "initialize apply failed", { error: String(err) });
       }
-      this.touchPresetRecent(active);
+      if (applied) {
+        this.livePreset = active;
+        this.touchPresetRecent(active);
+      }
     }
     if (!options.deferCommit) await this.persist();
     this.onChange();
@@ -386,7 +409,9 @@ export class SidebarManager {
     preset: SidebarPreset,
     label: string,
     options: { preserveUncachedHistory?: boolean } = {},
-  ): Promise<void> {
+  ): Promise<string[]> {
+    this.clearSaveTimer();
+    this.livePreset = null;
     this.applying = true;
     try {
       const result = await this.host.applySidebarPreset(
@@ -401,6 +426,7 @@ export class SidebarManager {
         new Notice(`Could not open sidebar panes: ${result.failedViewTypes.join(", ")}`);
       }
       debugLog("sidebar", "apply complete", () => ({ label, failed: result.failedViewTypes }));
+      return result.failedViewTypes;
     } finally {
       this.applying = false;
       this.recordPaneVisuals();
@@ -410,38 +436,58 @@ export class SidebarManager {
   private async applyCurrentPreset(): Promise<void> {
     const active = this.activePresetName;
     const preset = Platform.isMobile ? this.getState().sidebars?.mobile : this.getPreset(active);
-    if (preset) await this.applyPresetObject(preset, active);
+    if (preset) {
+      const failed = await this.applyPresetObject(preset, active);
+      this.livePreset = failed.length === 0 ? active : null;
+    }
   }
 
-  private async restoreLivePreset(preset: SidebarPreset, bindings: SidebarBindings): Promise<void> {
+  private async restoreLivePreset(preset: SidebarPreset, bindings: SidebarBindings): Promise<boolean> {
+    this.clearSaveTimer();
+    const wasApplying = this.applying;
+    this.applying = true;
     try {
       const result = await this.host.applySidebarPreset(preset, bindings, this.paneCache);
       this.bindings = result.bindings;
+      this.lastApplyAt = Date.now();
+      return result.failedViewTypes.length === 0;
     } catch (err) {
       console.error("omux: failed to restore sidebar preset", err);
+      return false;
+    } finally {
+      this.applying = wasApplying;
+      this.recordPaneVisuals();
     }
   }
 
   onLayoutChange(): void {
     if (this.applying) return;
+    const active = this.activePresetName;
+    if (!active || this.livePreset !== active) {
+      debugLog("sidebar", "skip autosave", () => ({ active, livePreset: this.livePreset }));
+      return;
+    }
     this.capturePaneVisuals({ persist: true });
     if (Date.now() - this.lastApplyAt < 120) return;
-    if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
+    this.clearSaveTimer();
     this.saveTimer = window.setTimeout(() => {
       this.saveTimer = null;
       if (this.applying) return;
+      const activeNow = this.activePresetName;
+      if (!activeNow || this.livePreset !== activeNow) {
+        debugLog("sidebar", "skip autosave", () => ({ active: activeNow, livePreset: this.livePreset }));
+        return;
+      }
       const current = this.captureCurrent();
       const state = this.getState();
+      if (!state.sidebars) return;
       if (Platform.isMobile) {
-        if (!state.sidebars) return;
         if (JSON.stringify(state.sidebars.mobile) === JSON.stringify(current.preset)) return;
         state.sidebars.mobile = current.preset;
       } else {
-        const active = state.sidebars?.active;
-        if (!state.sidebars || !active) return;
-        const existing = state.sidebars.presets[active];
+        const existing = state.sidebars.presets[activeNow];
         if (JSON.stringify(existing) === JSON.stringify(current.preset)) return;
-        state.sidebars.presets[active] = current.preset;
+        state.sidebars.presets[activeNow] = current.preset;
       }
       void this.persist().catch((err) => {
         reportError("Failed to autosave sidebar preset.", "sidebar", "autosave failed", { error: String(err) });
@@ -451,11 +497,8 @@ export class SidebarManager {
   }
 
   onUnload(): void {
-    if (this.saveTimer !== null) {
-      window.clearTimeout(this.saveTimer);
-      this.saveTimer = null;
-    }
-    if (!this.applying) this.captureActivePreset();
+    this.clearSaveTimer();
+    if (!this.applying && this.livePreset === this.activePresetName) this.captureActivePreset();
     void this.persist().catch((err) => console.error("omux: failed to save sidebar state on unload", err));
     void this.host.saveNativeLayout();
   }
@@ -467,38 +510,51 @@ export class SidebarManager {
 
   private async selectUnlocked(name: string, options: { captureCurrent?: boolean } = {}): Promise<boolean> {
     const state = this.getState();
-      const sidebars = state.sidebars;
-      if (!sidebars || !hasOwn(sidebars.presets, name)) return false;
-      if (sidebars.active === name) return true;
-      const target = this.getPreset(name);
-      if (!target) return false;
-      const snapshot = deepClone(sidebars);
-      const previousRecency = state.paneRecency;
-      const previousBindings = new Map(this.bindings.left);
-      const previousBindingsRight = new Map(this.bindings.right);
-      const previousRaw = this.captureCurrent();
-    if (options.captureCurrent !== false) {
-      sidebars.presets[sidebars.active] = previousRaw.preset;
+    const sidebars = state.sidebars;
+    if (!sidebars || !hasOwn(sidebars.presets, name)) return false;
+    if (sidebars.active === name && this.livePreset === name) return true;
+    const target = this.getPreset(name);
+    if (!target) return false;
+    const previousActive = sidebars.active;
+    const sameActive = previousActive === name;
+    const previousRecent = sidebars.recent ? [...sidebars.recent] : undefined;
+    const previousBindings = new Map(this.bindings.left);
+    const previousBindingsRight = new Map(this.bindings.right);
+    const previousLivePreset = this.livePreset;
+    const capturePrevious = options.captureCurrent !== false && !sameActive && previousLivePreset === previousActive;
+    this.clearSaveTimer();
+    const previousRaw = this.captureCurrent();
+    if (previousLivePreset !== previousActive) {
+      this.bindings = this.host.getSidebarBindingsEmpty();
     }
-    sidebars.active = name;
+    if (capturePrevious) {
+      sidebars.presets[previousActive] = previousRaw.preset;
+    }
     try {
-      await this.applyPresetObject(target, name);
-      await this.persist();
+      const failed = await this.applyPresetObject(target, name);
+      const latest = this.getState().sidebars;
+      if (!latest || !hasOwn(latest.presets, name)) {
+        throw new Error("omux: target sidebar preset disappeared during apply");
+      }
+      latest.active = name;
+      this.livePreset = failed.length === 0 ? name : null;
       this.touchPresetRecent(name);
+      await this.persist();
       this.onChange();
       return true;
     } catch (err) {
       const latest = this.getState().sidebars;
       if (latest) {
-        latest.active = snapshot.active;
-        latest.presets = snapshot.presets;
-        if (snapshot.recent) latest.recent = snapshot.recent;
+        latest.active = previousActive;
+        if (capturePrevious) {
+          latest.presets[previousActive] = previousRaw.preset;
+        }
+        if (previousRecent) latest.recent = previousRecent;
         else delete latest.recent;
       }
-      if (previousRecency) state.paneRecency = previousRecency;
-      else delete state.paneRecency;
       this.bindings = { left: previousBindings, right: previousBindingsRight };
-      await this.restoreLivePreset(previousRaw.raw, previousRaw.bindings);
+      const restored = await this.restoreLivePreset(previousRaw.raw, previousRaw.bindings);
+      this.livePreset = restored ? previousLivePreset : null;
       reportError(`Failed to switch to sidebar preset "${name}".`, "sidebar", "select failed", { name, error: String(err) });
       this.onChange();
       return false;
@@ -515,15 +571,20 @@ export class SidebarManager {
         new Notice(`Sidebar preset "${name}" already exists.`);
         return false;
       }
-      const snapshot = deepClone(state.sidebars);
       const previousBindings = this.bindings;
+      const previousActive = state.sidebars.active;
+      const previousRecent = state.sidebars.recent ? [...state.sidebars.recent] : undefined;
+      const previousLivePreset = this.livePreset;
+      const capturePrevious = previousLivePreset === previousActive;
+      this.clearSaveTimer();
       const previousRaw = this.captureCurrent();
-      state.sidebars.presets[state.sidebars.active] = previousRaw.preset;
-      const previous = state.sidebars.active;
-      state.sidebars.presets[name] = emptySidebarPreset();
-      state.sidebars.active = name;
+      if (capturePrevious) state.sidebars.presets[previousActive] = previousRaw.preset;
+      const preset = emptySidebarPreset();
       try {
-        await this.applyPresetObject(state.sidebars.presets[name]!, name);
+        const failed = await this.applyPresetObject(preset, name);
+        state.sidebars.presets[name] = preset;
+        state.sidebars.active = name;
+        this.livePreset = failed.length === 0 ? name : null;
         this.touchPresetRecent(name);
         await this.persist();
         this.onChange();
@@ -532,13 +593,15 @@ export class SidebarManager {
       } catch (err) {
         const latest = this.getState().sidebars;
         if (latest) {
-          latest.active = snapshot.active;
-          latest.presets = snapshot.presets;
-          if (snapshot.recent) latest.recent = snapshot.recent;
+          delete latest.presets[name];
+          latest.active = previousActive;
+          if (capturePrevious) latest.presets[previousActive] = previousRaw.preset;
+          if (previousRecent) latest.recent = previousRecent;
           else delete latest.recent;
         }
         this.bindings = previousBindings;
-        await this.restoreLivePreset(previousRaw.raw, previousRaw.bindings);
+        const restored = await this.restoreLivePreset(previousRaw.raw, previousRaw.bindings);
+        this.livePreset = restored ? previousLivePreset : null;
         reportError(`Failed to create sidebar preset "${name}".`, "sidebar", "create failed", { name, error: String(err) });
         this.onChange();
         return false;
@@ -559,6 +622,7 @@ export class SidebarManager {
         return false;
       }
       const snapshot = deepClone(sidebars);
+      const wasLiveActive = this.livePreset === oldName;
       const renamed: Record<string, SidebarPreset> = {};
       for (const [key, value] of Object.entries(sidebars.presets)) renamed[key === oldName ? name : key] = value;
       sidebars.presets = renamed;
@@ -577,6 +641,7 @@ export class SidebarManager {
         reportError(`Failed to rename sidebar preset "${name}".`, "sidebar", "rename failed", { name, error: String(err) });
         return false;
       }
+      if (wasLiveActive) this.livePreset = name;
       this.onChange();
       new Notice(`Renamed sidebar preset to "${name}"`);
       return true;
@@ -639,6 +704,7 @@ export class SidebarManager {
       if (!sidebars || !hasOwn(sidebars.presets, name)) return false;
       const snapshot = deepClone(sidebars);
       const previousBindings = this.bindings;
+      const previousLivePreset = this.livePreset;
       const previousRaw = this.captureCurrent();
       if (sidebars.active !== name) {
         const remaining = { ...sidebars.presets };
@@ -673,10 +739,12 @@ export class SidebarManager {
         if (!next || next === name || !hasOwn(remaining, next)) next = Object.keys(remaining)[0];
       }
       if (!next) return false;
-      sidebars.presets = remaining;
-      sidebars.active = next;
+      this.clearSaveTimer();
       try {
-        await this.applyPresetObject(remaining[next]!, next);
+        const failed = await this.applyPresetObject(remaining[next]!, next);
+        sidebars.presets = remaining;
+        sidebars.active = next;
+        this.livePreset = failed.length === 0 ? next : null;
         sidebars.recent = [next, ...this.recentPresetNames.filter((item) => item !== next && item !== name)];
         await this.persist();
         this.onChange();
@@ -691,7 +759,8 @@ export class SidebarManager {
           else delete latest.recent;
         }
         this.bindings = previousBindings;
-        await this.restoreLivePreset(previousRaw.raw, previousRaw.bindings);
+        const restored = await this.restoreLivePreset(previousRaw.raw, previousRaw.bindings);
+        this.livePreset = restored ? previousLivePreset : null;
         reportError(`Failed to delete sidebar preset "${name}".`, "sidebar", "delete failed", { name, error: String(err) });
         this.onChange();
         return false;
@@ -728,6 +797,8 @@ export class SidebarManager {
       if (!sidebars) return;
       const snapshot = deepClone(sidebars);
       const previousBindings = this.bindings;
+      const previousLivePreset = this.livePreset;
+      this.clearSaveTimer();
       const previousRaw = this.captureCurrent();
       const preset = sidebars.presets[sidebars.active];
       if (!preset) return;
@@ -736,7 +807,8 @@ export class SidebarManager {
       preset.surfaces[side] = appendSidebarPane(preset.surfaces[side], type);
       state.sidebarSideRecency = [side, ...this.getOrderedSides().filter((item) => item !== side)];
       try {
-        await this.applyPresetObject(preset, sidebars.active);
+        const failed = await this.applyPresetObject(preset, sidebars.active);
+        this.livePreset = failed.length === 0 ? sidebars.active : null;
         this.touchPaneRecent(type);
         await this.persist();
         await this.host.revealSidebarPane(type, this.getOrderedSides());
@@ -752,7 +824,8 @@ export class SidebarManager {
         if (previousSideRecency) state.sidebarSideRecency = previousSideRecency;
         else delete state.sidebarSideRecency;
         this.bindings = previousBindings;
-        await this.restoreLivePreset(previousRaw.raw, previousRaw.bindings);
+        const restored = await this.restoreLivePreset(previousRaw.raw, previousRaw.bindings);
+        this.livePreset = restored ? previousLivePreset : null;
         reportError(`Failed to add sidebar pane "${type}".`, "sidebar", "add pane failed", { side, type, error: String(err) });
         this.onChange();
       }
@@ -808,7 +881,8 @@ export class SidebarManager {
         await this.persist().catch(() => undefined);
         return true;
       }
-      await this.applyPresetObject(preset, presetName);
+      const failed = await this.applyPresetObject(preset, presetName);
+      this.livePreset = failed.length === 0 ? presetName : null;
       const revealed = await this.host.revealSidebarPane(viewType, sides);
       if (revealed) {
         this.touchPaneRecent(viewType);

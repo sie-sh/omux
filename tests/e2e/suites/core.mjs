@@ -871,4 +871,86 @@ export async function run(ctx) {
     const errors = await actionEval("state.readErrors", `const p=app.plugins.plugins.omux; return JSON.parse(p.getErrorBundle()).entries.filter(e=>e.level==="error");`);
     assert.deepEqual(errors, []);
   });
+
+  await time("sidebar: failed switch keeps active preset and target layout", async () => {
+    const result = await actionEval("sidebar.failedSelect", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const original = p.sidebars.activePresetName;
+      const target = p.sidebars.presetNames.find((name) => name !== original);
+      const targetBefore = JSON.stringify(p.state.sidebars.presets[target]);
+      const host = p.host;
+      const realApply = host.applySidebarPreset.bind(host);
+      let calls = 0;
+      host.applySidebarPreset = async (...args) => {
+        calls += 1;
+        const applied = await realApply(...args);
+        if (calls === 1) throw new Error("injected apply failure");
+        return applied;
+      };
+      let ok = true;
+      try {
+        ok = await p.sidebars.select(target);
+      } finally {
+        host.applySidebarPreset = realApply;
+      }
+      await wait(600);
+      const saved = JSON.parse(await app.vault.adapter.read(".obsidian/plugins/omux/data.json"));
+      return {
+        ok,
+        original,
+        target,
+        activeInMemory: p.sidebars.activePresetName,
+        activeSaved: saved.sidebars?.active,
+        targetUnchangedMemory: JSON.stringify(p.state.sidebars.presets[target]) === targetBefore,
+        targetUnchangedSaved: JSON.stringify(saved.sidebars?.presets?.[target]) === targetBefore,
+      };
+    `);
+    assert.equal(result.ok, false);
+    assert.equal(result.activeInMemory, result.original);
+    assert.equal(result.activeSaved, result.original);
+    assert.equal(result.targetUnchangedMemory, true);
+    assert.equal(result.targetUnchangedSaved, true);
+  });
+
+  await time("sidebar: partial failed switch preserves target preset", async () => {
+    const result = await actionEval("sidebar.partialFailedSelect", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const original = p.sidebars.activePresetName;
+      const target = p.sidebars.presetNames.find((name) => name !== original);
+      const targetBefore = JSON.stringify(p.state.sidebars.presets[target]);
+      const host = p.host;
+      const originalApply = host.applySidebarPreset;
+      const liveBindings = {
+        left: new Map(p.sidebars.bindings.left),
+        right: new Map(p.sidebars.bindings.right),
+      };
+      host.applySidebarPreset = async () => ({
+        bindings: liveBindings,
+        failedViewTypes: ["injected-missing-view"],
+      });
+      let ok = false;
+      try {
+        ok = await p.sidebars.select(target);
+      } finally {
+        host.applySidebarPreset = originalApply;
+      }
+      await wait(180);
+      app.workspace.trigger("layout-change");
+      await wait(350);
+      const saved = JSON.parse(await app.vault.adapter.read(".obsidian/plugins/omux/data.json"));
+      const result = {
+        ok,
+        activeAfter: p.sidebars.activePresetName,
+        targetUnchangedMemory: JSON.stringify(p.state.sidebars.presets[target]) === targetBefore,
+        targetUnchangedSaved: JSON.stringify(saved.sidebars?.presets?.[target]) === targetBefore,
+      };
+      await p.sidebars.select(original);
+      return result;
+    `);
+    assert.equal(result.ok, true);
+    assert.equal(result.targetUnchangedMemory, true);
+    assert.equal(result.targetUnchangedSaved, true);
+  });
 }

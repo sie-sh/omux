@@ -216,6 +216,7 @@ Shared operation coordinator:
 - Application failure: show toast, restore the pre-apply snapshot, and abort the operation.
 - Persistence failure (e.g. disk full): show toast and restore the original pre-apply state.
 - Missing view creator: skip the failed leaf, continue applying, and toast the failed view-type IDs. Abort/restore only when the apply cannot continue structurally.
+- Active preset changes only after sidebar apply succeeds; layout autosave and unload capture are skipped while the live panels are not associated with the active preset, so a failed/partial preset load cannot overwrite the stored target preset. Partial applies keep autosave suppressed until a complete apply succeeds.
 - No incremental step rollback: keep one pre-apply snapshot; abort the whole apply and restore/re-apply the previous preset/state.
 - Never write an unverified layout to native `.obsidian/workspaces.json`.
 
