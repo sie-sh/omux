@@ -139,6 +139,43 @@ export async function run(ctx) {
     await sleep(150);
   });
 
+  await time("panes: built-in available and preset rows resolve icons", async () => {
+    const result = await actionEval("panes.icons", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const builtin = ["file-explorer", "search", "bookmarks", "backlink", "outgoing-link", "tag", "all-properties", "outline", "file-properties", "graph", "localgraph"];
+      const available = p.sidebars.getAvailablePanes();
+      const present = builtin.filter((type) => available.some((pane) => pane.type === type));
+      const missing = present.filter((type) => !available.find((pane) => pane.type === type)?.icon);
+      p.openPanesPicker();
+      await wait(90);
+      const paneModal = Array.from(document.querySelectorAll(".modal-container")).at(-1);
+      const rows = Array.from(paneModal?.querySelectorAll(".omux-pane-row") ?? []);
+      const missingRowIcons = rows.filter((el) => !el.querySelector(".omux-go-icon svg")).length;
+      p.openSidebarPicker();
+      await wait(90);
+      const presetModal = Array.from(document.querySelectorAll(".modal-container")).at(-1);
+      const presetRows = Array.from(presetModal?.querySelectorAll(".omux-go-sidebar-pane") ?? []);
+      const presetIcons = presetRows.map((row) => row.querySelector(".omux-go-icon svg"));
+      return {
+        present,
+        missing,
+        rowCount: rows.length,
+        missingRowIcons,
+        presetPaneRows: presetRows.length,
+        presetMissingIcons: presetIcons.filter((svg) => !svg).length,
+        presetGenericIcons: presetIcons.filter((svg) => svg?.classList.contains("lucide-square-dashed")).length,
+      };
+    `);
+    assert.ok(result.present.length >= 6, `present: ${JSON.stringify(result.present)}`);
+    assert.deepEqual(result.missing, []);
+    assert.ok(result.rowCount > 0);
+    assert.equal(result.missingRowIcons, 0);
+    assert.ok(result.presetPaneRows > 0);
+    assert.equal(result.presetMissingIcons, 0);
+    assert.equal(result.presetGenericIcons, 0);
+  });
+
   await time("hud: revolver animation on first and repeat cycles", async () => {
     const result = await actionEval("hud.cycle", `
       const p = app.plugins.plugins.omux;

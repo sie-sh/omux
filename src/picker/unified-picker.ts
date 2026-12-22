@@ -1,7 +1,7 @@
 import { FuzzyMatch, FuzzySuggestModal, Platform, setIcon } from "obsidian";
 import type OmuxPlugin from "../main";
 import type { PaneOption, SidebarPreset } from "../types";
-import { collectSidebarViewTypes, paneLabel } from "../core/sidebars";
+import { collectSidebarViewTypes, paneIcon, paneLabel } from "../core/sidebars";
 import {
   ACTIONS,
   ACTION_GROUP_HEADINGS,
@@ -455,7 +455,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       items.push({
         kind: "pane",
         label: visual?.label ?? paneLabel(viewType),
-        icon: visual?.icon,
+        icon: visual?.icon ?? paneIcon(viewType),
         presetName: name,
         viewType,
         indent: 1,

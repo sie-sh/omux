@@ -32,6 +32,25 @@ const BUILTIN_VIEW_TYPES: Record<string, true> = {
   webviewer: true,
 };
 
+const BUILTIN_PANE_ICONS: Record<string, string> = {
+  "file-explorer": "lucide-folder-closed",
+  search: "lucide-search",
+  bookmarks: "lucide-bookmark",
+  backlink: "links-coming-in",
+  "outgoing-link": "links-going-out",
+  tag: "lucide-tags",
+  "all-properties": "lucide-archive",
+  outline: "lucide-list",
+  "file-properties": "lucide-info",
+  graph: "lucide-git-fork",
+  localgraph: "lucide-git-fork",
+  "daily-notes": "lucide-calendar",
+};
+
+export function paneIcon(type: string): string | undefined {
+  return BUILTIN_PANE_ICONS[type];
+}
+
 const FALLBACK_PANES = [
   "file-explorer",
   "search",
@@ -183,7 +202,8 @@ export function discoverPanes(registry?: ViewRegistryLike): PaneOption[] {
   const options: PaneOption[] = [];
   for (const type of types) {
     if (BUILTIN_VIEW_TYPES[type] || extensionTypes.has(type)) continue;
-    options.push({ type, label: paneLabel(type) });
+    const icon = paneIcon(type);
+    options.push({ type, label: paneLabel(type), ...(icon ? { icon } : {}) });
   }
   return options.sort((a, b) => a.label.localeCompare(b.label));
 }
