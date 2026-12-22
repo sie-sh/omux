@@ -1,6 +1,6 @@
 import { App, PluginSettingTab, type SettingDefinitionItem } from "obsidian";
-import type OmuxPlugin from "./main";
-import { createSettingsSchema, type SettingsSchema } from "./ui/settings-schema";
+import type OmuxPlugin from "../main";
+import { createSettingsSchema, type SettingsSchema } from "./schema";
 
 export class OmuxSettingTab extends PluginSettingTab {
   plugin: OmuxPlugin;

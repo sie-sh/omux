@@ -9,7 +9,7 @@ import type {
 import { hasOwn } from "./utils";
 import { canonicalizeSidebarPreset } from "./sidebars";
 import { canonicalizeWorkspaceItem } from "./workspaces";
-import { defaultOmuxSettings, normalizeSettings } from "./settings";
+import { defaultOmuxSettings, normalizeSettings } from "../settings/model";
 
 export { defaultOmuxSettings };
 export const OMUX_DATA_VERSION = 3;

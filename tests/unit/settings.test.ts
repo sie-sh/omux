@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { defaultOmuxSettings, normalizeSettings } from "../../src/core/settings";
+import { defaultOmuxSettings, normalizeSettings } from "../../src/settings/model";
 
 describe("settings normalization", () => {
   test("fills defaults and maps legacy keys", () => {
