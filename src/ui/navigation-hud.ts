@@ -21,6 +21,7 @@ export class NavigationHud {
   private swapGhost: HTMLElement | null = null;
   private swapRow: HTMLElement | null = null;
   private swapEnteringRow: HTMLElement | null = null;
+  private swapOrderLayer: HTMLElement | null = null;
   private swapTimer: number | null = null;
   private timer: number | null = null;
   private exitTimer: number | null = null;
@@ -49,6 +50,9 @@ export class NavigationHud {
     }
     this.swapGhost?.remove();
     this.swapGhost = null;
+    this.swapOrderLayer?.remove();
+    this.swapOrderLayer = null;
+    this.el?.classList.remove("is-swapping");
     if (this.swapRow) {
       this.swapRow.style.visibility = "";
       this.swapRow = null;
@@ -298,11 +302,17 @@ export class NavigationHud {
     if (!text) return;
     track.classList.remove("is-animating");
     track.style.transform = "";
+    const viewport = this.viewportEl;
+    if (!viewport) return;
     const trackRect = track.getBoundingClientRect();
+    const viewportRect = viewport.getBoundingClientRect();
     const targetRect = target.getBoundingClientRect();
     const originRect = origin.getBoundingClientRect();
+    const enteringRect = entering.getBoundingClientRect();
+    const current = this.currentRow;
+    const currentRect = current?.getBoundingClientRect();
     const rowHeight = targetRect.height || this.currentRow?.offsetHeight || 24;
-    const viewportHeight = track.parentElement?.getBoundingClientRect().height || trackRect.height || rowHeight * 3;
+    const viewportHeight = viewportRect.height || trackRect.height || rowHeight * 3;
     const targetOffset = targetRect.top - trackRect.top;
     const originOffset = originRect.top - trackRect.top;
     const ghost = target.cloneNode(true) as HTMLElement;
@@ -317,7 +327,7 @@ export class NavigationHud {
     ghost.style.transform = "translateY(0)";
     this.swapGhost = ghost;
     this.swapRow = target;
-    const enterOffset = entering.getBoundingClientRect().top - trackRect.top;
+    const enterOffset = enteringRect.top - trackRect.top;
     const enterStart = direction === 1 ? viewportHeight - enterOffset : -rowHeight - enterOffset;
     entering.classList.remove("is-swap-entering");
     entering.style.transform = `translateY(${enterStart}px)`;
@@ -325,14 +335,51 @@ export class NavigationHud {
     entering.classList.add("is-swap-entering");
     entering.style.transform = "translateY(0)";
     this.swapEnteringRow = entering;
+
+    const orders = document.createElement("div");
+    orders.className = "omux-navigation-hud-orders";
+    this.swapOrderLayer = orders;
+    viewport.appendChild(orders);
+    this.el?.classList.add("is-swapping");
+    const addOrder = (row: HTMLElement | null, top: number, height: number): HTMLElement | null => {
+      const orderText = row?.querySelector(".omux-navigation-hud-order")?.textContent ?? "";
+      if (!orderText) return null;
+      const span = document.createElement("span");
+      span.className = "omux-navigation-hud-order omux-navigation-hud-order-overlay";
+      span.textContent = orderText;
+      span.style.top = `${top}px`;
+      span.style.height = `${Math.max(1, height)}px`;
+      orders.appendChild(span);
+      return span;
+    };
+    addOrder(current, (currentRect?.top ?? viewportRect.top) - viewportRect.top, currentRect?.height ?? rowHeight);
+    const ghostNumber = addOrder(target, targetRect.top - viewportRect.top, targetRect.height || rowHeight);
+    if (ghostNumber) {
+      ghostNumber.classList.add("is-ghost");
+      ghostNumber.style.transform = `translateY(${originOffset - targetOffset}px)`;
+    }
+    const enteringNumber = addOrder(entering, enteringRect.top - viewportRect.top, enteringRect.height || rowHeight);
+    if (enteringNumber) {
+      enteringNumber.classList.add("is-entering");
+      enteringNumber.style.transform = `translateY(${enterStart}px)`;
+    }
+    void orders.offsetWidth;
+    if (ghostNumber) ghostNumber.style.transform = "translateY(0)";
+    if (enteringNumber) enteringNumber.style.transform = "translateY(0)";
+
     this.swapTimer = window.setTimeout(() => {
       this.swapTimer = null;
       const row = this.swapRow;
       const moving = this.swapGhost;
       const enteringRow = this.swapEnteringRow;
+      const orderLayer = this.swapOrderLayer;
       this.swapGhost = null;
       this.swapRow = null;
+      this.swapEnteringRow = null;
+      this.swapOrderLayer = null;
       moving?.remove();
+      orderLayer?.remove();
+      this.el?.classList.remove("is-swapping");
       if (row) row.style.visibility = "";
       if (enteringRow) enteringRow.style.transform = "";
     }, 320);

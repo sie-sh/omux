@@ -278,6 +278,38 @@ export async function run(ctx) {
     assert.equal(result.visualTypes.includes("markdown"), false);
   });
 
+  await time("tabs: captures non-file view icons in tab picker", async () => {
+    const result = await actionEval("tabs.icons", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const original = p.workspaces.activeName;
+      const file = await app.vault.create("omux-icon-canvas.canvas", JSON.stringify({ nodes: [], edges: [] }));
+      const leaf = app.workspace.getLeaf(false);
+      await leaf.openFile(file, { active: true });
+      await wait(500);
+      const liveIcon = leaf.view?.getIcon?.() ?? "";
+      const entries = p.workspaces.getTabEntries(p.workspaces.activeName);
+      const entry = entries.find((candidate) => candidate.tab.title.includes("omux-icon-canvas"));
+      const capturedIcon = entry?.tab.icon ?? "";
+      p.openTabsPicker();
+      await wait(90);
+      const modal = Array.from(document.querySelectorAll(".modal-container")).at(-1);
+      const row = Array.from(modal?.querySelectorAll(".suggestion-item.omux-go-tab") ?? [])
+        .find((el) => (el.textContent ?? "").includes("omux-icon-canvas"));
+      const svg = row?.querySelector(".omux-go-icon svg");
+      const rowIconClass = svg?.getAttribute("class") ?? "";
+      modal?.querySelector(".modal-close-button")?.click();
+      await wait(80);
+      if (entry?.id) await p.workspaces.closeTab(original, entry.id);
+      if (app.vault.getAbstractFileByPath("omux-icon-canvas.canvas")) await app.vault.delete(file);
+      if (p.workspaces.activeName !== original) await p.workspaces.load(original);
+      return { liveIcon, capturedIcon, rowIconClass };
+    `);
+    assert.ok(result.liveIcon.length > 0 && result.liveIcon !== "lucide-file", `live icon: ${result.liveIcon}`);
+    assert.equal(result.capturedIcon, result.liveIcon);
+    assert.ok(result.rowIconClass.includes(result.liveIcon), `render icon class: ${result.rowIconClass}`);
+  });
+
   await time("hud: revolver animation on first and repeat cycles", async () => {
     const result = await actionEval("hud.cycle", `
       const p = app.plugins.plugins.omux;
@@ -353,10 +385,23 @@ export async function run(ctx) {
       const hudStyle = hud ? getComputedStyle(hud) : null;
       const ghostStyle = ghost ? getComputedStyle(ghost) : null;
       const enteringStyle = entering ? getComputedStyle(entering) : null;
+      const overlays = Array.from(hud?.querySelectorAll(".omux-navigation-hud-order-overlay") ?? []);
+      const overlayLayer = hud?.querySelector(".omux-navigation-hud-orders");
+      const overlayLayerStyle = overlayLayer ? getComputedStyle(overlayLayer) : null;
+      const currentRowOrder = current?.querySelector(".omux-navigation-hud-order");
+      const currentRowOrderStyle = currentRowOrder ? getComputedStyle(currentRowOrder) : null;
+      const ghostOrderStyle = ghost?.querySelector(".omux-navigation-hud-order")
+        ? getComputedStyle(ghost.querySelector(".omux-navigation-hud-order"))
+        : null;
+      const ghostOverlay = overlays.find((el) => el.classList.contains("is-ghost"));
+      const enteringOverlay = overlays.find((el) => el.classList.contains("is-entering"));
+      const ghostOverlayStyle = ghostOverlay ? getComputedStyle(ghostOverlay) : null;
+      const enteringOverlayStyle = enteringOverlay ? getComputedStyle(enteringOverlay) : null;
       const tokens = {
         titleColor: titleStyle?.color === probeStyle.color,
         titleSize: titleStyle?.fontSize === probeStyle.fontSize,
         currentBackground: currentStyle?.backgroundColor === hudStyle?.backgroundColor,
+        currentZ: currentStyle?.zIndex ?? "",
         currentAboveGhost: Number(currentStyle?.zIndex ?? 0) > Number(ghostStyle?.zIndex ?? 0),
         enteringSameGray: enteringStyle?.color === currentStyle?.color,
         enteringDimmed: enteringStyle?.opacity === "0.6",
@@ -372,13 +417,27 @@ export async function run(ctx) {
         ghostTransition: ghostStyle?.transitionProperty ?? "",
         enteringTransition: enteringStyle?.transitionProperty ?? "",
         enteringClass: !!entering?.classList.contains("is-swap-entering"),
+        enteringOrder: orderOf(entering),
         trackAnimating: !!hud?.querySelector(".omux-navigation-hud-track")?.classList.contains("is-animating"),
         previousHidden: previous?.style.visibility ?? "",
+        overlayCount: overlays.length,
+        overlayTexts: overlays.map((el) => el.textContent ?? ""),
+        overlayZ: overlayLayerStyle?.zIndex ?? "",
+        currentRowOrderHidden: currentRowOrderStyle?.visibility === "hidden",
+        ghostRowOrderHidden: ghostOrderStyle?.visibility === "hidden",
+        ghostOverlayTransition: ghostOverlayStyle?.transitionProperty ?? "",
+        enteringOverlayTransition: enteringOverlayStyle?.transitionProperty ?? "",
         targetName: names[1],
       };
       await wait(360);
       const after = {
         ghostGone: !hud?.querySelector(".omux-navigation-hud-swap-ghost"),
+        overlaysGone: !hud?.querySelector(".omux-navigation-hud-order-overlay"),
+        swapLayerGone: !hud?.querySelector(".omux-navigation-hud-orders"),
+        swappingClass: !!hud?.classList.contains("is-swapping"),
+        currentRowOrderVisible: current?.querySelector(".omux-navigation-hud-order")
+          ? getComputedStyle(current.querySelector(".omux-navigation-hud-order")).visibility === "visible"
+          : false,
         previousVisible: previous?.style.visibility ?? "",
         enteringClassRetained: !!entering?.classList.contains("is-swap-entering"),
         enteringDimmed: entering ? getComputedStyle(entering).opacity === "0.6" : false,
@@ -400,6 +459,19 @@ export async function run(ctx) {
     assert.equal(result.immediate.enteringClass, true);
     assert.equal(result.immediate.trackAnimating, false);
     assert.equal(result.immediate.previousHidden, "hidden");
+    assert.equal(result.immediate.overlayCount, 3);
+    assert.ok(result.immediate.overlayTexts.includes(result.immediate.currentOrder));
+    assert.ok(result.immediate.overlayTexts.includes(result.immediate.previousOrder));
+    assert.ok(result.immediate.overlayTexts.includes(result.immediate.enteringOrder));
+    assert.ok(Number(result.immediate.overlayZ) > Number(result.tokens.currentZ ?? 0), "overlay should sit above rows");
+    assert.equal(result.immediate.currentRowOrderHidden, true);
+    assert.equal(result.immediate.ghostRowOrderHidden, true);
+    assert.ok(result.immediate.ghostOverlayTransition.includes("transform"));
+    assert.ok(result.immediate.enteringOverlayTransition.includes("transform"));
+    assert.equal(result.after.overlaysGone, true);
+    assert.equal(result.after.swapLayerGone, true);
+    assert.equal(result.after.swappingClass, false);
+    assert.equal(result.after.currentRowOrderVisible, true);
     assert.equal(result.after.ghostGone, true);
     assert.equal(result.after.previousVisible, "");
     assert.equal(result.after.enteringClassRetained, true);

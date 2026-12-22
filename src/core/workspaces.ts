@@ -93,7 +93,12 @@ export function collectWorkspaceTabEntries(tree: TreeNode | null | undefined): W
     if (!title) title = leaf.viewType;
     const stacked = parentTabs?.stacked === true;
     out.push({
-      tab: stacked ? { title, type: leaf.viewType, stacked: true } : { title, type: leaf.viewType },
+      tab: {
+        title,
+        type: leaf.viewType,
+        ...(leaf.icon ? { icon: leaf.icon } : {}),
+        ...(stacked ? { stacked: true } : {}),
+      },
       id: leaf.id,
     });
   });

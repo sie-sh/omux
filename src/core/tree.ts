@@ -136,6 +136,13 @@ function parseNode(raw: unknown, sidebar: boolean): TreeNode | null {
         : typeof stateObj?.type === "string"
           ? stateObj.type
           : "empty";
+    const icon = typeof src.icon === "string" && src.icon
+      ? src.icon
+      : typeof stateObj?.icon === "string" && stateObj.icon
+        ? stateObj.icon
+        : typeof normalizedViewState?.icon === "string" && normalizedViewState.icon
+          ? normalizedViewState.icon
+          : undefined;
     if (sidebar) {
       return {
         type: "leaf",
@@ -154,6 +161,7 @@ function parseNode(raw: unknown, sidebar: boolean): TreeNode | null {
       viewType,
       viewState,
     };
+    if (icon) leaf.icon = icon;
     if (src.pinned === true || stateObj?.pinned === true) leaf.pinned = true;
     return leaf;
   }

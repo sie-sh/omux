@@ -30,6 +30,31 @@ describe("tree canonicalization", () => {
     expect(leaves.every((leaf) => leaf.viewState === undefined)).toBe(true);
   });
 
+  test("preserves serialized leaf icons outside view state", () => {
+    const root = canonicalizeRoot({
+      type: "split",
+      direction: "vertical",
+      children: [{
+        type: "tabs",
+        children: [{
+          type: "leaf",
+          id: "base-leaf",
+          state: {
+            type: "bases",
+            state: { file: "demo.base" },
+            icon: "lucide-layout-list",
+            title: "demo",
+          },
+        }],
+      }],
+    }, { rootDirection: "vertical" });
+    const leaf = collectLeaves(root)[0];
+    expect(leaf?.icon).toBe("lucide-layout-list");
+    expect(leaf?.viewState).toEqual({ type: "bases", state: { file: "demo.base" } });
+    const roundTrip = canonicalizeRoot(root, { rootDirection: "vertical" });
+    expect(collectLeaves(roundTrip)[0]?.icon).toBe("lucide-layout-list");
+  });
+
   test("clamps currentTab and strips invalid values", () => {
     const root = canonicalizeRoot({
       type: "split",

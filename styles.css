@@ -45,6 +45,19 @@
 
 .omux-navigation-hud-viewport {
   overflow: hidden;
+  position: relative;
+}
+
+.omux-navigation-hud-orders {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.omux-navigation-hud.is-swapping .omux-navigation-hud-row .omux-navigation-hud-order,
+.omux-navigation-hud.is-swapping .omux-navigation-hud-swap-ghost .omux-navigation-hud-order {
+  visibility: hidden;
 }
 
 .omux-navigation-hud-sizer {
@@ -131,6 +144,20 @@
   color: var(--text-faint);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
+}
+
+.omux-navigation-hud-order-overlay {
+  display: flex;
+  align-items: center;
+  will-change: transform;
+}
+
+.omux-navigation-hud-order-overlay.is-ghost {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.omux-navigation-hud-order-overlay.is-entering {
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .omux-navigation-hud-row.is-exited {

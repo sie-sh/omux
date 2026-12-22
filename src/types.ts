@@ -12,6 +12,7 @@ export interface TreeLeafNode {
   viewType: string;
   /** Obsidian serialized view state ({ type, state }); workspace leaves only. */
   viewState?: Record<string, unknown>;
+  icon?: string;
   pinned?: boolean;
 }
 
@@ -101,6 +102,7 @@ export interface OmuxData {
 export interface WorkspaceTab {
   title: string;
   type: string;
+  icon?: string;
   stacked?: boolean;
 }
 

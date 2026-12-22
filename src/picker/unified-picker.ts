@@ -520,7 +520,15 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     items.push({ kind: "workspace", label: name, workspaceName: name, active: name === this.plugin.workspaces.activeName });
     if (!includeTabs) return;
     this.plugin.workspaces.getTabEntries(name).forEach((entry, tabIndex) => {
-      items.push({ kind: "tab", label: entry.tab.title, workspaceName: name, tabIndex, tabId: entry.id, indent: 1 });
+      items.push({
+        kind: "tab",
+        label: entry.tab.title,
+        icon: entry.tab.icon ?? this.plugin.sidebars.getPaneVisuals()[entry.tab.type]?.icon,
+        workspaceName: name,
+        tabIndex,
+        tabId: entry.id,
+        indent: 1,
+      });
     });
   }
 
@@ -612,6 +620,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       const items = this.plugin.workspaces.getTabEntries(name).map((entry, tabIndex) => ({
         kind: "tab" as const,
         label: entry.tab.title,
+        icon: entry.tab.icon ?? this.plugin.sidebars.getPaneVisuals()[entry.tab.type]?.icon,
         workspaceName: name,
         tabIndex,
         tabId: entry.id,
@@ -846,7 +855,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       el.addClass("omux-go-row", "omux-go-tab");
       el.style.paddingLeft = `${8 + (item.indent ?? 1) * 18}px`;
       const icon = el.createSpan({ cls: "omux-go-icon" });
-      setIcon(icon, "lucide-file");
+      setIcon(icon, item.icon ?? "lucide-file");
       el.createSpan({ cls: "omux-go-label", text: item.label });
       this.appendCloseButton(el, `Close tab ${item.label}`, () => this.closeTabItem(item));
       return;
