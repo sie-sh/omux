@@ -69,6 +69,19 @@ interface ChooserLike<T> {
   setSelectedItem?(index: number, evt: unknown): void;
 }
 
+interface PickerHint {
+  command: string;
+  purpose: string;
+}
+
+interface PickerAvailableActions {
+  sort: boolean;
+  swap: boolean;
+  rename: boolean;
+  delete: boolean;
+  newPane: boolean;
+}
+
 interface PickerInternals {
   updateSuggestions?: () => void;
   chooser?: ChooserLike<PickItem>;
@@ -99,6 +112,9 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   private symbolsEl: HTMLElement | null = null;
   private inputListener: (() => void) | null = null;
   private keyListener: ((evt: KeyboardEvent) => void) | null = null;
+  private pointerListener: (() => void) | null = null;
+  private selectionSyncTimer: number | null = null;
+  private instructionSignature = "";
   private readyUnsubscribe: (() => void) | null = null;
 
   constructor(private plugin: OmuxPlugin, options: UnifiedPickerOptions = {}) {
@@ -124,8 +140,10 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   }
 
   private runKeybindAction(action: PickerKeybindAction): void {
+    const available = this.availableActions(this.getSelectedItem(), this.currentMode());
     switch (action) {
       case "sort": {
+        if (!available.sort) return;
         const selected = this.getSelectedItem();
         this.sortMode = this.sortMode === "tree"
           ? "alphabetical"
@@ -137,16 +155,16 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
         return;
       }
       case "rename":
-        this.renameSelected();
+        if (available.rename) this.renameSelected();
         return;
       case "delete":
-        this.deleteSelected();
+        if (available.delete) this.deleteSelected();
         return;
       case "swapNext":
-        this.swapSelected(1);
+        if (available.swap) this.swapSelected(1);
         return;
       case "swapPrevious":
-        this.swapSelected(-1);
+        if (available.swap) this.swapSelected(-1);
         return;
     }
   }
@@ -169,11 +187,20 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       this.breadcrumbPathEl = path;
       this.symbolsEl = symbols;
     }
-    this.inputListener = () => this.handleInput();
-    this.keyListener = (evt) => this.handleKeyDown(evt);
+    this.inputListener = () => {
+      this.handleInput();
+      this.scheduleInstructionUpdate();
+    };
+    this.keyListener = (evt) => {
+      this.handleKeyDown(evt);
+      this.scheduleInstructionUpdate();
+    };
+    this.pointerListener = () => this.scheduleInstructionUpdate();
     this.inputEl.addEventListener("input", this.inputListener);
     this.inputEl.addEventListener("keydown", this.keyListener, true);
+    this.modalEl.addEventListener("mousemove", this.pointerListener, true);
     this.updateModeUi();
+    this.scheduleInstructionUpdate();
     if (!this.plugin.isReady()) {
       this.readyUnsubscribe = this.plugin.onReady(() => {
         this.readyUnsubscribe = null;
@@ -189,8 +216,15 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     this.readyUnsubscribe = null;
     if (this.inputEl && this.inputListener) this.inputEl.removeEventListener("input", this.inputListener);
     if (this.inputEl && this.keyListener) this.inputEl.removeEventListener("keydown", this.keyListener, true);
+    if (this.pointerListener) this.modalEl.removeEventListener("mousemove", this.pointerListener, true);
+    if (this.selectionSyncTimer !== null) {
+      window.clearTimeout(this.selectionSyncTimer);
+      this.selectionSyncTimer = null;
+    }
     this.inputListener = null;
     this.keyListener = null;
+    this.pointerListener = null;
+    this.instructionSignature = "";
     this.breadcrumbPathEl?.parentElement?.remove();
     this.breadcrumbPathEl = null;
     this.symbolsEl = null;
@@ -364,60 +398,92 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     return `${up} / ${down}`;
   }
 
+  private availableActions(item: PickItem | undefined, mode: "base" | PickerModeKey): PickerAvailableActions {
+    const none: PickerAvailableActions = { sort: false, swap: false, rename: false, delete: false, newPane: false };
+    if (!item || this.moveTab) return none;
+    const all = { sort: true, swap: true, rename: true, delete: true, newPane: false };
+    switch (mode) {
+      case "actions":
+        return none;
+      case "panes":
+        return item.kind === "availablePane" ? { ...none, swap: true, newPane: true } : none;
+      case "tabs":
+        return item.kind === "tab" ? { ...none, sort: true, swap: true, delete: true } : none;
+      case "workspace":
+      case "spaces":
+        if (item.kind === "workspace") return all;
+        if (item.kind === "tab" && mode === "workspace") {
+          return { ...none, sort: true, swap: true, delete: true };
+        }
+        return none;
+      case "sidebar":
+      case "presets":
+        return item.kind === "preset" ? all : none;
+      case "base":
+        if (item.kind === "workspace" || item.kind === "preset") return all;
+        if (item.kind === "tab") return { ...none, sort: true, swap: true, delete: true };
+        return none;
+      default:
+        return none;
+    }
+  }
+
+  private primaryHint(item: PickItem | undefined, mode: "base" | PickerModeKey): PickerHint {
+    if (this.moveTab && (mode === "workspace" || mode === "spaces")) {
+      return { command: "↵", purpose: "move tab" };
+    }
+    if (mode === "actions") return { command: "↵", purpose: "run action" };
+    if (mode === "panes") return { command: "↵", purpose: "add pane" };
+    switch (item?.kind) {
+      case "action":
+        return { command: "↵", purpose: "run action" };
+      case "availablePane":
+        return { command: "↵", purpose: "add pane" };
+      case "pane":
+        return { command: "↵", purpose: "open pane" };
+      case "tab":
+        return { command: "↵", purpose: mode === "base" ? "open" : "open tab" };
+      case "newWorkspace":
+      case "newPreset":
+      case "createWorkspace":
+      case "createPreset":
+        return { command: "↵", purpose: "create" };
+      default:
+        if (mode === "workspace" || mode === "spaces" || mode === "sidebar" || mode === "presets") {
+          return { command: "↵", purpose: "switch or create" };
+        }
+        return { command: "↵", purpose: "open" };
+    }
+  }
+
   private updateInstructions(): void {
     const mode = this.currentMode();
-    const sortHint = this.keybindHint("sort");
-    const swapHint = this.swapHint();
-    const renameHint = this.keybindHint("rename");
-    const deleteHint = this.keybindHint("delete");
-    if (mode === "base") {
-      this.setInstructions([
-        { command: "↵", purpose: "open" },
-        { command: sortHint, purpose: `sort: ${this.sortMode}` },
-        { command: swapHint, purpose: "swap" },
-        { command: renameHint, purpose: "rename" },
-        { command: deleteHint, purpose: "delete" },
-        { command: "esc", purpose: "cancel" },
-      ]);
-      return;
+    const item = this.getSelectedItem();
+    const available = this.availableActions(item, mode);
+    const instructions: PickerHint[] = [this.primaryHint(item, mode)];
+    if (available.newPane) instructions.push({ command: "Ctrl+↵", purpose: "new pane" });
+    if (available.sort) instructions.push({ command: this.keybindHint("sort"), purpose: `sort: ${this.sortMode}` });
+    if (available.swap) instructions.push({ command: this.swapHint(), purpose: "swap" });
+    if (available.rename) instructions.push({ command: this.keybindHint("rename"), purpose: "rename" });
+    if (available.delete) {
+      instructions.push({
+        command: this.keybindHint("delete"),
+        purpose: item?.kind === "tab" ? "close tab" : "delete",
+      });
     }
-    if (mode === "panes") {
-      this.setInstructions([
-        { command: "↵", purpose: "add pane" },
-        { command: "Ctrl+↵", purpose: "new pane" },
-        { command: sortHint, purpose: `sort: ${this.sortMode}` },
-        { command: swapHint, purpose: "swap" },
-        { command: "esc", purpose: "cancel" },
-      ]);
-      return;
-    }
-    if (mode === "tabs") {
-      this.setInstructions([
-        { command: "↵", purpose: "open tab" },
-        { command: sortHint, purpose: `sort: ${this.sortMode}` },
-        { command: swapHint, purpose: "swap" },
-        { command: deleteHint, purpose: "close tab" },
-        { command: "esc", purpose: "cancel" },
-      ]);
-      return;
-    }
-    const management = !this.moveTab &&
-      (mode === "workspace" || mode === "spaces" || mode === "sidebar" || mode === "presets");
-    if (management) {
-      this.setInstructions([
-        { command: "↵", purpose: "switch or create" },
-        { command: sortHint, purpose: `sort: ${this.sortMode}` },
-        { command: swapHint, purpose: "swap" },
-        { command: renameHint, purpose: "rename" },
-        { command: deleteHint, purpose: "delete" },
-        { command: "esc", purpose: "cancel" },
-      ]);
-      return;
-    }
-    this.setInstructions([
-      { command: "↵", purpose: mode === "actions" ? "run action" : "open" },
-      { command: "esc", purpose: "cancel" },
-    ]);
+    instructions.push({ command: "esc", purpose: "cancel" });
+    const signature = instructions.map((hint) => `${hint.command}\u0000${hint.purpose}`).join("\u0001");
+    if (signature === this.instructionSignature) return;
+    this.instructionSignature = signature;
+    this.setInstructions(instructions);
+  }
+
+  private scheduleInstructionUpdate(): void {
+    if (this.selectionSyncTimer !== null) return;
+    this.selectionSyncTimer = window.setTimeout(() => {
+      this.selectionSyncTimer = null;
+      this.updateInstructions();
+    }, 0);
   }
 
   private updateModeUi(): void {
@@ -810,14 +876,24 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   private refreshList(selectKey?: string): void {
     const internals = this as unknown as PickerInternals;
     if (typeof internals.updateSuggestions === "function") internals.updateSuggestions.call(this);
-    if (!selectKey) return;
+    if (!selectKey) {
+      this.scheduleInstructionUpdate();
+      return;
+    }
     const chooser = this.getChooser();
     const values = chooser?.values;
-    if (!chooser || !Array.isArray(values)) return;
+    if (!chooser || !Array.isArray(values)) {
+      this.scheduleInstructionUpdate();
+      return;
+    }
     const index = values.findIndex((value) => this.itemKey(value.item) === selectKey);
-    if (index < 0) return;
+    if (index < 0) {
+      this.scheduleInstructionUpdate();
+      return;
+    }
     if (typeof chooser.setSelectedItem === "function") chooser.setSelectedItem(index, null);
     else chooser.selectedItem = index;
+    this.scheduleInstructionUpdate();
   }
 
   private swapSelected(delta: number): void {

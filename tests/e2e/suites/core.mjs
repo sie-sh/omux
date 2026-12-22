@@ -669,6 +669,104 @@ export async function run(ctx) {
     assert.ok(result.tabRows.every((text) => !text.includes("·")), `tab rows should not repeat heading context: ${JSON.stringify(result.tabRows)}`);
   });
 
+  await time("picker: hints and keybind actions follow the selected row type", async () => {
+    const result = await actionEval("picker.dynamicHints", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const activeModal = () => Array.from(document.querySelectorAll(".modal-container")).at(-1);
+      const hints = (modal) => Array.from(modal?.querySelectorAll(".prompt-instructions .prompt-instruction") ?? [])
+        .map((el) => el.querySelector("span:not(.prompt-instruction-command)")?.textContent ?? "");
+      const hover = async (modal, selector) => {
+        const row = modal?.querySelector(selector);
+        row?.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+        await wait(35);
+        return !!row;
+      };
+      const close = async (modal) => {
+        modal?.querySelector(".modal-close-button")?.click();
+        await wait(80);
+      };
+      p.openAllPicker();
+      await wait(90);
+      let modal = activeModal();
+      const workspaceHints = hints(modal);
+      const hasTab = await hover(modal, ".omux-go-tab");
+      const tabHints = hints(modal);
+      const hasAction = await hover(modal, ".omux-action-row");
+      const actionHints = hints(modal);
+      const modalsBeforeRename = document.querySelectorAll(".modal-container").length;
+      const input = modal?.querySelector(".prompt-input");
+      input?.dispatchEvent(new KeyboardEvent("keydown", { key: "r", ctrlKey: true, bubbles: true, cancelable: true }));
+      await wait(35);
+      const renameOpenedFromAction = !!document.querySelector(".omux-name-input") ||
+        document.querySelectorAll(".modal-container").length > modalsBeforeRename;
+      const hasPane = await hover(modal, ".omux-go-sidebar-pane");
+      const paneHints = hints(modal);
+      const hasAvailablePane = await hover(modal, ".omux-pane-row");
+      const availablePaneHints = hints(modal);
+      await close(activeModal());
+      p.openWorkspacePicker();
+      await wait(90);
+      modal = activeModal();
+      const workspaceTabSelected = await hover(modal, ".omux-go-tab");
+      const workspaceTabHints = hints(modal);
+      await close(modal);
+      p.openSidebarPicker();
+      await wait(90);
+      modal = activeModal();
+      const sidebarPaneSelected = await hover(modal, ".omux-go-sidebar-pane");
+      const sidebarPaneHints = hints(modal);
+      await close(modal);
+      p.openPanesPicker();
+      await wait(90);
+      modal = activeModal();
+      const panesHints = hints(modal);
+      await close(modal);
+      for (const extra of Array.from(document.querySelectorAll(".modal-container"))) {
+        extra.querySelector(".modal-close-button")?.click();
+      }
+      return {
+        workspaceHints,
+        hasTab,
+        tabHints,
+        hasAction,
+        actionHints,
+        renameOpenedFromAction,
+        hasPane,
+        paneHints,
+        hasAvailablePane,
+        availablePaneHints,
+        workspaceTabSelected,
+        workspaceTabHints,
+        sidebarPaneSelected,
+        sidebarPaneHints,
+        panesHints,
+      };
+    `);
+    assert.ok(result.workspaceHints.includes("rename"));
+    assert.ok(result.workspaceHints.includes("delete"));
+    assert.ok(result.workspaceHints.includes("swap"));
+    assert.ok(result.workspaceHints.some((hint) => hint.startsWith("sort:")));
+    assert.equal(result.hasTab, true);
+    assert.ok(result.tabHints.includes("swap"));
+    assert.ok(result.tabHints.includes("close tab"));
+    assert.ok(!result.tabHints.includes("rename"), `tab hints: ${JSON.stringify(result.tabHints)}`);
+    assert.equal(result.hasAction, true);
+    assert.deepEqual(result.actionHints, ["run action", "cancel"]);
+    assert.equal(result.renameOpenedFromAction, false);
+    assert.equal(result.hasPane, true);
+    assert.deepEqual(result.paneHints, ["open pane", "cancel"]);
+    assert.equal(result.hasAvailablePane, true);
+    assert.deepEqual(result.availablePaneHints, ["add pane", "cancel"]);
+    assert.equal(result.workspaceTabSelected, true);
+    assert.ok(result.workspaceTabHints.includes("swap"));
+    assert.ok(result.workspaceTabHints.includes("close tab"));
+    assert.ok(!result.workspaceTabHints.includes("rename"));
+    assert.equal(result.sidebarPaneSelected, true);
+    assert.deepEqual(result.sidebarPaneHints, ["open pane", "cancel"]);
+    assert.deepEqual(result.panesHints, ["add pane", "new pane", "swap", "cancel"]);
+  });
+
   await time("actions picker: groups commands by General, Picker, Workspace, Sidebar with indentation", async () => {
     const result = await actionEval("actions.picker", `
       const p = app.plugins.plugins.omux;
