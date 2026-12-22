@@ -32,6 +32,11 @@
   display: flex;
 }
 
+.omux-navigation-hud.is-leaving {
+  opacity: 0;
+  transition: opacity 250ms ease;
+}
+
 .omux-navigation-hud-track {
   display: flex;
   flex-direction: column;

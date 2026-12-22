@@ -16,24 +16,34 @@ export class NavigationHud {
   private currentRow: HTMLElement | null = null;
   private nextRow: HTMLElement | null = null;
   private timer: number | null = null;
+  private exitTimer: number | null = null;
   private lastKind: NavigationHudKind | null = null;
   private lastCurrent: string | null = null;
   private loading = false;
 
   constructor(private app: App) {}
 
-  showLoading(kind: NavigationHudKind): void {
-    const el = this.ensureElement();
+  private clearTimers(): void {
     if (this.timer !== null) {
       window.clearTimeout(this.timer);
       this.timer = null;
     }
+    if (this.exitTimer !== null) {
+      window.clearTimeout(this.exitTimer);
+      this.exitTimer = null;
+    }
+  }
+
+  showLoading(kind: NavigationHudKind): void {
+    const el = this.ensureElement();
+    this.clearTimers();
     this.loading = true;
     this.setRow(this.previousRow, "", false, false);
     this.setRow(this.currentRow, "loading...", true, false);
     this.setRow(this.nextRow, "", false, false);
     el.dataset.kind = kind;
     this.position(el);
+    el.classList.remove("is-leaving");
     el.classList.add("is-visible");
     this.track?.classList.remove("is-animating");
     if (this.track) this.track.style.transform = "";
@@ -73,23 +83,38 @@ export class NavigationHud {
     this.setRow(this.nextRow, next, false, !!next && next === exited);
     el.dataset.kind = state.kind;
     this.position(el);
+    el.classList.remove("is-leaving");
     el.classList.add("is-visible");
+    this.clearTimers();
     animate?.();
     this.lastKind = state.kind;
     this.lastCurrent = state.current;
-    if (this.timer !== null) window.clearTimeout(this.timer);
     this.timer = window.setTimeout(() => {
       this.timer = null;
-      this.hide();
-    }, 400);
+      this.fadeOut();
+    }, 800);
+  }
+
+  private fadeOut(): void {
+    const el = this.el;
+    if (!el?.classList.contains("is-visible")) return;
+    this.track?.classList.remove("is-animating");
+    if (this.track) this.track.style.transform = "";
+    el.classList.add("is-leaving");
+    if (this.exitTimer !== null) window.clearTimeout(this.exitTimer);
+    this.exitTimer = window.setTimeout(() => {
+      this.exitTimer = null;
+      this.finishHide();
+    }, 250);
   }
 
   hide(): void {
-    if (this.timer !== null) {
-      window.clearTimeout(this.timer);
-      this.timer = null;
-    }
-    this.el?.classList.remove("is-visible");
+    this.clearTimers();
+    this.finishHide();
+  }
+
+  private finishHide(): void {
+    this.el?.classList.remove("is-visible", "is-leaving");
     this.track?.classList.remove("is-animating");
     if (this.track) this.track.style.transform = "";
     this.lastKind = null;
