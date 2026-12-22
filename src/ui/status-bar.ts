@@ -37,8 +37,10 @@ export class StatusBarController {
   private minimalText: HTMLElement | null = null;
   private minimal = false;
   private ready = false;
-  private workspaceName = "";
-  private sidebarName = "";
+  private committedWorkspaceName = "";
+  private committedSidebarName = "";
+  private plannedWorkspaceName: string | null = null;
+  private plannedSidebarName: string | null = null;
 
   constructor(private plugin: Plugin, private actions: StatusBarActions) {}
 
@@ -64,14 +66,29 @@ export class StatusBarController {
   }
 
   update(workspaceName: string, sidebarName: string): void {
-    this.workspaceName = workspaceName;
-    this.sidebarName = sidebarName;
+    this.committedWorkspaceName = workspaceName;
+    this.committedSidebarName = sidebarName;
+    if (this.plannedWorkspaceName === workspaceName) this.plannedWorkspaceName = null;
+    if (this.plannedSidebarName === sidebarName) this.plannedSidebarName = null;
+    this.renderText();
+  }
+
+  setPlanned(kind: "workspace" | "sidebar", name: string | null): void {
+    if (kind === "workspace") {
+      if (this.plannedWorkspaceName === name) return;
+      this.plannedWorkspaceName = name;
+    } else {
+      if (this.plannedSidebarName === name) return;
+      this.plannedSidebarName = name;
+    }
     this.renderText();
   }
 
   remove(): void {
     this.teardown();
     this.ready = false;
+    this.plannedWorkspaceName = null;
+    this.plannedSidebarName = null;
   }
 
   private teardown(): void {
@@ -83,11 +100,13 @@ export class StatusBarController {
   }
 
   private renderText(): void {
-    if (this.workspaceText) this.workspaceText.textContent = this.workspaceName || "No space";
-    if (this.sidebarText) this.sidebarText.textContent = this.sidebarName || "No preset";
+    const workspaceName = this.plannedWorkspaceName ?? this.committedWorkspaceName;
+    const sidebarName = this.plannedSidebarName ?? this.committedSidebarName;
+    if (this.workspaceText) this.workspaceText.textContent = workspaceName || "No space";
+    if (this.sidebarText) this.sidebarText.textContent = sidebarName || "No preset";
     if (this.minimalText) {
       this.minimalText.textContent =
-        `${shortStatusName(this.workspaceName, "No space")} · ${shortStatusName(this.sidebarName, "No preset")}`;
+        `${shortStatusName(workspaceName, "No space")} · ${shortStatusName(sidebarName, "No preset")}`;
     }
   }
 

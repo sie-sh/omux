@@ -109,8 +109,21 @@ export default class OmuxPlugin extends Plugin {
     this.host = new ObsidianHost(this.app);
     const host = this.host;
     this.unhookSidebarOpenTracing = host.hookSidebarOpenTracing();
-    this.workspaces = new WorkspaceManager(host, () => this.state, () => this.persistData(), () => this.updateStatusBar());
-    this.sidebars = new SidebarManager(host, () => this.state, () => this.persistData(), () => this.updateStatusBar(), () => this.initialized);
+    this.workspaces = new WorkspaceManager(
+      host,
+      () => this.state,
+      () => this.persistData(),
+      () => this.updateStatusBar(),
+      (name) => this.statusBar?.setPlanned("workspace", name),
+    );
+    this.sidebars = new SidebarManager(
+      host,
+      () => this.state,
+      () => this.persistData(),
+      () => this.updateStatusBar(),
+      () => this.initialized,
+      (name) => this.statusBar?.setPlanned("sidebar", name),
+    );
     this.statusBar = new StatusBarController(this, {
       openAllPicker: () => this.openAllPicker(),
       openWorkspacePicker: () => this.openWorkspacePicker(),
@@ -714,11 +727,15 @@ export default class OmuxPlugin extends Plugin {
     await this.workspaces.cycle(
       delta,
       (info) => {
+        this.statusBar?.setPlanned("workspace", info.target);
         if (this.getNavigationHudEnabled()) {
           this.navigationHud.show({ kind: "workspace", current: info.target, exited: info.exited, names: this.workspaces.names });
         }
       },
-      () => this.navigationHud.hide(),
+      () => {
+        this.statusBar?.setPlanned("workspace", null);
+        this.navigationHud.hide();
+      },
     );
   }
 
@@ -731,11 +748,15 @@ export default class OmuxPlugin extends Plugin {
     await this.sidebars.cycle(
       delta,
       (info) => {
+        this.statusBar?.setPlanned("sidebar", info.target);
         if (this.getNavigationHudEnabled()) {
           this.navigationHud.show({ kind: "sidebar", current: info.target, exited: info.exited, names: this.sidebars.presetNames });
         }
       },
-      () => this.navigationHud.hide(),
+      () => {
+        this.statusBar?.setPlanned("sidebar", null);
+        this.navigationHud.hide();
+      },
     );
   }
 }

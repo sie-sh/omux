@@ -38,6 +38,7 @@ export class WorkspaceManager {
     private getState: () => OmuxData,
     private persist: () => Promise<void>,
     private onChange: () => void,
+    private onActivePlanned?: (name: string | null) => void,
   ) {
     this.cycleQueue = new CycleQueue({
       getNames: () => this.names,
@@ -296,6 +297,7 @@ export class WorkspaceManager {
       this.paneCache.set(from, this.host.captureWorkspacePaneStates(captured.bindings));
     }
     const restoreStates = this.paneCache.get(name);
+    this.onActivePlanned?.(name);
     this.loading = true;
     try {
       const result = await this.host.applyWorkspace(target, this.bindings, restoreStates);
@@ -309,6 +311,7 @@ export class WorkspaceManager {
       await this.persistAndMirror();
       return true;
     } catch (err) {
+      this.onActivePlanned?.(null);
       const latest = this.getState().workspaces;
       if (latest) {
         latest.active = previousActive;
@@ -407,6 +410,7 @@ export class WorkspaceManager {
       this.paneCache.set(previous, this.host.captureWorkspacePaneStates(captured.bindings));
     }
     const item = emptyWorkspaceItem();
+    this.onActivePlanned?.(name);
     this.loading = true;
     try {
       const result = await this.host.applyWorkspace(item, this.bindings);
@@ -420,6 +424,7 @@ export class WorkspaceManager {
       new Notice(`Created workspace "${name}"`);
       return true;
     } catch (err) {
+      this.onActivePlanned?.(null);
       const latest = this.getState().workspaces;
       if (latest) {
         latest.active = snapshot.active;
@@ -459,6 +464,7 @@ export class WorkspaceManager {
       return false;
     }
     const previous = deepClone(ws);
+    const activeChanged = ws.active === current;
     const oldKeys = Object.keys(ws.items);
     const items: Record<string, WorkspaceItem> = {};
     for (const key of oldKeys) {
@@ -473,9 +479,11 @@ export class WorkspaceManager {
       this.paneCache.delete(current);
       this.paneCache.set(name, cached);
     }
+    if (activeChanged) this.onActivePlanned?.(name);
     try {
       await this.persistAndMirror();
     } catch (err) {
+      if (activeChanged) this.onActivePlanned?.(null);
       const latest = this.getState().workspaces;
       if (latest) {
         latest.items = previous.items;
@@ -583,11 +591,14 @@ export class WorkspaceManager {
     const names = Object.keys(ws.items);
     const index = names.indexOf(name);
     const remainingNames = names.filter((item) => item !== name);
+    let plannedActive = false;
     this.loading = true;
     try {
       if (remainingNames.length === 0) {
         const fresh = "default";
         const item = emptyWorkspaceItem();
+        this.onActivePlanned?.(fresh);
+        plannedActive = true;
         const result = await this.host.applyWorkspace(item, this.bindings);
         this.bindings = result.bindings;
         const capturedFresh = this.captureActiveWorkspace();
@@ -606,6 +617,8 @@ export class WorkspaceManager {
       if (!next) return false;
       const nextItem = ws.items[next];
       if (!nextItem) return false;
+      this.onActivePlanned?.(next);
+      plannedActive = true;
       const result = await this.host.applyWorkspace(nextItem, this.bindings, this.paneCache.get(next));
       this.bindings = result.bindings;
       this.paneCache.delete(next);
@@ -623,6 +636,7 @@ export class WorkspaceManager {
       new Notice(`Closed workspace "${name}"`);
       return true;
     } catch (err) {
+      if (plannedActive) this.onActivePlanned?.(null);
       const latest = this.getState().workspaces;
       if (latest) {
         latest.items = snapshot.items;
@@ -846,6 +860,7 @@ export class WorkspaceManager {
       }
       ws.active = targetName;
       this.touchRecent(targetName);
+      this.onActivePlanned?.(targetName);
     }
     this.loading = true;
     try {
@@ -861,6 +876,7 @@ export class WorkspaceManager {
       new Notice(`Moved tab to workspace "${targetName}"`);
       return true;
     } catch (err) {
+      if (sourceEmpty) this.onActivePlanned?.(null);
       const latest = this.getState().workspaces;
       if (latest) {
         latest.items = snapshot.items;

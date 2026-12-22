@@ -53,6 +53,7 @@ export class SidebarManager {
     private persist: () => Promise<void>,
     private onChange: () => void,
     private isReady: () => boolean = () => true,
+    private onActivePlanned?: (name: string | null) => void,
   ) {
     this.bindings = host.getSidebarBindingsEmpty();
     this.cycleQueue = new CycleQueue({
@@ -530,6 +531,7 @@ export class SidebarManager {
     if (capturePrevious) {
       sidebars.presets[previousActive] = previousRaw.preset;
     }
+    this.onActivePlanned?.(name);
     try {
       const failed = await this.applyPresetObject(target, name);
       const latest = this.getState().sidebars;
@@ -543,6 +545,7 @@ export class SidebarManager {
       this.onChange();
       return true;
     } catch (err) {
+      this.onActivePlanned?.(null);
       const latest = this.getState().sidebars;
       if (latest) {
         latest.active = previousActive;
@@ -580,6 +583,7 @@ export class SidebarManager {
       const previousRaw = this.captureCurrent();
       if (capturePrevious) state.sidebars.presets[previousActive] = previousRaw.preset;
       const preset = emptySidebarPreset();
+      this.onActivePlanned?.(name);
       try {
         const failed = await this.applyPresetObject(preset, name);
         state.sidebars.presets[name] = preset;
@@ -591,6 +595,7 @@ export class SidebarManager {
         new Notice(`Created sidebar preset "${name}"`);
         return true;
       } catch (err) {
+        this.onActivePlanned?.(null);
         const latest = this.getState().sidebars;
         if (latest) {
           delete latest.presets[name];
@@ -623,14 +628,17 @@ export class SidebarManager {
       }
       const snapshot = deepClone(sidebars);
       const wasLiveActive = this.livePreset === oldName;
+      const wasActive = sidebars.active === oldName;
       const renamed: Record<string, SidebarPreset> = {};
       for (const [key, value] of Object.entries(sidebars.presets)) renamed[key === oldName ? name : key] = value;
       sidebars.presets = renamed;
       if (sidebars.active === oldName) sidebars.active = name;
       sidebars.recent = this.recentPresetNames.map((item) => (item === oldName ? name : item));
+      if (wasActive) this.onActivePlanned?.(name);
       try {
         await this.persist();
       } catch (err) {
+        if (wasActive) this.onActivePlanned?.(null);
         const latest = this.getState().sidebars;
         if (latest) {
           latest.active = snapshot.active;
@@ -740,6 +748,7 @@ export class SidebarManager {
       }
       if (!next) return false;
       this.clearSaveTimer();
+      this.onActivePlanned?.(next);
       try {
         const failed = await this.applyPresetObject(remaining[next]!, next);
         sidebars.presets = remaining;
@@ -751,6 +760,7 @@ export class SidebarManager {
         new Notice(`Deleted sidebar preset "${name}"`);
         return true;
       } catch (err) {
+        this.onActivePlanned?.(null);
         const latest = this.getState().sidebars;
         if (latest) {
           latest.active = snapshot.active;

@@ -886,6 +886,161 @@ export async function run(ctx) {
     assert.equal(result.after, 2);
   });
 
+  await time("state: no error entries after core flows", async () => {
+    const errors = await actionEval("state.readErrors", `const p=app.plugins.plugins.omux; return JSON.parse(p.getErrorBundle()).entries.filter(e=>e.level==="error");`);
+    assert.deepEqual(errors, []);
+  });
+
+  await time("status bar: full and minimal variants show planned targets and retract on failure", async () => {
+    const result = await actionEval("statusBar.optimistic", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const short = (value) => value.length > 12 ? value.slice(0, 12) + "…" : value;
+      const readFull = () => ({
+        workspace: document.querySelector(".omux-status-workspace .omux-status-text")?.textContent ?? "",
+        sidebar: document.querySelector(".omux-status-sidebar .omux-status-text")?.textContent ?? "",
+      });
+      const readMinimal = () => document.querySelector(".omux-status-minimal .omux-status-text")?.textContent ?? "";
+      await p.setMinimalStatusBarEnabled(false);
+      const wsNames = p.workspaces.names.slice();
+      const originalWs = p.workspaces.activeName;
+      const targetWs = wsNames.find((name) => name !== originalWs);
+      const nextWs = wsNames[(wsNames.indexOf(originalWs) + 1) % wsNames.length];
+      const presetNames = p.sidebars.presetNames.slice();
+      const originalPreset = p.sidebars.activePresetName;
+      const targetPreset = presetNames.find((name) => name !== originalPreset);
+      const realApplyWs = p.host.applyWorkspace.bind(p.host);
+      const realApplyPreset = p.host.applySidebarPreset.bind(p.host);
+
+      let wsCalls = 0;
+      p.host.applyWorkspace = async (...args) => {
+        wsCalls += 1;
+        if (wsCalls === 1) {
+          await wait(70);
+          throw new Error("injected workspace failure");
+        }
+        return realApplyWs(...args);
+      };
+      let op = p.workspaces.load(targetWs);
+      await wait(15);
+      const fullWsFailPending = readFull();
+      await op;
+      const fullWsFailAfter = readFull();
+
+      p.host.applyWorkspace = async (...args) => {
+        await wait(70);
+        return realApplyWs(...args);
+      };
+      op = p.workspaces.load(targetWs);
+      await wait(15);
+      const fullWsOkPending = readFull();
+      await op;
+      const fullWsOkAfter = readFull();
+      p.host.applyWorkspace = realApplyWs;
+      await p.workspaces.load(originalWs);
+
+      let presetCalls = 0;
+      p.host.applySidebarPreset = async (...args) => {
+        presetCalls += 1;
+        if (presetCalls === 1) {
+          await wait(70);
+          throw new Error("injected preset failure");
+        }
+        return realApplyPreset(...args);
+      };
+      op = p.sidebars.select(targetPreset);
+      await wait(15);
+      const fullPresetFailPending = readFull();
+      await op;
+      const fullPresetFailAfter = readFull();
+
+      p.host.applySidebarPreset = async (...args) => {
+        await wait(70);
+        return realApplyPreset(...args);
+      };
+      op = p.sidebars.select(targetPreset);
+      await wait(15);
+      const fullPresetOkPending = readFull();
+      await op;
+      const fullPresetOkAfter = readFull();
+      p.host.applySidebarPreset = realApplyPreset;
+      await p.sidebars.select(originalPreset);
+
+      await p.setMinimalStatusBarEnabled(true);
+      p.host.applyWorkspace = async (...args) => {
+        await wait(70);
+        return realApplyWs(...args);
+      };
+      op = p.cycleWorkspace(1);
+      await wait(15);
+      const minCyclePending = readMinimal();
+      await op;
+      const minCycleAfter = readMinimal();
+      p.host.applyWorkspace = realApplyWs;
+      await p.workspaces.load(originalWs);
+
+      p.host.applySidebarPreset = async (...args) => {
+        await wait(70);
+        return realApplyPreset(...args);
+      };
+      op = p.sidebars.select(targetPreset);
+      await wait(15);
+      const minPresetPending = readMinimal();
+      await op;
+      const minPresetAfter = readMinimal();
+      p.host.applySidebarPreset = realApplyPreset;
+      await p.sidebars.select(originalPreset);
+
+      let failCalls = 0;
+      p.host.applyWorkspace = async (...args) => {
+        failCalls += 1;
+        if (failCalls === 1) {
+          await wait(70);
+          throw new Error("injected minimal workspace failure");
+        }
+        return realApplyWs(...args);
+      };
+      op = p.workspaces.load(targetWs);
+      await wait(15);
+      const minWsFailPending = readMinimal();
+      await op;
+      const minWsFailAfter = readMinimal();
+      p.host.applyWorkspace = realApplyWs;
+      await p.setMinimalStatusBarEnabled(false);
+      return {
+        originalWs, targetWs, nextWs, originalPreset, targetPreset,
+        fullWsFailPending, fullWsFailAfter,
+        fullWsOkPending, fullWsOkAfter,
+        fullPresetFailPending, fullPresetFailAfter,
+        fullPresetOkPending, fullPresetOkAfter,
+        minCyclePending, minCycleAfter,
+        minPresetPending, minPresetAfter,
+        minWsFailPending, minWsFailAfter,
+        short,
+      };
+    `);
+    assert.deepEqual(result.fullWsFailPending, { workspace: result.targetWs, sidebar: result.originalPreset });
+    assert.deepEqual(result.fullWsFailAfter, { workspace: result.originalWs, sidebar: result.originalPreset });
+    assert.deepEqual(result.fullWsOkPending, { workspace: result.targetWs, sidebar: result.originalPreset });
+    assert.deepEqual(result.fullWsOkAfter, { workspace: result.targetWs, sidebar: result.originalPreset });
+    assert.deepEqual(result.fullPresetFailPending, { workspace: result.originalWs, sidebar: result.targetPreset });
+    assert.deepEqual(result.fullPresetFailAfter, { workspace: result.originalWs, sidebar: result.originalPreset });
+    assert.deepEqual(result.fullPresetOkPending, { workspace: result.originalWs, sidebar: result.targetPreset });
+    assert.deepEqual(result.fullPresetOkAfter, { workspace: result.originalWs, sidebar: result.targetPreset });
+    const shortWorkspace = (name) => name.length > 12 ? name.slice(0, 12) + "…" : name;
+    const shortPreset = (name) => name.length > 12 ? name.slice(0, 12) + "…" : name;
+    const expectedCycle = `${shortWorkspace(result.nextWs)} · ${shortPreset(result.originalPreset)}`;
+    assert.equal(result.minCyclePending, expectedCycle);
+    assert.equal(result.minCycleAfter, expectedCycle);
+    const expectedPreset = `${shortWorkspace(result.originalWs)} · ${shortPreset(result.targetPreset)}`;
+    assert.equal(result.minPresetPending, expectedPreset);
+    assert.equal(result.minPresetAfter, expectedPreset);
+    const expectedFailPending = `${shortWorkspace(result.targetWs)} · ${shortPreset(result.originalPreset)}`;
+    const expectedFailAfter = `${shortWorkspace(result.originalWs)} · ${shortPreset(result.originalPreset)}`;
+    assert.equal(result.minWsFailPending, expectedFailPending);
+    assert.equal(result.minWsFailAfter, expectedFailAfter);
+  });
+
   await time("navigation: next follows tree order and HUD keeps next underneath", async () => {
     const result = await actionEval("navigation.order", `
       const p = app.plugins.plugins.omux;
@@ -1080,11 +1235,6 @@ export async function run(ctx) {
     assert.equal(result.closed, true);
     assert.equal(result.exists, true);
     assert.equal(result.tabs, 0);
-  });
-
-  await time("state: no error entries after core flows", async () => {
-    const errors = await actionEval("state.readErrors", `const p=app.plugins.plugins.omux; return JSON.parse(p.getErrorBundle()).entries.filter(e=>e.level==="error");`);
-    assert.deepEqual(errors, []);
   });
 
   await time("sidebar: failed switch keeps active preset and target layout", async () => {
