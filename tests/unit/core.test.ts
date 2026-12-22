@@ -75,6 +75,27 @@ describe("sidebar core", () => {
     expect(kept.surfaces.left.open).toBe(true);
     expect(kept.surfaces.left.width).toBe(300);
   });
+
+  test("adds new panes to the top tabs split", () => {
+    const root = canonicalizeRoot({
+      type: "split",
+      direction: "horizontal",
+      children: [
+        { type: "tabs", children: [{ type: "leaf", viewType: "file-explorer" }], currentTab: 0 },
+        { type: "tabs", children: [{ type: "leaf", viewType: "outline" }], currentTab: 0 },
+      ],
+    }, { sidebar: true });
+    const next = appendSidebarPane({ root }, "search");
+    expect(next.root.children).toHaveLength(2);
+    const top = next.root.children[0];
+    const bottom = next.root.children[1];
+    expect(top?.type).toBe("tabs");
+    expect(bottom?.type).toBe("tabs");
+    if (top?.type !== "tabs" || bottom?.type !== "tabs") throw new Error("expected tabs");
+    expect(top.children.map((leaf) => leaf.viewType)).toEqual(["file-explorer", "search"]);
+    expect(top.currentTab).toBe(1);
+    expect(bottom.children.map((leaf) => leaf.viewType)).toEqual(["outline"]);
+  });
 });
 
 describe("leaf history", () => {

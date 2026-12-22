@@ -154,19 +154,13 @@ export function appendSidebarPane(side: SurfaceLayout, viewType: string): Surfac
   const leaf: TreeLeafNode = { type: "leaf", id: "", viewType };
   // canonicalizeRoot will assign a stable ID to the new leaf.
   const next = deepClone(root);
-  let placed = false;
-  if (next.children.length === 0) {
-    next.children.push({ type: "tabs", children: [leaf], currentTab: 0 });
-    placed = true;
+  const first = next.children[0];
+  if (first && isTabs(first)) {
+    first.children.push(leaf);
+    first.currentTab = first.children.length - 1;
   } else {
-    const last = next.children[next.children.length - 1];
-    if (last && isTabs(last)) {
-      last.children.push(leaf);
-      last.currentTab = last.children.length - 1;
-      placed = true;
-    }
+    next.children.unshift({ type: "tabs", children: [leaf], currentTab: 0 });
   }
-  if (!placed) next.children.push({ type: "tabs", children: [leaf], currentTab: 0 });
   return { ...side, root: canonicalizeRoot(next, { sidebar: true }) };
 }
 
