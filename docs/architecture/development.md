@@ -39,7 +39,7 @@ tests/
 - **Static check** catches type and module-boundary errors.
 - **Unit tests** cover pure logic without Obsidian's runtime: schema migration, comparison/capture policies, planning, keybinds, command registration, and queue semantics.
 - **Sidebar verifier** covers live Obsidian layout mutation, DOM/header/container parity, focus, open-state autosave, native sidebar events, persistence rollback, and capability presence.
-- **E2E suites** cover user-facing commands, status bar, picker modes, HUD geometry, global search routing, restart/disable-enable, and mobile emulation.
+- **E2E suites** cover user-facing commands, status bar, picker modes, HUD geometry, global search routing, startup/first-install/corrupt-data recovery, restart/disable-enable, and mobile emulation.
 - **Real-plugin compatibility** can be checked by copying a plugin set read-only into a temporary vault; the target list is in [Sidebar plugin compatibility targets](../research/sidebar-plugin-targets.md).
 
 ## Non-obvious invariants

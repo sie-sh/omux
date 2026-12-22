@@ -25,9 +25,6 @@ type StartupLoadResult =
 export default class OmuxPlugin extends Plugin {
   state: OmuxData = { version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() };
   initialized = false;
-  private startupStartedAt = 0;
-  private dataLoadStartedAt = 0;
-  private dataLoadMs = 0;
   private prefetchedDataLoad: Promise<StartupLoadResult> | null = null;
   workspaces!: WorkspaceManager;
   sidebars!: SidebarManager;
@@ -72,7 +69,6 @@ export default class OmuxPlugin extends Plugin {
   }
 
   onload(): void {
-    this.startupStartedAt = performance.now();
     const adapter = (this.app.vault as unknown as { adapter?: unknown }).adapter;
     logger.configure({
       adapter: adapter as never,
@@ -222,34 +218,20 @@ export default class OmuxPlugin extends Plugin {
 
   private startDataPrefetch(): void {
     if (this.prefetchedDataLoad) return;
-    this.dataLoadStartedAt = performance.now();
-    const finish = (result: StartupLoadResult): StartupLoadResult => {
-      this.dataLoadMs = performance.now() - this.dataLoadStartedAt;
-      return result;
-    };
     try {
       this.prefetchedDataLoad = this.loadData().then(
-        (loaded) => finish({ ok: true, loaded }),
-        (error) => finish({ ok: false, error }),
+        (loaded): StartupLoadResult => ({ ok: true, loaded }),
+        (error): StartupLoadResult => ({ ok: false, error }),
       );
     } catch (error) {
-      this.prefetchedDataLoad = Promise.resolve(finish({ ok: false, error }));
+      this.prefetchedDataLoad = Promise.resolve({ ok: false, error });
     }
   }
 
   private async initialize(): Promise<void> {
-    const initStartedAt = performance.now();
-    const timings: Record<string, number> = {
-      onloadToInitMs: Math.round((initStartedAt - this.startupStartedAt) * 100) / 100,
-    };
-    const mark = (name: string, since: number): void => {
-      timings[name] = Math.round((performance.now() - since) * 100) / 100;
-    };
-    const phaseStart = performance.now();
     if (!this.prefetchedDataLoad) this.startDataPrefetch();
     const loadResult = await this.prefetchedDataLoad!;
     this.prefetchedDataLoad = null;
-    mark("prefetchWaitMs", phaseStart);
     let loaded: unknown = null;
     let corrupt = false;
     if (!loadResult.ok) {
@@ -257,7 +239,7 @@ export default class OmuxPlugin extends Plugin {
       logError("lifecycle", "loadData failed", () => ({ error: String(loadResult.error) }));
     } else {
       loaded = loadResult.loaded;
-      if (loaded === null && await this.dataFileExists()) {
+      if ((loaded === null || loaded === undefined) && await this.dataFileExists()) {
         corrupt = true;
         logError("lifecycle", "data file exists but could not be parsed");
       }
@@ -276,42 +258,49 @@ export default class OmuxPlugin extends Plugin {
         migrated = { version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() };
       }
     }
-    const prepareStart = performance.now();
     this.state = migrated;
     setDebugLogging(this.state.settings?.debugLogging === true);
+    const timings: Record<string, number> | null = logger.isDebugEnabled() ? {} : null;
+    const stamp = (): number => (timings ? performance.now() : 0);
+    const elapsed = (since: number): number => Math.round((performance.now() - since) * 100) / 100;
+    const phasesStart = stamp();
+    const prepareStart = phasesStart;
     this.commandController?.sync();
     this.ribbonController?.setup();
-    mark("prepareMs", prepareStart);
-    const workspaceStart = performance.now();
+    if (timings) timings.prepareMs = elapsed(prepareStart);
+    const workspaceStart = stamp();
     try {
       await this.workspaces.initialize({ deferCommit: true });
     } catch (err) {
       reportError("Failed to initialize workspaces.", "lifecycle", "workspace initialize failed", { error: String(err) });
     }
-    mark("workspaceMs", workspaceStart);
-    const sidebarStart = performance.now();
+    if (timings) timings.workspaceMs = elapsed(workspaceStart);
+    const sidebarStart = stamp();
     try {
       await this.sidebars.initialize({ deferCommit: true });
     } catch (err) {
       reportError("Failed to initialize sidebar presets.", "lifecycle", "sidebar initialize failed", { error: String(err) });
     }
-    mark("sidebarMs", sidebarStart);
-    const commitStart = performance.now();
+    if (timings) timings.sidebarMs = elapsed(sidebarStart);
+    const commitStart = stamp();
     const commit = this.workspaces.commitInitialize();
     void commit.then(
-      () => debugLog("lifecycle", "startup commit complete", () => ({
-        ms: Math.round((performance.now() - commitStart) * 100) / 100,
-      })),
+      () => {
+        if (timings) {
+          debugLog("lifecycle", "startup commit complete", () => ({ ms: elapsed(commitStart) }));
+        }
+      },
       (err) => reportError("Failed to save Omux startup state.", "lifecycle", "startup save failed", { error: String(err) }),
     );
-    const readyStart = performance.now();
+    const readyStart = stamp();
     this.markReady();
     this.statusBar.setup();
     this.updateStatusBar();
-    mark("readySetupMs", readyStart);
-    timings.dataLoadMs = Math.round(this.dataLoadMs * 100) / 100;
-    timings.totalMs = Math.round((performance.now() - this.startupStartedAt) * 100) / 100;
-    debugLog("lifecycle", "startup timings", () => ({ ...timings }));
+    if (timings) {
+      timings.readySetupMs = elapsed(readyStart);
+      timings.totalMs = elapsed(phasesStart);
+      debugLog("lifecycle", "startup timings", () => ({ ...timings }));
+    }
     debugLog("lifecycle", "initialize complete", () => ({
       version: this.state.version,
       activeWorkspace: this.workspaces.activeName,

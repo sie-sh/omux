@@ -25,7 +25,7 @@ import type { ObsidianHost, SidebarBindings } from "../host/obsidian-host";
 import { capturePaneState } from "../host/pane-state";
 import { LeafCache } from "./leaf-cache";
 import { reportError } from "../errors";
-import { debugLog } from "../logging";
+import { debugLog, logger } from "../logging";
 
 function sideOf(preset: SidebarPreset, side: SidebarSideId): SurfaceLayout {
   return preset.surfaces[side];
@@ -301,13 +301,16 @@ export class SidebarManager {
         if (!options.deferCommit) await this.persist();
         return;
       }
-      const bindStartedAt = performance.now();
+      const timing = logger.isDebugEnabled();
+      const bindStartedAt = timing ? performance.now() : 0;
       this.bindings = this.bindLiveToTarget(existing, current);
-      debugLog("sidebar", "startup capture", () => ({
-        bindMs: Math.round((performance.now() - bindStartedAt) * 100) / 100,
-        left: current.bindings.left.size,
-        right: current.bindings.right.size,
-      }));
+      if (timing) {
+        debugLog("sidebar", "startup capture", () => ({
+          bindMs: Math.round((performance.now() - bindStartedAt) * 100) / 100,
+          left: current.bindings.left.size,
+          right: current.bindings.right.size,
+        }));
+      }
       await this.applyPresetObject(existing, "mobile", { preserveUncachedHistory: true }).catch((err) => {
         reportError("Failed to restore mobile sidebar preset.", "sidebar", "initialize mobile failed", { error: String(err) });
       });
@@ -331,17 +334,19 @@ export class SidebarManager {
     const active = state.sidebars.active;
     const target = this.getPreset(active);
     if (target) {
-      const captureStartedAt = performance.now();
+      const timing = logger.isDebugEnabled();
+      const captureStartedAt = timing ? performance.now() : 0;
       const current = this.captureCurrent({ deep: false });
-      const captureMs = Math.round((performance.now() - captureStartedAt) * 100) / 100;
-      const bindStartedAt = performance.now();
+      const captureEndedAt = timing ? performance.now() : 0;
       this.bindings = this.bindLiveToTarget(target, current);
-      debugLog("sidebar", "startup capture", () => ({
-        captureMs,
-        bindMs: Math.round((performance.now() - bindStartedAt) * 100) / 100,
-        left: current.bindings.left.size,
-        right: current.bindings.right.size,
-      }));
+      if (timing) {
+        debugLog("sidebar", "startup capture", () => ({
+          captureMs: Math.round((captureEndedAt - captureStartedAt) * 100) / 100,
+          bindMs: Math.round((performance.now() - captureEndedAt) * 100) / 100,
+          left: current.bindings.left.size,
+          right: current.bindings.right.size,
+        }));
+      }
       try {
         await this.applyPresetObject(target, active, { preserveUncachedHistory: true });
       } catch (err) {

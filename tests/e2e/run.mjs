@@ -2,11 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { createE2EHarness, ROOT } from "./harness.mjs";
 import { run as core } from "./suites/core.mjs";
+import { run as startup } from "./suites/startup.mjs";
 
 let ctx;
 try {
   ctx = await createE2EHarness();
   await core(ctx);
+  await startup(ctx);
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const out = path.join(ctx.artifactsDir, `e2e-timings-${stamp}.json`);
   const totalMs = Math.round(ctx.timings.reduce((sum, entry) => sum + entry.ms, 0) * 100) / 100;
