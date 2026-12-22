@@ -202,6 +202,8 @@ export class NavigationHud {
       row.appendChild(labelEl);
     }
     const orderText = order === null ? "" : `${order + 1}.`;
+    if (order !== null) row.dataset.order = String(order + 1);
+    else delete row.dataset.order;
     if (orderEl.textContent !== orderText) orderEl.textContent = orderText;
     const labelText = name ? this.truncateName(name) : "";
     if (labelEl.textContent !== labelText) labelEl.textContent = labelText;
@@ -301,8 +303,7 @@ export class NavigationHud {
     const track = this.track;
     const target = direction === 1 ? this.previousRow : this.nextRow;
     const entering = direction === 1 ? this.nextRow : this.previousRow;
-    const origin = entering;
-    if (!track || !target || !entering || !origin) return;
+    if (!track || !target || !entering) return;
     const text = target.textContent ?? "";
     if (!text) return;
     track.classList.remove("is-animating");
@@ -312,27 +313,19 @@ export class NavigationHud {
     const trackRect = track.getBoundingClientRect();
     const viewportRect = viewport.getBoundingClientRect();
     const targetRect = target.getBoundingClientRect();
-    const originRect = origin.getBoundingClientRect();
     const enteringRect = entering.getBoundingClientRect();
-    const current = this.currentRow;
-    const currentRect = current?.getBoundingClientRect();
+    const currentRowRect = this.currentRow?.getBoundingClientRect();
     const rowHeight = targetRect.height || this.currentRow?.offsetHeight || 24;
     const viewportHeight = viewportRect.height || trackRect.height || rowHeight * 3;
     const targetOffset = targetRect.top - trackRect.top;
-    const originOffset = originRect.top - trackRect.top;
-    const previousRect = this.previousRow?.getBoundingClientRect();
-    const nextRect = this.nextRow?.getBoundingClientRect();
-    const currentRowRect = this.currentRow?.getBoundingClientRect();
-    const slotTop = (previousRect?.top ?? nextRect?.top ?? targetRect.top) - viewportRect.top;
-    const rowStep = previousRect && currentRowRect
+    const originOffset = enteringRect.top - trackRect.top;
+    const previousRect = direction === 1 ? targetRect : enteringRect;
+    const nextRect = direction === 1 ? enteringRect : targetRect;
+    const slotTop = previousRect.top - viewportRect.top;
+    const rowStep = currentRowRect
       ? currentRowRect.top - previousRect.top
-      : previousRect && nextRect
-        ? (nextRect.top - previousRect.top) / 2
-        : rowHeight + 2;
-    const postTopNumber = Number.parseInt(
-      this.previousRow?.querySelector(".omux-navigation-hud-order")?.textContent ?? "",
-      10,
-    );
+      : (nextRect.top - previousRect.top) / 2 || rowHeight + 2;
+    const postTopNumber = Number.parseInt(this.previousRow?.dataset.order ?? "", 10);
     const ghost = target.cloneNode(true) as HTMLElement;
     ghost.className = "omux-navigation-hud-swap-ghost";
     ghost.style.top = `${targetOffset}px`;
@@ -358,14 +351,13 @@ export class NavigationHud {
     this.swapEnteringRow = entering;
 
     const count = this.scopeCount;
-    let orderTape: HTMLElement | null = null;
     if (count > 0 && Number.isFinite(postTopNumber) && postTopNumber > 0) {
       const startNumber = direction === 1
         ? ((postTopNumber - 2 + count) % count) + 1
         : postTopNumber;
       const initialCurrentIndex = direction === 1 ? 1 : 2;
       const finalCurrentIndex = direction === 1 ? 2 : 1;
-      orderTape = document.createElement("div");
+      const orderTape = document.createElement("div");
       orderTape.className = "omux-navigation-hud-order-tape";
       orderTape.style.transform = `translateY(${direction === 1 ? 0 : -rowStep}px)`;
       for (let index = 0; index < 4; index += 1) {
