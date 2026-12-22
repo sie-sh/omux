@@ -7,6 +7,7 @@ import {
   ACTION_GROUP_HEADINGS,
   ACTION_GROUP_ORDER,
   commandIdForAction,
+  type ActionGroup,
 } from "../core/actions";
 import {
   PICKER_KEYBIND_CONTROLS,
@@ -38,7 +39,6 @@ type ItemKind =
   | "pane"
   | "availablePane"
   | "action"
-  | "actionGroup"
   | "newWorkspace"
   | "newPreset"
   | "createWorkspace"
@@ -56,6 +56,8 @@ interface PickItem {
   pane?: PaneOption;
   icon?: string;
   actionId?: string;
+  group?: ActionGroup;
+  groupHeading?: string;
   active?: boolean;
   indent?: number;
   queryName?: string;
@@ -462,30 +464,55 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     }
   }
 
+  private actionItems(): PickItem[] {
+    const app = this.plugin.app as unknown as {
+      commands?: { commands?: Record<string, { id: string; name?: string }> };
+    };
+    const available = app.commands?.commands ?? {};
+    const out: PickItem[] = [];
+    for (const group of ACTION_GROUP_ORDER) {
+      const actions = ACTIONS.filter(
+        (action) => action.group === group && action.command && available[`omux:${commandIdForAction(action)}`],
+      );
+      for (const action of actions) {
+        out.push({
+          kind: "action",
+          label: action.command!.name,
+          actionId: `omux:${commandIdForAction(action)}`,
+          group: action.group,
+          indent: 1,
+        });
+      }
+    }
+    return out;
+  }
+
+  private actionSuggestions(query: string): FuzzyMatch<PickItem>[] {
+    const all = this.actionItems();
+    const matches = query.trim().length === 0
+      ? all.map((item) => ({ item, match: { score: 0, matches: [] } }))
+      : super.getSuggestions(query);
+    const order = new Map(all.map((item, index) => [this.itemKey(item), index]));
+    matches.sort((a, b) =>
+      (order.get(this.itemKey(a.item)) ?? Number.MAX_SAFE_INTEGER) -
+      (order.get(this.itemKey(b.item)) ?? Number.MAX_SAFE_INTEGER));
+    let lastGroup: ActionGroup | undefined;
+    return matches.map((match) => {
+      const group = match.item.group;
+      if (!group || group === lastGroup) return match;
+      lastGroup = group;
+      return {
+        ...match,
+        item: { ...match.item, groupHeading: ACTION_GROUP_HEADINGS[group] },
+      };
+    });
+  }
+
   private buildItems(): PickItem[] {
     const items: PickItem[] = [];
     const mode = this.currentMode();
     if (mode === "actions") {
-      const app = this.plugin.app as unknown as {
-        commands?: { commands?: Record<string, { id: string; name?: string }> };
-      };
-      const available = app.commands?.commands ?? {};
-      for (const group of ACTION_GROUP_ORDER) {
-        const actions = ACTIONS.filter(
-          (action) => action.group === group && action.command && available[`omux:${commandIdForAction(action)}`],
-        );
-        if (actions.length === 0) continue;
-        items.push({ kind: "actionGroup", label: ACTION_GROUP_HEADINGS[group] });
-        for (const action of actions) {
-          items.push({
-            kind: "action",
-            label: action.command!.name,
-            actionId: `omux:${commandIdForAction(action)}`,
-            indent: 1,
-          });
-        }
-      }
-      return items;
+      return this.actionItems();
     }
     if (mode === "panes") {
       if (Platform.isMobile) return items;
@@ -552,7 +579,6 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
         return `${item.kind}:${item.presetName ?? item.label}`;
       case "pane": return `pane:${item.presetName ?? ""}:${item.viewType ?? ""}`;
       case "availablePane": return `availablePane:${item.pane?.type ?? item.label}`;
-      case "actionGroup": return `actionGroup:${item.label}`;
       case "action": return `action:${item.actionId ?? item.label}`;
     }
   }
@@ -568,6 +594,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     if (!this.plugin.isReady()) {
       return [{ item: { kind: "loading", label: "loading..." }, match: { score: 0, matches: [] } }];
     }
+    if (this.currentMode() === "actions") return this.actionSuggestions(query);
     const typed = query.trim();
     const matches = super.getSuggestions(query);
     if (!typed || !this.canCreateInMode(typed)) return matches;
@@ -619,12 +646,13 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       el.createSpan({ text: item.pane.label });
       return;
     }
-    if (item.kind === "actionGroup") {
-      el.addClass("omux-action-group-row");
-      el.createSpan({ text: item.label });
-      return;
-    }
     if (item.kind === "action") {
+      if (item.groupHeading && el.parentElement) {
+        const heading = document.createElement("div");
+        heading.className = "omux-action-group-row";
+        heading.textContent = item.groupHeading;
+        el.parentElement.insertBefore(heading, el);
+      }
       el.addClass("omux-action-row");
       el.style.paddingLeft = `${8 + (item.indent ?? 0) * 18}px`;
       el.createSpan({ text: item.label });
@@ -809,7 +837,6 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   onChooseItem(item: PickItem): void {
     switch (item.kind) {
       case "loading":
-      case "actionGroup":
         return;
       case "workspace": {
         const name = item.workspaceName ?? item.label;

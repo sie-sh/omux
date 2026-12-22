@@ -128,20 +128,29 @@ export function createSettingsSchema(plugin: OmuxPlugin): SettingsSchema {
     }
   }
 
-  const ribbonItems: SettingDefinitionItem[] = RIBBON_ACTIONS
-    .filter((action) => !(action.desktopOnly && Platform.isMobile))
-    .map((action) => {
-      const key = `ribbonItem.${action.id}`;
-      controls.set(key, {
-        get: () => plugin.getRibbonItemEnabled(action.id),
-        set: (value) => plugin.setRibbonItemEnabled(action.id, value === true),
+  const ribbonItemsByGroup = (group: ActionGroup): SettingGroupItem[] =>
+    RIBBON_ACTIONS
+      .filter((action) => action.group === group && !(action.desktopOnly && Platform.isMobile))
+      .map((action) => {
+        const key = `ribbonItem.${action.id}`;
+        controls.set(key, {
+          get: () => plugin.getRibbonItemEnabled(action.id),
+          set: (value) => plugin.setRibbonItemEnabled(action.id, value === true),
+        });
+        return {
+          name: action.label,
+          desc: action.description,
+          control: { type: "toggle" as const, key },
+        };
       });
-      return {
-        name: action.label,
-        desc: action.description,
-        control: { type: "toggle" as const, key },
-      };
-    });
+
+  const ribbonGroups: SettingDefinitionItem[] = [];
+  for (const group of ACTION_GROUP_ORDER) {
+    const items = ribbonItemsByGroup(group);
+    if (items.length > 0) {
+      ribbonGroups.push({ type: "group", heading: ACTION_GROUP_HEADINGS[group], items });
+    }
+  }
 
   const advancedItems: SettingGroupItem[] = [
     toggle(
@@ -198,7 +207,7 @@ export function createSettingsSchema(plugin: OmuxPlugin): SettingsSchema {
             type: "page",
             name: "Ribbon items",
             desc: "Choose which actions appear in the Obsidian ribbon.",
-            items: ribbonItems,
+            items: ribbonGroups,
           },
           {
             type: "page",

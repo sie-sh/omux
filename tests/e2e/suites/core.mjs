@@ -355,14 +355,45 @@ export async function run(ctx) {
         label: el.textContent ?? "",
         padding: el.style.paddingLeft,
       }));
+      const input = modal?.querySelector(".prompt-input");
+      input.value = "space";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 90));
+      const searchGroups = Array.from(modal?.querySelectorAll(".omux-action-group-row") ?? []).map((el) => el.textContent ?? "");
+      const searchActions = Array.from(modal?.querySelectorAll(".omux-action-row") ?? []).map((el) => el.textContent ?? "");
+      const headersSelectable = Array.from(modal?.querySelectorAll(".omux-action-group-row") ?? [])
+        .some((el) => el.classList.contains("suggestion-item") || !!el.closest(".suggestion-item"));
       modal?.querySelector(".modal-close-button")?.click();
       await new Promise((resolve) => setTimeout(resolve, 60));
-      return { groups, actions: actions.slice(0, 12), actionCount: actions.length };
+      return { groups, actions: actions.slice(0, 12), actionCount: actions.length, searchGroups, searchActions, headersSelectable };
     `);
     assert.deepEqual(result.groups, ["General", "Workspace", "Sidebar", "Picker"]);
     assert.ok(result.actionCount > 10, `expected all command actions, got ${result.actionCount}`);
     assert.equal(result.actions[0]?.label, "Open All…");
     assert.equal(result.actions[0]?.padding, "26px");
+    assert.deepEqual(result.searchGroups, ["Workspace", "Picker"]);
+    assert.ok(result.searchActions.every((label) => label.toLowerCase().includes("space")), `unexpected search actions: ${JSON.stringify(result.searchActions)}`);
+    assert.equal(result.headersSelectable, false);
+  });
+
+  await time("settings: customization page and group ordering", async () => {
+    const result = await actionEval("settings.grouping", `
+      const p = app.plugins.plugins.omux;
+      const tab = app.setting?.pluginTabs?.find?.((t) => t.id === "omux" || t.plugin === p);
+      const defs = tab?.getSettingDefinitions?.() ?? [];
+      const mainGroups = defs.filter((d) => d.type === "group").map((d) => d.heading);
+      const custom = defs.find((d) => d.type === "group" && d.heading === "Customization");
+      const pages = (custom?.items ?? []).filter((i) => i.type === "page").map((i) => i.name);
+      const ribbonPage = (custom?.items ?? []).find((i) => i.type === "page" && i.name === "Ribbon items");
+      const commandPage = (custom?.items ?? []).find((i) => i.type === "page" && i.name === "Command actions");
+      const ribbonGroups = (ribbonPage?.items ?? []).filter((i) => i.type === "group").map((i) => i.heading);
+      const commandGroups = (commandPage?.items ?? []).filter((i) => i.type === "group").map((i) => i.heading);
+      return { mainGroups, pages, ribbonGroups, commandGroups };
+    `);
+    assert.deepEqual(result.mainGroups, ["General", "Sidebar", "Customization", "Advanced"]);
+    assert.deepEqual(result.pages, ["Ribbon items", "Command actions", "Picker keybinds", "Picker symbols"]);
+    assert.deepEqual(result.ribbonGroups, ["General", "Workspace", "Sidebar", "Picker"]);
+    assert.deepEqual(result.commandGroups, ["General", "Workspace", "Sidebar", "Picker"]);
   });
 
   await time("state: no error entries after core flows", async () => {
