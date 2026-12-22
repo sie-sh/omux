@@ -6,9 +6,9 @@ import {
   PICKER_KEYBIND_CONTROLS,
   resolvePickerKeybind,
   type PickerKeybindAction,
-} from "../core/picker-keybinds";
-import type { PickerSymbolAction } from "../core/picker-symbols";
-import { NameModal } from "./name-modal";
+} from "./keybinds";
+import type { PickerSymbolAction } from "./symbols";
+import { NameModal } from "../ui/name-modal";
 import { debugLog } from "../logging";
 
 export type PickerModeKey =

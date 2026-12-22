@@ -1,5 +1,5 @@
 import { Platform, type IconName } from "obsidian";
-import { PICKER_ACTIONS, type PickerActionId } from "../core/picker-actions";
+import { PICKER_ACTIONS, type PickerActionId } from "../picker/actions";
 
 export interface RibbonControllerHost {
   addRibbonIcon(icon: IconName, title: string, callback: () => void): HTMLElement;

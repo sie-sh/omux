@@ -11,7 +11,7 @@ import {
   type PickerKeybindControl,
   type PickerKeybindModifier,
   type PickerKeybindSpec,
-} from "../core/picker-keybinds";
+} from "./keybinds";
 
 function eventKeyName(key: string): string | null {
   if (key === " " || key === "Spacebar") return "Space";

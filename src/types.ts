@@ -1,5 +1,5 @@
-import type { PickerKeybindAction } from "./core/picker-keybinds";
-import type { PickerSymbolAction } from "./core/picker-symbols";
+import type { PickerKeybindAction } from "./picker/keybinds";
+import type { PickerSymbolAction } from "./picker/symbols";
 
 export interface LeafHistoryState {
   backHistory: Record<string, unknown>[];

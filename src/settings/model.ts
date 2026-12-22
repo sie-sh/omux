@@ -1,13 +1,13 @@
 import type { OmuxSettings } from "../types";
 import { COMMAND_ACTION_TOGGLES, commandActionToggle } from "../core/command-actions";
-import { PICKER_ACTION_IDS } from "../core/picker-actions";
-import { PICKER_KEYBIND_CONTROLS, type PickerKeybindAction } from "../core/picker-keybinds";
+import { PICKER_ACTION_IDS } from "../picker/actions";
+import { PICKER_KEYBIND_CONTROLS, type PickerKeybindAction } from "../picker/keybinds";
 import {
   PICKER_SYMBOL_CONTROLS,
   normalizePickerSymbol,
   pickerSymbolDefault,
   type PickerSymbolAction,
-} from "../core/picker-symbols";
+} from "../picker/symbols";
 
 export function defaultOmuxSettings(): OmuxSettings {
   return {

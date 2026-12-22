@@ -1,10 +1,10 @@
 import { Platform, type Setting, type SettingDefinitionItem, type SettingGroupItem } from "obsidian";
 import type OmuxPlugin from "../main";
 import { COMMAND_ACTION_TOGGLES } from "../core/command-actions";
-import { PICKER_ACTIONS } from "../core/picker-actions";
-import { PICKER_KEYBIND_CONTROLS, pickerKeybindChoice } from "../core/picker-keybinds";
-import { PICKER_SYMBOL_CONTROLS } from "../core/picker-symbols";
-import { renderPickerKeybindSetting } from "./picker-keybind-setting";
+import { PICKER_ACTIONS } from "../picker/actions";
+import { PICKER_KEYBIND_CONTROLS, pickerKeybindChoice } from "../picker/keybinds";
+import { PICKER_SYMBOL_CONTROLS } from "../picker/symbols";
+import { renderPickerKeybindSetting } from "../picker/keybind-setting";
 
 export interface SettingsControlAccessor {
   get(): unknown;

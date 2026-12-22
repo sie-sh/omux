@@ -7,7 +7,7 @@ import {
   parseCustomKeybind,
   pickerKeybindChoice,
   resolvePickerKeybind,
-} from "../../src/core/picker-keybinds";
+} from "../../src/picker/keybinds";
 
 describe("picker keybinds", () => {
   test("resolves default, ctrl, and custom choices", () => {
