@@ -23,7 +23,7 @@ interface MenuItemInternals {
   dom?: HTMLElement;
 }
 
-const STATUS_NAME_LIMIT = 8;
+const STATUS_NAME_LIMIT = 12;
 
 function shortStatusName(name: string, fallback: string): string {
   const value = name || fallback;

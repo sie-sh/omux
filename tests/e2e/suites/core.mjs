@@ -554,7 +554,7 @@ export async function run(ctx) {
     const result = await actionEval("settings.minimalStatusBar", `
       const p = app.plugins.plugins.omux;
       const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-      const short = (value) => value.length > 8 ? value.slice(0, 8) + "…" : value;
+      const short = (value) => value.length > 12 ? value.slice(0, 12) + "…" : value;
       const before = document.querySelectorAll(".omux-status-item").length;
       await p.setMinimalStatusBarEnabled(true);
       const items = Array.from(document.querySelectorAll(".omux-status-item"));

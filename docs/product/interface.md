@@ -26,7 +26,7 @@ Cycling workspaces or sidebar presets with the `Next`/`Previous` commands immedi
   - **Save Sidebar Width** — capture and restore the side dock width in presets. Pane split dimensions are always captured (default off).
 - **Appearance**
   - **Navigation HUD** — show the HUD when cycling workspaces or sidebar presets (default on).
-  - **Minimal status bar** — show one compact status item with no icons displaying `space · preset`; each name is truncated after 8 characters. Clicking opens the go-anywhere picker (default off).
+  - **Minimal status bar** — show one compact status item with no icons displaying `space · preset`; each name is truncated after 12 characters. Clicking opens the go-anywhere picker (default off).
 - **Customization** — subpages for **Ribbon items**, **Command actions**, **Picker keybinds**, and **Picker symbols**. Picker keybinds use Default, Ctrl, or Custom bindings with a keybind picker beside the dropdown.
 - **Advanced** — **Debug Logging**, **Error bundle**, and **Reset plugin state**.
 
