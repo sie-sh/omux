@@ -78,6 +78,37 @@ export async function run(ctx) {
     assert.equal(result.same, false, "Ctrl+Enter should add a pane to the active preset");
   });
 
+  await time("sidebar: base raw pane Ctrl+Enter adds a new pane to the active preset", async () => {
+    const result = await actionEval("sidebar.baseCtrlEnterPane", `
+      const p = app.plugins.plugins.omux;
+      const original = p.sidebars.activePresetName;
+      const originalUnique = p.sidebars.getUniqueSidebarPanes();
+      try {
+        await p.sidebars.setUniqueSidebarPanes(true);
+        await p.sidebars.create("base-ctrl-enter-preset");
+        const before = JSON.stringify(p.sidebars.getPreset("base-ctrl-enter-preset"));
+        p.openAllPicker();
+        await new Promise((resolve) => setTimeout(resolve, 90));
+        const modal = Array.from(document.querySelectorAll(".modal-container")).at(-1);
+        const row = modal?.querySelector(".omux-pane-row");
+        row?.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        const input = modal?.querySelector(".prompt-input");
+        input?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }));
+        await new Promise((resolve) => setTimeout(resolve, 220));
+        const after = JSON.stringify(p.sidebars.getPreset("base-ctrl-enter-preset"));
+        const closed = !Array.from(document.querySelectorAll(".modal-container")).some((item) => item.contains(row));
+        return { before, after, same: before === after, closed };
+      } finally {
+        await p.sidebars.setUniqueSidebarPanes(originalUnique);
+        if (p.sidebars.presetNames.includes("base-ctrl-enter-preset")) await p.sidebars.delete("base-ctrl-enter-preset");
+        if (original && p.sidebars.presetNames.includes(original)) await p.sidebars.select(original);
+      }
+    `);
+    assert.equal(result.same, false, "Ctrl+Enter on base raw pane should add to the active preset");
+    assert.equal(result.closed, true);
+  });
+
   await time("sidebar: restore prunes extra live panes", async () => {
     const result = await actionEval("sidebar.prune", `
       const p = app.plugins.plugins.omux;
@@ -989,7 +1020,7 @@ export async function run(ctx) {
     assert.equal(result.hasPane, true);
     assert.deepEqual(result.paneHints, ["open pane", "cancel"]);
     assert.equal(result.hasAvailablePane, true);
-    assert.deepEqual(result.availablePaneHints, ["add pane", "cancel"]);
+    assert.deepEqual(result.availablePaneHints, ["add pane", "new pane", "swap", "cancel"]);
     assert.equal(result.workspaceTabSelected, true);
     assert.ok(result.workspaceTabHints.includes("swap"));
     assert.ok(result.workspaceTabHints.includes("close tab"));

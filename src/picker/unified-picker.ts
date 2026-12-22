@@ -284,7 +284,8 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   private handleKeyDown(evt: KeyboardEvent): void {
     if (evt.key === "Enter" && (evt.ctrlKey || evt.metaKey) && !evt.altKey && !evt.shiftKey) {
       const item = this.getSelectedItem();
-      if (item?.kind === "availablePane" && item.pane && this.currentMode() === "panes") {
+      const mode = this.currentMode();
+      if (item?.kind === "availablePane" && item.pane && (mode === "panes" || mode === "base")) {
         evt.preventDefault();
         evt.stopPropagation();
         this.close();
@@ -401,19 +402,20 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   private availableActions(item: PickItem | undefined, mode: "base" | PickerModeKey): PickerAvailableActions {
     const none: PickerAvailableActions = { sort: false, swap: false, rename: false, delete: false, newPane: false };
     if (!item || this.moveTab) return none;
-    const all = { sort: true, swap: true, rename: true, delete: true, newPane: false };
+    const swap = this.sortMode !== "alphabetical";
+    const all = { sort: true, swap, rename: true, delete: true, newPane: false };
     switch (mode) {
       case "actions":
         return none;
       case "panes":
-        return item.kind === "availablePane" ? { ...none, swap: true, newPane: true } : none;
+        return item.kind === "availablePane" ? { ...none, swap, newPane: true } : none;
       case "tabs":
-        return item.kind === "tab" ? { ...none, sort: true, swap: true, delete: true } : none;
+        return item.kind === "tab" ? { ...none, sort: true, swap, delete: true } : none;
       case "workspace":
       case "spaces":
         if (item.kind === "workspace") return all;
         if (item.kind === "tab" && mode === "workspace") {
-          return { ...none, sort: true, swap: true, delete: true };
+          return { ...none, sort: true, swap, delete: true };
         }
         return none;
       case "sidebar":
@@ -421,7 +423,8 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
         return item.kind === "preset" ? all : none;
       case "base":
         if (item.kind === "workspace" || item.kind === "preset") return all;
-        if (item.kind === "tab") return { ...none, sort: true, swap: true, delete: true };
+        if (item.kind === "tab") return { ...none, sort: true, swap, delete: true };
+        if (item.kind === "availablePane") return { ...none, swap, newPane: true };
         return none;
       default:
         return none;
@@ -925,7 +928,8 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
         .then((moved) => { if (moved) this.refreshList(`tab:${item.tabId}`); });
       return;
     }
-    const isPane = item.kind === "availablePane" && this.currentMode() === "panes";
+    const mode = this.currentMode();
+    const isPane = item.kind === "availablePane" && (mode === "panes" || mode === "base");
     if (item.kind !== "workspace" && item.kind !== "preset" && !isPane) return;
     if (this.moveTab) return;
     const full = this.buildItems();
