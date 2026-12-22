@@ -218,6 +218,7 @@ export async function run(ctx) {
         currentBackground: currentStyle?.backgroundColor === hudStyle?.backgroundColor,
         currentAboveGhost: Number(currentStyle?.zIndex ?? 0) > Number(ghostStyle?.zIndex ?? 0),
         enteringSameGray: enteringStyle?.color === currentStyle?.color,
+        enteringDimmed: enteringStyle?.opacity === "0.6",
       };
       probe.remove();
       const immediate = {
@@ -262,6 +263,7 @@ export async function run(ctx) {
     assert.equal(result.tokens.currentBackground, true);
     assert.equal(result.tokens.currentAboveGhost, true);
     assert.equal(result.tokens.enteringSameGray, true);
+    assert.equal(result.tokens.enteringDimmed, true);
   });
 
   await time("hud: repeated workspace swaps wrap and keep updating", async () => {

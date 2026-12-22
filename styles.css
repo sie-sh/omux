@@ -65,6 +65,7 @@
 
 .omux-navigation-hud-row.is-swap-entering {
   color: var(--text-normal);
+  opacity: 0.6;
   transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
