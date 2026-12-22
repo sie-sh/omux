@@ -357,6 +357,8 @@ export async function run(ctx) {
       const track = hud?.querySelector(".omux-navigation-hud-track");
       const viewport = hud?.querySelector(".omux-navigation-hud-viewport");
       const title = hud?.querySelector(".omux-navigation-hud-title");
+      const currentRow = hud?.querySelector(".omux-navigation-hud-current");
+      const currentRowStyle = currentRow ? getComputedStyle(currentRow) : null;
       const firstState = {
         visible: !!hud?.classList.contains("is-visible"),
         title: title?.textContent ?? "",
@@ -369,6 +371,8 @@ export async function run(ctx) {
         transition: track ? getComputedStyle(track).transitionProperty : "",
         willChange: track ? getComputedStyle(track).willChange : "",
         radius: hud ? getComputedStyle(hud).borderRadius : "",
+        rowTransitionProperty: currentRowStyle?.transitionProperty ?? "",
+        rowTransitionDuration: currentRowStyle?.transitionDuration ?? "",
       };
       const second = p.cycleWorkspace(1);
       const repeatState = {
@@ -392,6 +396,10 @@ export async function run(ctx) {
     assert.ok(result.firstState.transition.includes("transform"), `track transition: ${result.firstState.transition}`);
     assert.equal(result.firstState.willChange, "transform");
     assert.equal(result.firstState.radius, "12px");
+    assert.ok(result.firstState.rowTransitionProperty.includes("color"));
+    assert.ok(result.firstState.rowTransitionProperty.includes("opacity"));
+    assert.ok(result.firstState.rowTransitionProperty.includes("background-color"));
+    assert.ok(result.firstState.rowTransitionDuration.includes("0.15s"));
     assert.equal(result.repeatState.visible, true);
     assert.equal(result.repeatState.animating, true);
     assert.equal(result.repeatState.sameNode, true);
@@ -404,6 +412,13 @@ export async function run(ctx) {
       const names = p.workspaces.names.slice();
       const original = p.workspaces.activeName;
       await p.workspaces.load(names[0]);
+      p.navigationHud.showReorder({ kind: "workspace", current: names[0], names }, 1);
+      const enteringProbe = document.querySelector(".omux-navigation-hud-next");
+      const enteringStart = {
+        opacity: enteringProbe ? getComputedStyle(enteringProbe).opacity : "",
+        transitionProperty: enteringProbe ? getComputedStyle(enteringProbe).transitionProperty : "",
+      };
+      p.navigationHud.hide();
       await p.swapWorkspace("next");
       const hud = document.querySelector(".omux-navigation-hud");
       const title = hud?.querySelector(".omux-navigation-hud-title");
@@ -437,8 +452,12 @@ export async function run(ctx) {
         currentBackground: currentStyle?.backgroundColor === hudStyle?.backgroundColor,
         currentZ: currentStyle?.zIndex ?? "",
         currentAboveGhost: Number(currentStyle?.zIndex ?? 0) > Number(ghostStyle?.zIndex ?? 0),
+        currentTransitionProperty: currentStyle?.transitionProperty ?? "",
+        currentTransitionDuration: currentStyle?.transitionDuration ?? "",
         enteringSameGray: enteringStyle?.color === currentStyle?.color,
         enteringDimmed: enteringStyle?.opacity === "0.6",
+        enteringTransitionProperty: enteringStyle?.transitionProperty ?? "",
+        enteringTransitionDuration: enteringStyle?.transitionDuration ?? "",
       };
       probe.remove();
       const immediate = {
@@ -487,7 +506,7 @@ export async function run(ctx) {
       };
       p.navigationHud.hide();
       await p.workspaces.load(original);
-      return { immediate, after, reverse, tokens, selected: names[0] };
+      return { immediate, after, reverse, enteringStart, tokens, selected: names[0] };
     `);
     assert.equal(result.immediate.title, "Swap · Space");
     assert.equal(result.immediate.current, result.selected);
@@ -527,6 +546,16 @@ export async function run(ctx) {
     assert.equal(result.tokens.currentAboveGhost, true);
     assert.equal(result.tokens.enteringSameGray, true);
     assert.equal(result.tokens.enteringDimmed, true);
+    assert.equal(result.enteringStart.opacity, "0.6");
+    assert.ok(result.enteringStart.transitionProperty.includes("transform"));
+    assert.ok(result.tokens.currentTransitionProperty.includes("color"));
+    assert.ok(result.tokens.currentTransitionProperty.includes("opacity"));
+    assert.ok(result.tokens.currentTransitionProperty.includes("background-color"));
+    assert.ok(result.tokens.currentTransitionDuration.includes("0.15s"));
+    assert.ok(result.tokens.enteringTransitionProperty.includes("transform"));
+    assert.ok(result.tokens.enteringTransitionProperty.includes("color"));
+    assert.ok(result.tokens.enteringTransitionProperty.includes("opacity"));
+    assert.ok(result.tokens.enteringTransitionDuration.includes("0.15s"));
   });
 
   await time("hud: repeated workspace swaps wrap and keep updating", async () => {

@@ -60,6 +60,7 @@ export class NavigationHud {
     }
     if (this.swapEnteringRow) {
       this.swapEnteringRow.classList.remove("is-swap-entering");
+      this.swapEnteringRow.style.transition = "";
       this.swapEnteringRow.style.transform = "";
       this.swapEnteringRow = null;
     }
@@ -345,9 +346,11 @@ export class NavigationHud {
     const enterOffset = enteringRect.top - trackRect.top;
     const enterStart = direction === 1 ? viewportHeight - enterOffset : -rowHeight - enterOffset;
     entering.classList.remove("is-swap-entering");
+    entering.style.transition = "none";
     entering.style.transform = `translateY(${enterStart}px)`;
-    void entering.offsetWidth;
     entering.classList.add("is-swap-entering");
+    void entering.offsetWidth;
+    entering.style.transition = "";
     entering.style.transform = "translateY(0)";
     this.swapEnteringRow = entering;
 
