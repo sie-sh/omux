@@ -16,7 +16,7 @@ describe("picker keybinds", () => {
     expect(resolvePickerKeybind("swapPrevious", "default").label).toBe("Alt+↑");
     expect(resolvePickerKeybind("swapPrevious", "ctrl").label).toBe("Ctrl+↑");
     expect(pickerKeybindChoice("sort", "alt-e")).toBe("default");
-    expect(pickerKeybindChoice("sort", "ctrl-e")).toBe("ctrl");
+    expect(pickerKeybindChoice("sort", "ctrl-e")).toBe("custom");
     expect(pickerKeybindChoice("sort", "custom:...")).toBe("custom");
   });
 

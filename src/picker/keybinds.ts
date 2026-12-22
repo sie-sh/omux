@@ -24,7 +24,7 @@ export interface PickerKeybindControl {
   ctrlOptionId: string;
 }
 
-export type PickerKeybindChoice = "default" | "ctrl" | "custom";
+export type PickerKeybindChoice = "default" | "custom";
 
 const CUSTOM_PREFIX = "custom:";
 
@@ -81,7 +81,7 @@ export function parseCustomKeybind(id: string | undefined): PickerKeybindSpec | 
 export function pickerKeybindChoice(action: PickerKeybindAction, storedOptionId?: string): PickerKeybindChoice {
   const control = PICKER_KEYBIND_CONTROLS.find((item) => item.action === action);
   if (!control || !storedOptionId || storedOptionId === "default") return "default";
-  if (storedOptionId === "ctrl" || storedOptionId === control.ctrlOptionId) return "ctrl";
+  if (storedOptionId === "ctrl" || storedOptionId === control.ctrlOptionId) return "custom";
   if (storedOptionId.startsWith(CUSTOM_PREFIX)) return "custom";
   if (storedOptionId === control.defaultOptionId) return "default";
   return "custom";
