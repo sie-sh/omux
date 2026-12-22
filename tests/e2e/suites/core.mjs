@@ -414,9 +414,16 @@ export async function run(ctx) {
       await p.workspaces.load(names[0]);
       p.navigationHud.showReorder({ kind: "workspace", current: names[0], names }, 1);
       const enteringProbe = document.querySelector(".omux-navigation-hud-next");
+      const targetProbe = document.querySelector(".omux-navigation-hud-previous");
+      const ghostProbe = document.querySelector(".omux-navigation-hud-swap-ghost");
+      const ghostProbeStyle = ghostProbe ? getComputedStyle(ghostProbe) : null;
       const enteringStart = {
         opacity: enteringProbe ? getComputedStyle(enteringProbe).opacity : "",
         transitionProperty: enteringProbe ? getComputedStyle(enteringProbe).transitionProperty : "",
+        targetDim: !!targetProbe?.classList.contains("is-swap-dim"),
+        ghostDim: !!ghostProbe?.classList.contains("is-swap-dim"),
+        ghostTransition: ghostProbeStyle?.transitionProperty ?? "",
+        ghostTransitionDuration: ghostProbeStyle?.transitionDuration ?? "",
       };
       p.navigationHud.hide();
       await p.swapWorkspace("next");
@@ -493,6 +500,8 @@ export async function run(ctx) {
           ? getComputedStyle(current.querySelector(".omux-navigation-hud-order")).visibility === "visible"
           : false,
         previousVisible: previous?.style.visibility ?? "",
+        previousSwapDim: !!previous?.classList.contains("is-swap-dim"),
+        previousDimmed: previous ? getComputedStyle(previous).opacity === "0.6" : false,
         enteringClassRetained: !!entering?.classList.contains("is-swap-entering"),
         enteringDimmed: entering ? getComputedStyle(entering).opacity === "0.6" : false,
         enteringTransformCleared: entering?.style.transform === "",
@@ -515,6 +524,8 @@ export async function run(ctx) {
     assert.equal(result.immediate.previousOrder, "1.");
     assert.equal(result.immediate.ghost, result.immediate.targetName);
     assert.ok(result.immediate.ghostTransition.includes("transform"), `ghost transition: ${result.immediate.ghostTransition}`);
+    assert.ok(result.immediate.ghostTransition.includes("color"));
+    assert.ok(result.immediate.ghostTransition.includes("opacity"));
     assert.ok(result.immediate.enteringTransition.includes("transform"), `entering transition: ${result.immediate.enteringTransition}`);
     assert.equal(result.immediate.enteringClass, true);
     assert.equal(result.immediate.trackAnimating, false);
@@ -537,6 +548,8 @@ export async function run(ctx) {
     assert.equal(result.after.currentRowOrderVisible, true);
     assert.equal(result.after.ghostGone, true);
     assert.equal(result.after.previousVisible, "");
+    assert.equal(result.after.previousSwapDim, true);
+    assert.equal(result.after.previousDimmed, true);
     assert.equal(result.after.enteringClassRetained, true);
     assert.equal(result.after.enteringDimmed, true);
     assert.equal(result.after.enteringTransformCleared, true);
@@ -548,6 +561,12 @@ export async function run(ctx) {
     assert.equal(result.tokens.enteringDimmed, true);
     assert.equal(result.enteringStart.opacity, "0.6");
     assert.ok(result.enteringStart.transitionProperty.includes("transform"));
+    assert.equal(result.enteringStart.targetDim, true);
+    assert.equal(result.enteringStart.ghostDim, true);
+    assert.ok(result.enteringStart.ghostTransition.includes("transform"));
+    assert.ok(result.enteringStart.ghostTransition.includes("color"));
+    assert.ok(result.enteringStart.ghostTransition.includes("opacity"));
+    assert.ok(result.enteringStart.ghostTransitionDuration.includes("0.15s"));
     assert.ok(result.tokens.currentTransitionProperty.includes("color"));
     assert.ok(result.tokens.currentTransitionProperty.includes("opacity"));
     assert.ok(result.tokens.currentTransitionProperty.includes("background-color"));

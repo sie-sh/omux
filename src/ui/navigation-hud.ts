@@ -54,12 +54,14 @@ export class NavigationHud {
     this.swapOrderTape?.remove();
     this.swapOrderTape = null;
     this.el?.classList.remove("is-swapping");
+    for (const row of [this.previousRow, this.currentRow, this.nextRow]) {
+      row?.classList.remove("is-swap-entering", "is-swap-dim");
+    }
     if (this.swapRow) {
       this.swapRow.style.visibility = "";
       this.swapRow = null;
     }
     if (this.swapEnteringRow) {
-      this.swapEnteringRow.classList.remove("is-swap-entering");
       this.swapEnteringRow.style.transition = "";
       this.swapEnteringRow.style.transform = "";
       this.swapEnteringRow = null;
@@ -336,10 +338,11 @@ export class NavigationHud {
     ghost.style.top = `${targetOffset}px`;
     ghost.style.height = `${rowHeight}px`;
     ghost.style.transform = `translateY(${originOffset - targetOffset}px)`;
+    target.classList.add("is-swap-dim");
     target.style.visibility = "hidden";
     track.appendChild(ghost);
     void ghost.offsetWidth;
-    ghost.classList.add("is-animating");
+    ghost.classList.add("is-animating", "is-swap-dim");
     ghost.style.transform = "translateY(0)";
     this.swapGhost = ghost;
     this.swapRow = target;
