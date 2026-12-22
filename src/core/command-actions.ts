@@ -1,12 +1,12 @@
 import type { Hotkey } from "obsidian";
 
-export type CommandCategory = "workspace" | "sidebar" | "general";
+export type CommandGroup = "general" | "picker" | "workspace" | "sidebar";
 
 export interface CommandActionDefinition {
   id: string;
   name: string;
   description: string;
-  category: CommandCategory;
+  group: CommandGroup;
   defaultEnabled: boolean;
   desktopOnly?: boolean;
   hotkeys?: Hotkey[];
@@ -17,21 +17,21 @@ export const COMMAND_ACTIONS: CommandActionDefinition[] = [
     id: "go-anywhere:open-picker",
     name: "Open…",
     description: "Open the all picker.",
-    category: "general",
+    group: "general",
     defaultEnabled: true,
   },
   {
     id: "commands",
     name: "Commands…",
     description: "Open the Omux actions picker.",
-    category: "general",
+    group: "general",
     defaultEnabled: true,
   },
   {
     id: "workspace:open-picker",
     name: "Open Workspace…",
     description: "Open the workspace picker.",
-    category: "workspace",
+    group: "picker",
     defaultEnabled: true,
     hotkeys: [{ modifiers: ["Alt"], key: "Y" }],
   },
@@ -39,7 +39,7 @@ export const COMMAND_ACTIONS: CommandActionDefinition[] = [
     id: "workspace:next",
     name: "Next Workspace",
     description: "Switch to the next workspace in cycle order.",
-    category: "workspace",
+    group: "workspace",
     defaultEnabled: true,
     hotkeys: [{ modifiers: ["Alt"], key: "P" }],
   },
@@ -47,7 +47,7 @@ export const COMMAND_ACTIONS: CommandActionDefinition[] = [
     id: "workspace:previous",
     name: "Previous Workspace",
     description: "Switch to the previous workspace in cycle order.",
-    category: "workspace",
+    group: "workspace",
     defaultEnabled: true,
     hotkeys: [{ modifiers: ["Alt"], key: "U" }],
   },
@@ -55,35 +55,35 @@ export const COMMAND_ACTIONS: CommandActionDefinition[] = [
     id: "workspace:recent",
     name: "Recent Workspace",
     description: "Switch to the most recent other workspace.",
-    category: "workspace",
+    group: "workspace",
     defaultEnabled: true,
   },
   {
     id: "workspace:swap-next",
     name: "Swap Workspace Next",
     description: "Swap the active workspace with the next workspace in cycle order.",
-    category: "workspace",
+    group: "workspace",
     defaultEnabled: false,
   },
   {
     id: "workspace:swap-previous",
     name: "Swap Workspace Previous",
     description: "Swap the active workspace with the previous workspace in cycle order.",
-    category: "workspace",
+    group: "workspace",
     defaultEnabled: false,
   },
   {
     id: "workspace:new",
     name: "New Workspace",
     description: "Create a new workspace.",
-    category: "workspace",
+    group: "workspace",
     defaultEnabled: true,
   },
   {
     id: "workspace:rename",
     name: "Rename Workspace",
     description: "Rename the active workspace.",
-    category: "workspace",
+    group: "workspace",
     defaultEnabled: true,
     hotkeys: [{ modifiers: ["Alt", "Shift"], key: "N" }],
   },
@@ -91,28 +91,28 @@ export const COMMAND_ACTIONS: CommandActionDefinition[] = [
     id: "workspace:close",
     name: "Close Workspace",
     description: "Close the active workspace.",
-    category: "workspace",
+    group: "workspace",
     defaultEnabled: true,
   },
   {
     id: "tab:open-picker",
     name: "Open Tab…",
     description: "Open the individual tab picker.",
-    category: "workspace",
+    group: "picker",
     defaultEnabled: true,
   },
   {
     id: "workspace:move-tab",
     name: "Move Tab to Workspace…",
     description: "Move the current tab to another workspace.",
-    category: "workspace",
+    group: "picker",
     defaultEnabled: true,
   },
   {
     id: "sidebar:open-preset-picker",
     name: "Open Sidebar…",
     description: "Open the sidebar preset picker.",
-    category: "sidebar",
+    group: "picker",
     defaultEnabled: true,
     desktopOnly: true,
     hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "Y" }],
@@ -121,7 +121,7 @@ export const COMMAND_ACTIONS: CommandActionDefinition[] = [
     id: "sidebar:next",
     name: "Next Sidebar",
     description: "Switch to the next sidebar preset.",
-    category: "sidebar",
+    group: "sidebar",
     defaultEnabled: true,
     desktopOnly: true,
     hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "P" }],
@@ -130,7 +130,7 @@ export const COMMAND_ACTIONS: CommandActionDefinition[] = [
     id: "sidebar:previous",
     name: "Previous Sidebar",
     description: "Switch to the previous sidebar preset.",
-    category: "sidebar",
+    group: "sidebar",
     defaultEnabled: true,
     desktopOnly: true,
     hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "U" }],
@@ -139,7 +139,7 @@ export const COMMAND_ACTIONS: CommandActionDefinition[] = [
     id: "sidebar:swap-next",
     name: "Swap Sidebar Next",
     description: "Swap the active sidebar preset with the next preset in cycle order.",
-    category: "sidebar",
+    group: "sidebar",
     defaultEnabled: false,
     desktopOnly: true,
   },
@@ -147,7 +147,7 @@ export const COMMAND_ACTIONS: CommandActionDefinition[] = [
     id: "sidebar:swap-previous",
     name: "Swap Sidebar Previous",
     description: "Swap the active sidebar preset with the previous preset in cycle order.",
-    category: "sidebar",
+    group: "sidebar",
     defaultEnabled: false,
     desktopOnly: true,
   },
@@ -155,7 +155,7 @@ export const COMMAND_ACTIONS: CommandActionDefinition[] = [
     id: "sidebar:new",
     name: "New Sidebar Preset…",
     description: "Create a new sidebar preset.",
-    category: "sidebar",
+    group: "sidebar",
     defaultEnabled: true,
     desktopOnly: true,
   },
@@ -163,7 +163,7 @@ export const COMMAND_ACTIONS: CommandActionDefinition[] = [
     id: "pane:open-picker",
     name: "Open Pane…",
     description: "Open the sidebar pane picker.",
-    category: "sidebar",
+    group: "picker",
     defaultEnabled: true,
     desktopOnly: true,
   },
@@ -173,6 +173,7 @@ export interface CommandActionToggle {
   id: string;
   name: string;
   description: string;
+  group: CommandGroup;
   defaultEnabled: boolean;
   desktopOnly?: boolean;
   actionIds: string[];
@@ -180,9 +181,27 @@ export interface CommandActionToggle {
 
 const GROUPED_TOGGLES: Array<Omit<CommandActionToggle, "actionIds"> & { ids: string[] }> = [
   {
+    id: "workspace:navigate",
+    name: "Next / Previous Workspace",
+    description: "Enable switching to the next or previous workspace in cycle order.",
+    group: "workspace",
+    defaultEnabled: true,
+    ids: ["workspace:next", "workspace:previous"],
+  },
+  {
+    id: "sidebar:navigate",
+    name: "Next / Previous Sidebar",
+    description: "Enable switching to the next or previous sidebar preset in cycle order.",
+    group: "sidebar",
+    defaultEnabled: true,
+    desktopOnly: true,
+    ids: ["sidebar:next", "sidebar:previous"],
+  },
+  {
     id: "workspace:swap",
     name: "Swap Workspace Next / Previous",
     description: "Enable swapping the active workspace with the next or previous workspace in cycle order.",
+    group: "workspace",
     defaultEnabled: false,
     ids: ["workspace:swap-next", "workspace:swap-previous"],
   },
@@ -190,6 +209,7 @@ const GROUPED_TOGGLES: Array<Omit<CommandActionToggle, "actionIds"> & { ids: str
     id: "sidebar:swap",
     name: "Swap Sidebar Next / Previous",
     description: "Enable swapping the active sidebar preset with the next or previous preset in cycle order.",
+    group: "sidebar",
     defaultEnabled: false,
     desktopOnly: true,
     ids: ["sidebar:swap-next", "sidebar:swap-previous"],
@@ -208,6 +228,7 @@ export const COMMAND_ACTION_TOGGLES: CommandActionToggle[] = (() => {
         id: grouped.id,
         name: grouped.name,
         description: grouped.description,
+        group: grouped.group,
         defaultEnabled: grouped.defaultEnabled,
         ...(grouped.desktopOnly ? { desktopOnly: true } : {}),
         actionIds: [...grouped.ids],
@@ -218,6 +239,7 @@ export const COMMAND_ACTION_TOGGLES: CommandActionToggle[] = (() => {
       id: action.id,
       name: action.name,
       description: action.description,
+      group: action.group,
       defaultEnabled: action.defaultEnabled,
       ...(action.desktopOnly ? { desktopOnly: true } : {}),
       actionIds: [action.id],

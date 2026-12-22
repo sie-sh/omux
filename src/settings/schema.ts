@@ -1,6 +1,6 @@
 import { Platform, type Setting, type SettingDefinitionItem, type SettingGroupItem } from "obsidian";
 import type OmuxPlugin from "../main";
-import { COMMAND_ACTION_TOGGLES } from "../core/command-actions";
+import { COMMAND_ACTION_TOGGLES, type CommandGroup } from "../core/command-actions";
 import { PICKER_ACTIONS } from "../picker/actions";
 import { PICKER_KEYBIND_CONTROLS, pickerKeybindChoice } from "../picker/keybinds";
 import { PICKER_SYMBOL_CONTROLS } from "../picker/symbols";
@@ -99,20 +99,33 @@ export function createSettingsSchema(plugin: OmuxPlugin): SettingsSchema {
     };
   });
 
-  const commandItems: SettingDefinitionItem[] = COMMAND_ACTION_TOGGLES
-    .filter((entry) => !(entry.desktopOnly && Platform.isMobile))
-    .map((entry) => {
-      const key = `commandAction.${entry.id}`;
-      controls.set(key, {
-        get: () => plugin.getCommandActionEnabled(entry.id),
-        set: (value) => plugin.setCommandActionEnabled(entry.id, value === true),
+  const commandItemsByGroup = (group: CommandGroup): SettingGroupItem[] =>
+    COMMAND_ACTION_TOGGLES
+      .filter((entry) => entry.group === group && !(entry.desktopOnly && Platform.isMobile))
+      .map((entry) => {
+        const key = `commandAction.${entry.id}`;
+        controls.set(key, {
+          get: () => plugin.getCommandActionEnabled(entry.id),
+          set: (value) => plugin.setCommandActionEnabled(entry.id, value === true),
+        });
+        return {
+          name: entry.name,
+          desc: entry.description,
+          control: { type: "toggle" as const, key },
+        };
       });
-      return {
-        name: entry.name,
-        desc: entry.description,
-        control: { type: "toggle" as const, key },
-      };
-    });
+
+  const commandGroupHeadings: Array<{ group: CommandGroup; heading: string }> = [
+    { group: "general", heading: "General" },
+    { group: "picker", heading: "Picker" },
+    { group: "workspace", heading: "Workspace" },
+    { group: "sidebar", heading: "Sidebar" },
+  ];
+  const commandGroups: SettingDefinitionItem[] = [];
+  for (const { group, heading } of commandGroupHeadings) {
+    const items = commandItemsByGroup(group);
+    if (items.length > 0) commandGroups.push({ type: "group", heading, items });
+  }
 
   const ribbonItems: SettingDefinitionItem[] = PICKER_ACTIONS
     .filter((action) => !(action.desktopOnly && Platform.isMobile))
@@ -184,7 +197,7 @@ export function createSettingsSchema(plugin: OmuxPlugin): SettingsSchema {
             type: "page",
             name: "Command actions",
             desc: "Enable or disable Omux command actions.",
-            items: commandItems,
+            items: commandGroups,
           },
           {
             type: "page",

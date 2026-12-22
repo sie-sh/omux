@@ -84,8 +84,14 @@ export function renderPickerKeybindSetting(setting: Setting, control: PickerKeyb
     button.onClick(startListening);
   });
 
+  const defaultOption = control.options.find((option) => option.id === control.defaultOptionId);
+  const defaultLabel = defaultOption?.label ?? resolvePickerKeybind(control.action, "default").label;
   setting.addDropdown((dropdown: DropdownComponent) => {
-    dropdown.addOptions({ default: "Default", ctrl: "Ctrl", custom: "Custom >" });
+    dropdown.addOptions({
+      default: `${defaultLabel} (default)`,
+      ctrl: "Ctrl",
+      custom: "Custom >",
+    });
     dropdown.setValue(choice);
     dropdown.onChange(async (value) => {
       choice = value as PickerKeybindChoice;
