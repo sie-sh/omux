@@ -45,6 +45,9 @@ const BUILTIN_PANE_ICONS: Record<string, string> = {
   graph: "lucide-git-fork",
   localgraph: "lucide-git-fork",
   "daily-notes": "lucide-calendar",
+  "recent-files": "lucide-clock",
+  calendar: "lucide-calendar-check",
+  sync: "lucide-refresh-ccw",
 };
 
 export function paneIcon(type: string): string | undefined {

@@ -4,6 +4,7 @@ import {
   appendSidebarPane,
   applySidebarCapturePolicy,
   emptySidebarPreset,
+  paneIcon,
   presetHasSidebarPane,
 } from "../../src/core/sidebars";
 import {
@@ -95,6 +96,12 @@ describe("sidebar core", () => {
     expect(top.children.map((leaf) => leaf.viewType)).toEqual(["file-explorer", "search"]);
     expect(top.currentTab).toBe(1);
     expect(bottom.children.map((leaf) => leaf.viewType)).toEqual(["outline"]);
+  });
+
+  test("maps recent, calendar, and sync panes to fallback icons", () => {
+    expect(paneIcon("recent-files")).toBe("lucide-clock");
+    expect(paneIcon("calendar")).toBe("lucide-calendar-check");
+    expect(paneIcon("sync")).toBe("lucide-refresh-ccw");
   });
 });
 
