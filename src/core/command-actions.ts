@@ -1,9 +1,8 @@
-import { Platform, type Hotkey } from "obsidian";
-import type OmuxPlugin from "./main";
+import type { Hotkey } from "obsidian";
 
 export type CommandCategory = "workspace" | "sidebar" | "general";
 
-export interface OmuxCommandAction {
+export interface CommandActionDefinition {
   id: string;
   name: string;
   description: string;
@@ -11,10 +10,9 @@ export interface OmuxCommandAction {
   defaultEnabled: boolean;
   desktopOnly?: boolean;
   hotkeys?: Hotkey[];
-  run(plugin: OmuxPlugin): void | Promise<void>;
 }
 
-export const COMMAND_ACTIONS: OmuxCommandAction[] = [
+export const COMMAND_ACTIONS: CommandActionDefinition[] = [
   {
     id: "workspace:open-picker",
     name: "Open Workspace…",
@@ -22,7 +20,6 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     category: "workspace",
     defaultEnabled: true,
     hotkeys: [{ modifiers: ["Alt"], key: "Y" }],
-    run: (plugin) => plugin.openWorkspacePicker(),
   },
   {
     id: "tab:open-picker",
@@ -30,7 +27,6 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     description: "Open the individual tab picker.",
     category: "workspace",
     defaultEnabled: true,
-    run: (plugin) => plugin.openTabPicker(),
   },
   {
     id: "workspace:next",
@@ -39,7 +35,6 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     category: "workspace",
     defaultEnabled: true,
     hotkeys: [{ modifiers: ["Alt"], key: "P" }],
-    run: (plugin) => plugin.cycleWorkspace(1),
   },
   {
     id: "workspace:previous",
@@ -48,7 +43,6 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     category: "workspace",
     defaultEnabled: true,
     hotkeys: [{ modifiers: ["Alt"], key: "U" }],
-    run: (plugin) => plugin.cycleWorkspace(-1),
   },
   {
     id: "workspace:move-next",
@@ -56,7 +50,6 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     description: "Move the active workspace one step later in cycle order.",
     category: "workspace",
     defaultEnabled: false,
-    run: (plugin) => plugin.moveWorkspace("next"),
   },
   {
     id: "workspace:move-last",
@@ -64,7 +57,6 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     description: "Move the active workspace to the end of cycle order.",
     category: "workspace",
     defaultEnabled: false,
-    run: (plugin) => plugin.moveWorkspace("last"),
   },
   {
     id: "workspace:recent",
@@ -72,7 +64,6 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     description: "Switch to the most recent other workspace.",
     category: "workspace",
     defaultEnabled: true,
-    run: (plugin) => plugin.workspaces.loadMostRecent(),
   },
   {
     id: "workspace:new",
@@ -80,7 +71,6 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     description: "Create a new workspace.",
     category: "workspace",
     defaultEnabled: true,
-    run: (plugin) => plugin.newWorkspace(),
   },
   {
     id: "workspace:rename",
@@ -89,7 +79,6 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     category: "workspace",
     defaultEnabled: true,
     hotkeys: [{ modifiers: ["Alt", "Shift"], key: "N" }],
-    run: (plugin) => plugin.openRenameWorkspaceModal(),
   },
   {
     id: "workspace:close",
@@ -97,7 +86,6 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     description: "Close the active workspace.",
     category: "workspace",
     defaultEnabled: true,
-    run: (plugin) => plugin.workspaces.closeCurrent(),
   },
   {
     id: "workspace:move-tab",
@@ -105,7 +93,6 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     description: "Move the current tab to another workspace.",
     category: "workspace",
     defaultEnabled: true,
-    run: (plugin) => plugin.moveCurrentTabToWorkspace(),
   },
   {
     id: "sidebar:open-preset-picker",
@@ -115,7 +102,6 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     defaultEnabled: true,
     desktopOnly: true,
     hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "Y" }],
-    run: (plugin) => plugin.openSidebarPresetPicker(),
   },
   {
     id: "sidebar:new",
@@ -124,7 +110,6 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     category: "sidebar",
     defaultEnabled: true,
     desktopOnly: true,
-    run: (plugin) => plugin.openNewSidebarPresetModal(),
   },
   {
     id: "sidebar:next",
@@ -134,7 +119,6 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     defaultEnabled: true,
     desktopOnly: true,
     hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "P" }],
-    run: (plugin) => plugin.cycleSidebar(1),
   },
   {
     id: "sidebar:previous",
@@ -144,7 +128,6 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     defaultEnabled: true,
     desktopOnly: true,
     hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "U" }],
-    run: (plugin) => plugin.cycleSidebar(-1),
   },
   {
     id: "sidebar:move-next",
@@ -153,7 +136,6 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     category: "sidebar",
     defaultEnabled: false,
     desktopOnly: true,
-    run: (plugin) => plugin.moveSidebar("next"),
   },
   {
     id: "sidebar:move-last",
@@ -162,7 +144,6 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     category: "sidebar",
     defaultEnabled: false,
     desktopOnly: true,
-    run: (plugin) => plugin.moveSidebar("last"),
   },
   {
     id: "pane:open-picker",
@@ -171,7 +152,6 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     category: "sidebar",
     defaultEnabled: true,
     desktopOnly: true,
-    run: (plugin) => plugin.openAddPaneFlow(),
   },
   {
     id: "go-anywhere:open-picker",
@@ -179,7 +159,6 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     description: "Open the all picker.",
     category: "general",
     defaultEnabled: true,
-    run: (plugin) => plugin.openGoAnywherePicker(),
   },
   {
     id: "commands",
@@ -187,7 +166,6 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     description: "Open the Omux actions picker.",
     category: "general",
     defaultEnabled: true,
-    run: (plugin) => plugin.openCommandsPicker(),
   },
 ];
 
@@ -200,7 +178,7 @@ export interface CommandActionToggle {
   actionIds: string[];
 }
 
-const MOVE_TOGGLES: Array<Omit<CommandActionToggle, "actionIds"> & { ids: string[] }> = [
+const GROUPED_TOGGLES: Array<Omit<CommandActionToggle, "actionIds"> & { ids: string[] }> = [
   {
     id: "workspace:move",
     name: "Move Workspace Next / Last",
@@ -220,12 +198,12 @@ const MOVE_TOGGLES: Array<Omit<CommandActionToggle, "actionIds"> & { ids: string
 
 export const COMMAND_ACTION_TOGGLES: CommandActionToggle[] = (() => {
   const out: CommandActionToggle[] = [];
-  const consumed = new Set<string>();
+  const seen = new Set<string>();
   for (const action of COMMAND_ACTIONS) {
-    const grouped = MOVE_TOGGLES.find((group) => group.ids.includes(action.id));
+    const grouped = GROUPED_TOGGLES.find((group) => group.ids.includes(action.id));
     if (grouped) {
-      if (consumed.has(grouped.id)) continue;
-      consumed.add(grouped.id);
+      if (seen.has(grouped.id)) continue;
+      seen.add(grouped.id);
       out.push({
         id: grouped.id,
         name: grouped.name,
@@ -252,13 +230,4 @@ export function commandActionToggle(idOrActionId: string): CommandActionToggle |
   return COMMAND_ACTION_TOGGLES.find(
     (toggle) => toggle.id === idOrActionId || toggle.actionIds.includes(idOrActionId),
   );
-}
-
-export function registerCommands(plugin: OmuxPlugin): void {
-  plugin.syncCommandActions();
-}
-
-export function commandActionEnabled(plugin: OmuxPlugin, action: OmuxCommandAction): boolean {
-  if (action.desktopOnly && Platform.isMobile) return false;
-  return plugin.getCommandActionEnabled(action.id);
 }

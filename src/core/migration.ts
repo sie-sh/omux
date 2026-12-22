@@ -9,79 +9,10 @@ import type {
 import { hasOwn } from "./utils";
 import { canonicalizeSidebarPreset } from "./sidebars";
 import { canonicalizeWorkspaceItem } from "./workspaces";
+import { defaultOmuxSettings, normalizeSettings } from "./settings";
 
+export { defaultOmuxSettings };
 export const OMUX_DATA_VERSION = 3;
-
-export function defaultOmuxSettings(): OmuxSettings {
-  return {
-    uniqueSidebarPanes: true,
-    saveSidebarWidth: false,
-    captureSidebarOpenState: true,
-    showNavigationHud: true,
-    debugLogging: false,
-    pickerSymbols: {},
-    commandActions: {},
-    ribbonItems: {},
-  };
-}
-
-function booleanMap(raw: unknown): Record<string, boolean> {
-  const out: Record<string, boolean> = {};
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
-  for (const [key, value] of Object.entries(raw)) {
-    if (typeof value === "boolean") out[key] = value;
-  }
-  return out;
-}
-
-function stringMap(raw: unknown): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
-  for (const [key, value] of Object.entries(raw)) {
-    if (typeof value === "string") out[key] = value;
-  }
-  return out;
-}
-
-function migrateSettings(raw: unknown): OmuxSettings {
-  const src = raw && typeof raw === "object" && !Array.isArray(raw)
-    ? raw as Record<string, unknown>
-    : {};
-  const defaults = defaultOmuxSettings();
-  const unique =
-    typeof src.uniqueSidebarPanes === "boolean"
-      ? src.uniqueSidebarPanes
-      : typeof src.autoSelectSidebarWithPane === "boolean"
-        ? src.autoSelectSidebarWithPane
-        : defaults.uniqueSidebarPanes;
-  const saveWidth =
-    typeof src.saveSidebarWidth === "boolean"
-      ? src.saveSidebarWidth
-      : typeof src.saveSidebarDimensions === "boolean"
-        ? src.saveSidebarDimensions
-        : defaults.saveSidebarWidth;
-  const out: OmuxSettings = {
-    ...defaults,
-    uniqueSidebarPanes: unique,
-    saveSidebarWidth: saveWidth,
-    captureSidebarOpenState:
-      typeof src.captureSidebarOpenState === "boolean"
-        ? src.captureSidebarOpenState
-        : defaults.captureSidebarOpenState,
-    showNavigationHud:
-      typeof src.showNavigationHud === "boolean"
-        ? src.showNavigationHud
-        : defaults.showNavigationHud,
-    debugLogging: src.debugLogging === true,
-    commandActions: booleanMap(src.commandActions),
-    ribbonItems: booleanMap(src.ribbonItems),
-  };
-  if (src.pickerKeybinds && typeof src.pickerKeybinds === "object" && !Array.isArray(src.pickerKeybinds)) {
-    out.pickerKeybinds = { ...(src.pickerKeybinds as Record<string, string>) };
-  }
-  out.pickerSymbols = stringMap(src.pickerSymbols);
-  return out;
-}
 
 function stringList(raw: unknown): string[] | undefined {
   if (!Array.isArray(raw)) return undefined;
@@ -141,7 +72,7 @@ function migrateSidebars(
 }
 
 function migrateToV2(state: Record<string, unknown>): void {
-  state.settings = migrateSettings(state.settings);
+  state.settings = normalizeSettings(state.settings);
   const workspaces = migrateWorkspaces(state.workspaces);
   if (workspaces) state.workspaces = workspaces;
   else delete state.workspaces;
@@ -160,7 +91,7 @@ function migrateToV2(state: Record<string, unknown>): void {
 }
 
 function migrateToV3(state: Record<string, unknown>): void {
-  state.settings = migrateSettings(state.settings);
+  state.settings = normalizeSettings(state.settings);
 }
 
 const MIGRATIONS: Record<number, (state: Record<string, unknown>) => void> = {

@@ -7,8 +7,10 @@ import { normalizePickerSymbol, pickerSymbolDefault, type PickerSymbolAction } f
 import { WorkspaceManager } from "./features/workspace-manager";
 import { SidebarManager } from "./features/sidebar-manager";
 import { ObsidianHost } from "./host/obsidian-host";
-import { COMMAND_ACTIONS, commandActionToggle, registerCommands } from "./commands";
-import { RIBBON_ITEMS } from "./ui/ribbon";
+import { commandActionToggle } from "./core/command-actions";
+import { pickerActionById, type PickerActionId } from "./core/picker-actions";
+import { CommandController } from "./features/command-controller";
+import { RibbonController } from "./features/ribbon-controller";
 import { OmuxSettingTab } from "./settings";
 import { ConfirmModal, NameModal } from "./ui/name-modal";
 import { UnifiedPickerModal } from "./ui/unified-picker";
@@ -30,8 +32,8 @@ export default class OmuxPlugin extends Plugin {
   private unhookSidebarOpenTracing: (() => void) | null = null;
   private dataSaveChain: Promise<void> = Promise.resolve();
   private readyListeners = new Set<() => void>();
-  private registeredCommandActionIds = new Set<string>();
-  private ribbonEls = new Map<string, HTMLElement>();
+  private commandController!: CommandController;
+  private ribbonController!: RibbonController;
 
   isReady(): boolean {
     return this.initialized;
@@ -96,8 +98,20 @@ export default class OmuxPlugin extends Plugin {
       sidebarPresetNames: () => this.sidebars.presetNames,
       activeSidebarPresetName: () => this.sidebars.activePresetName,
     });
-    registerCommands(this);
-    this.setupRibbonItems();
+    this.commandController = new CommandController({
+      addCommand: (command) => this.addCommand(command),
+      removeCommand: (id) => this.removeCommand(id),
+      isActionEnabled: (id) => this.getCommandActionEnabled(id),
+      context: () => this,
+      reportError: (message, err, id) => reportError(message, "command", "command action failed", { id, error: String(err) }),
+    });
+    this.commandController.sync();
+    this.ribbonController = new RibbonController({
+      addRibbonIcon: (icon, title, callback) => this.addRibbonIcon(icon, title, callback),
+      isActionEnabled: (id) => this.getRibbonItemEnabled(id),
+      open: (id) => this.openPickerAction(id),
+    });
+    this.ribbonController.setup();
     this.addSettingTab(new OmuxSettingTab(this.app, this));
     this.registerEvent(this.app.workspace.on("layout-change", () => this.handleLayoutChange()));
     this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.handleLayoutChange()));
@@ -125,8 +139,7 @@ export default class OmuxPlugin extends Plugin {
     this.sidebars?.onUnload();
     this.statusBar?.remove();
     this.navigationHud?.destroy();
-    for (const el of this.ribbonEls.values()) el.remove();
-    this.ribbonEls.clear();
+    this.ribbonController?.destroy();
     setDebugLogging(false);
   }
 
@@ -232,8 +245,8 @@ export default class OmuxPlugin extends Plugin {
       : 0;
     this.state = migrated;
     setDebugLogging(this.state.settings?.debugLogging === true);
-    this.syncCommandActions();
-    this.syncRibbonItems();
+    this.commandController?.sync();
+    this.ribbonController?.sync();
     if (!corrupt && storedVersion !== OMUX_DATA_VERSION) {
       try {
         await this.persistData();
@@ -371,10 +384,8 @@ export default class OmuxPlugin extends Plugin {
 
   getCommandActionEnabled(id: string): boolean {
     const toggle = commandActionToggle(id);
-    const action = COMMAND_ACTIONS.find((item) => item.id === id);
     const key = toggle?.id ?? id;
-    const defaultEnabled = toggle?.defaultEnabled ?? action?.defaultEnabled ?? false;
-    return this.state.settings?.commandActions?.[key] ?? defaultEnabled;
+    return this.state.settings?.commandActions?.[key] ?? toggle?.defaultEnabled ?? false;
   }
 
   async setCommandActionEnabled(id: string, enabled: boolean): Promise<void> {
@@ -382,57 +393,28 @@ export default class OmuxPlugin extends Plugin {
     const key = toggle?.id ?? id;
     const commandActions = { ...(this.state.settings?.commandActions ?? {}), [key]: enabled };
     await this.updateSetting({ commandActions });
-    this.syncCommandActions();
-  }
-
-  syncCommandActions(): void {
-    for (const action of COMMAND_ACTIONS) {
-      const enabled = !(action.desktopOnly && Platform.isMobile) && this.getCommandActionEnabled(action.id);
-      const registered = this.registeredCommandActionIds.has(action.id);
-      if (enabled && !registered) {
-        this.addCommand({
-          id: action.id,
-          name: action.name,
-          ...(action.hotkeys ? { hotkeys: action.hotkeys } : {}),
-          callback: () => {
-            void Promise.resolve(action.run(this)).catch((err) => {
-              reportError(`Failed to run "${action.name}".`, "command", "command action failed", { id: action.id, error: String(err) });
-            });
-          },
-        });
-        this.registeredCommandActionIds.add(action.id);
-      } else if (!enabled && registered) {
-        this.removeCommand(action.id);
-        this.registeredCommandActionIds.delete(action.id);
-      }
-    }
+    this.commandController?.sync();
   }
 
   getRibbonItemEnabled(id: string): boolean {
-    const item = RIBBON_ITEMS.find((candidate) => candidate.id === id);
-    return this.state.settings?.ribbonItems?.[id] ?? item?.defaultEnabled ?? false;
+    const action = pickerActionById(id);
+    return this.state.settings?.ribbonItems?.[id] ?? action?.defaultRibbon ?? false;
   }
 
   async setRibbonItemEnabled(id: string, enabled: boolean): Promise<void> {
     const ribbonItems = { ...(this.state.settings?.ribbonItems ?? {}), [id]: enabled };
     await this.updateSetting({ ribbonItems });
-    this.syncRibbonItems();
+    this.ribbonController?.sync();
   }
 
-  private setupRibbonItems(): void {
-    for (const item of RIBBON_ITEMS) {
-      const el = this.addRibbonIcon(item.icon, item.title, () => item.open(this));
-      this.ribbonEls.set(item.id, el);
-    }
-    this.syncRibbonItems();
-  }
-
-  syncRibbonItems(): void {
-    for (const item of RIBBON_ITEMS) {
-      const el = this.ribbonEls.get(item.id);
-      if (!el) continue;
-      const enabled = !(item.desktopOnly && Platform.isMobile) && this.getRibbonItemEnabled(item.id);
-      el.style.display = enabled ? "" : "none";
+  openPickerAction(id: PickerActionId): void {
+    switch (id) {
+      case "all": this.openGoAnywherePicker(); return;
+      case "workspace": this.openWorkspacePicker(); return;
+      case "tabs": this.openTabPicker(); return;
+      case "sidebar": this.openSidebarPresetPicker(); return;
+      case "actions": this.openCommandsPicker(); return;
+      case "individual": this.openAddPaneFlow(); return;
     }
   }
 
@@ -508,8 +490,8 @@ export default class OmuxPlugin extends Plugin {
     } catch (err) {
       reportError("Failed to initialize sidebar presets after reset.", "lifecycle", "reset sidebar initialize failed", { error: String(err) });
     }
-    this.syncCommandActions();
-    this.syncRibbonItems();
+    this.commandController?.sync();
+    this.ribbonController?.sync();
     this.updateStatusBar();
     new Notice("Omux state was reset from the current layout.");
   }

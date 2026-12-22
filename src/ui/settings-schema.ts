@@ -1,0 +1,216 @@
+import { Platform, type Setting, type SettingDefinitionItem, type SettingGroupItem } from "obsidian";
+import type OmuxPlugin from "../main";
+import { COMMAND_ACTION_TOGGLES } from "../core/command-actions";
+import { PICKER_ACTIONS } from "../core/picker-actions";
+import { PICKER_KEYBIND_CONTROLS, pickerKeybindChoice } from "../core/picker-keybinds";
+import { PICKER_SYMBOL_CONTROLS } from "../core/picker-symbols";
+import { renderPickerKeybindSetting } from "./picker-keybind-setting";
+
+export interface SettingsControlAccessor {
+  get(): unknown;
+  set(value: unknown): Promise<void>;
+}
+
+export interface SettingsSchema {
+  definitions: SettingDefinitionItem[];
+  controls: Map<string, SettingsControlAccessor>;
+}
+
+export function createSettingsSchema(plugin: OmuxPlugin): SettingsSchema {
+  const controls = new Map<string, SettingsControlAccessor>();
+
+  const toggle = (
+    key: string,
+    name: string,
+    desc: string,
+    get: () => boolean,
+    set: (value: boolean) => Promise<void> | void,
+  ): SettingGroupItem => {
+    controls.set(key, {
+      get,
+      set: async (value) => {
+        await set(value === true);
+      },
+    });
+    return { name, desc, control: { type: "toggle" as const, key } };
+  };
+
+  const sidebarItems: SettingGroupItem[] = [
+    toggle(
+      "uniqueSidebarPanes",
+      "Unique Sidebar Panes",
+      "Picks the sidebar preset with the desired pane when picked.",
+      () => plugin.sidebars.getUniqueSidebarPanes(),
+      (value) => plugin.sidebars.setUniqueSidebarPanes(value),
+    ),
+    toggle(
+      "captureSidebarOpenState",
+      "Capture Open Sidebars",
+      "Store and restore which sidebars are open in each preset.",
+      () => plugin.sidebars.getCaptureSidebarOpenState(),
+      (value) => plugin.sidebars.setCaptureSidebarOpenState(value),
+    ),
+    toggle(
+      "saveSidebarWidth",
+      "Save Sidebar Width",
+      "Capture and restore the side dock width in presets. Pane split dimensions are always captured.",
+      () => plugin.sidebars.getSaveSidebarWidth(),
+      (value) => plugin.sidebars.setSaveSidebarWidth(value),
+    ),
+  ];
+
+  const generalItems: SettingGroupItem[] = [
+    toggle(
+      "showNavigationHud",
+      "Navigation HUD",
+      "Show the navigation HUD when cycling workspaces or sidebar presets.",
+      () => plugin.getNavigationHudEnabled(),
+      (value) => plugin.setNavigationHudEnabled(value),
+    ),
+  ];
+
+  const keybindItems: SettingDefinitionItem[] = PICKER_KEYBIND_CONTROLS.map((control) => {
+    const key = `pickerKeybind.${control.action}`;
+    controls.set(key, {
+      get: () => pickerKeybindChoice(control.action, plugin.getPickerKeybind(control.action)),
+      set: (value) => plugin.setPickerKeybind(control.action, String(value)),
+    });
+    return {
+      name: control.name,
+      desc: control.description,
+      render: (setting: Setting) => renderPickerKeybindSetting(setting, control, plugin),
+    };
+  });
+
+  const symbolItems: SettingDefinitionItem[] = PICKER_SYMBOL_CONTROLS.map((control) => {
+    const key = `pickerSymbol.${control.action}`;
+    controls.set(key, {
+      get: () => plugin.getPickerSymbol(control.action),
+      set: (value) => plugin.setPickerSymbol(control.action, String(value)),
+    });
+    return {
+      name: control.name,
+      desc: control.description,
+      control: {
+        type: "text" as const,
+        key,
+        placeholder: control.defaultSymbol,
+      },
+    };
+  });
+
+  const commandItems: SettingDefinitionItem[] = COMMAND_ACTION_TOGGLES
+    .filter((entry) => !(entry.desktopOnly && Platform.isMobile))
+    .map((entry) => {
+      const key = `commandAction.${entry.id}`;
+      controls.set(key, {
+        get: () => plugin.getCommandActionEnabled(entry.id),
+        set: (value) => plugin.setCommandActionEnabled(entry.id, value === true),
+      });
+      return {
+        name: entry.name,
+        desc: entry.description,
+        control: { type: "toggle" as const, key },
+      };
+    });
+
+  const ribbonItems: SettingDefinitionItem[] = PICKER_ACTIONS
+    .filter((action) => !(action.desktopOnly && Platform.isMobile))
+    .map((action) => {
+      const key = `ribbonItem.${action.id}`;
+      controls.set(key, {
+        get: () => plugin.getRibbonItemEnabled(action.id),
+        set: (value) => plugin.setRibbonItemEnabled(action.id, value === true),
+      });
+      return {
+        name: action.name,
+        desc: action.description,
+        control: { type: "toggle" as const, key },
+      };
+    });
+
+  const advancedItems: SettingGroupItem[] = [
+    toggle(
+      "debugLogging",
+      "Debug Logging",
+      "Store verbose Omux events in this session's log file.",
+      () => plugin.getDebugLoggingEnabled(),
+      (value) => plugin.setDebugLoggingEnabled(value),
+    ),
+    {
+      name: "Error bundle",
+      desc: "Copy and download this session's error bundle for bug reports.",
+      render: (setting: Setting) => {
+        setting.addButton((button) =>
+          button.setButtonText("Export error bundle").onClick(async () => {
+            await plugin.exportErrorBundle();
+          }),
+        );
+      },
+    },
+    {
+      name: "Reset plugin state",
+      desc: "Back up current data, reset Omux to fresh defaults, and rebuild workspaces and sidebar presets from the current Obsidian layout.",
+      render: (setting: Setting) => {
+        setting.addButton((button) =>
+          button
+            .setButtonText("Reset plugin state")
+            .setDestructive()
+            .onClick(() => plugin.resetPluginState()),
+        );
+      },
+    },
+  ];
+
+  return {
+    controls,
+    definitions: [
+      {
+        type: "group",
+        heading: "Sidebar",
+        visible: !Platform.isMobile,
+        items: sidebarItems,
+      },
+      {
+        type: "group",
+        heading: "General",
+        items: generalItems,
+      },
+      {
+        type: "group",
+        heading: "Customization",
+        items: [
+          {
+            type: "page",
+            name: "Picker keybinds",
+            desc: "Sort, rename, delete, and reorder bindings for the picker.",
+            items: keybindItems,
+          },
+          {
+            type: "page",
+            name: "Picker symbols",
+            desc: "Customize the symbols that open picker modes.",
+            items: symbolItems,
+          },
+          {
+            type: "page",
+            name: "Command actions",
+            desc: "Enable or disable Omux command actions.",
+            items: commandItems,
+          },
+          {
+            type: "page",
+            name: "Ribbon items",
+            desc: "Choose which picker actions appear in the Obsidian ribbon.",
+            items: ribbonItems,
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: "Advanced",
+        items: advancedItems,
+      },
+    ],
+  };
+}
