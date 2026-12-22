@@ -1,22 +1,21 @@
-import type { WorkspaceManager } from "./workspace-manager";
-import type { SidebarManager } from "./sidebar-manager";
+import type { PickerActionId } from "../core/actions";
 import type { SwapDirection } from "../core/order";
 
 export interface ActionContext {
-  workspaces: WorkspaceManager;
-  sidebars: SidebarManager;
-  openWorkspacePicker(): void;
-  openGoAnywherePicker(): void;
-  openCommandsPicker(): void;
-  openTabPicker(): void;
-  openSidebarPresetPicker(): void;
-  openAddPaneFlow(): void;
-  openNewSidebarPresetModal(): void;
-  openRenameWorkspaceModal(): void;
-  newWorkspace(): void;
-  moveCurrentTabToWorkspace(): void;
-  cycleWorkspace(delta: number): Promise<void>;
-  cycleSidebar(delta: number): Promise<void>;
-  swapWorkspace(direction: SwapDirection): Promise<void>;
-  swapSidebar(direction: SwapDirection): Promise<void>;
+  openPickerAction(id: PickerActionId): void;
+  newSpace(): void;
+  renameSpace(): void;
+  closeSpace(): Promise<void> | void;
+  nextSpace(): Promise<void> | void;
+  previousSpace(): Promise<void> | void;
+  swapSpace(direction: SwapDirection): Promise<void> | void;
+  recentSpace(): Promise<void> | void;
+  newPreset(): void;
+  renamePreset(): void;
+  closePreset(): Promise<void> | void;
+  nextPreset(): Promise<void> | void;
+  previousPreset(): Promise<void> | void;
+  swapPreset(direction: SwapDirection): Promise<void> | void;
+  recentPreset(): Promise<void> | void;
+  moveCurrentTabToSpace(): void;
 }

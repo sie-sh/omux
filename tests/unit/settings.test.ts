@@ -33,5 +33,9 @@ describe("settings normalization", () => {
     expect(settings.ribbonItems).toEqual({ all: false, workspace: true });
     expect(normalizeSettings({ pickerKeybinds: { moveUp: "ctrl-up", moveDown: "alt-down" } }).pickerKeybinds)
       .toEqual({ swapPrevious: "ctrl-up", swapNext: "alt-down" });
+    expect(normalizeSettings({ ribbonItems: { individual: true }, pickerSymbols: { workspacesOnly: "#", individual: "$" } }))
+      .toMatchObject({ ribbonItems: { panes: true }, pickerSymbols: { entities: "#", items: "$" } });
+    expect(normalizeSettings({ commandActions: { "go-anywhere:open-picker": false, "workspace:open-picker": false } }).commandActions)
+      .toEqual({ all: false, workspace: false });
   });
 });

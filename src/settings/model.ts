@@ -1,6 +1,5 @@
 import type { OmuxSettings } from "../types";
-import { COMMAND_ACTION_TOGGLES, commandActionToggle } from "../core/command-actions";
-import { PICKER_ACTION_IDS } from "../picker/actions";
+import { ACTION_TOGGLES, RIBBON_ACTION_IDS, actionToggle } from "../core/actions";
 import { PICKER_KEYBIND_CONTROLS, type PickerKeybindAction } from "../picker/keybinds";
 import {
   PICKER_SYMBOL_CONTROLS,
@@ -41,12 +40,27 @@ function stringMap(raw: unknown): Record<string, string> {
 }
 
 const LEGACY_COMMAND_TOGGLES: Record<string, string> = {
+  "go-anywhere:open-picker": "all",
+  commands: "actions",
+  "workspace:open-picker": "workspace",
+  "tab:open-picker": "tabs",
+  "sidebar:open-preset-picker": "sidebar",
+  "pane:open-picker": "panes",
   "workspace:move": "workspace:swap",
   "workspace:move-next": "workspace:swap",
   "workspace:move-last": "workspace:swap",
   "sidebar:move": "sidebar:swap",
   "sidebar:move-next": "sidebar:swap",
   "sidebar:move-last": "sidebar:swap",
+};
+
+const LEGACY_RIBBON_ITEMS: Record<string, string> = {
+  individual: "panes",
+};
+
+const LEGACY_SYMBOLS: Record<string, string> = {
+  workspacesOnly: "entities",
+  individual: "items",
 };
 
 const LEGACY_KEYBINDS: Record<string, string> = {
@@ -59,10 +73,10 @@ function normalizeCommandActions(raw: unknown): Record<string, boolean> {
   const out: Record<string, boolean> = {};
   for (const [key, value] of Object.entries(input)) {
     const mapped = LEGACY_COMMAND_TOGGLES[key] ?? key;
-    const toggle = commandActionToggle(mapped);
+    const toggle = actionToggle(mapped);
     if (toggle) out[toggle.id] = value;
   }
-  const known = new Set(COMMAND_ACTION_TOGGLES.map((toggle) => toggle.id));
+  const known = new Set(ACTION_TOGGLES.map((toggle) => toggle.id));
   for (const key of Object.keys(out)) {
     if (!known.has(key)) delete out[key];
   }
@@ -72,8 +86,10 @@ function normalizeCommandActions(raw: unknown): Record<string, boolean> {
 function normalizeRibbonItems(raw: unknown): Record<string, boolean> {
   const input = booleanMap(raw);
   const out: Record<string, boolean> = {};
+  const known = new Set(RIBBON_ACTION_IDS);
   for (const [key, value] of Object.entries(input)) {
-    if (PICKER_ACTION_IDS.has(key)) out[key] = value;
+    const mapped = LEGACY_RIBBON_ITEMS[key] ?? key;
+    if (known.has(mapped)) out[mapped] = value;
   }
   return out;
 }
@@ -98,8 +114,9 @@ function normalizePickerSymbols(raw: unknown): Partial<Record<PickerSymbolAction
   const out: Partial<Record<PickerSymbolAction, string>> = {};
   const known = new Set(PICKER_SYMBOL_CONTROLS.map((control) => control.action));
   for (const [key, value] of Object.entries(input)) {
-    if (known.has(key as PickerSymbolAction)) {
-      const action = key as PickerSymbolAction;
+    const mapped = LEGACY_SYMBOLS[key] ?? key;
+    if (known.has(mapped as PickerSymbolAction)) {
+      const action = mapped as PickerSymbolAction;
       out[action] = normalizePickerSymbol(value, pickerSymbolDefault(action));
     }
   }

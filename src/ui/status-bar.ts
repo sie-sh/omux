@@ -35,8 +35,8 @@ export class StatusBarController {
     this.ready = true;
     const workspaceItem = this.plugin.addStatusBarItem();
     workspaceItem.addClass("omux-status-item", "omux-status-workspace", "mod-clickable");
-    workspaceItem.setAttribute("aria-label", "Current workspace");
-    setTooltip(workspaceItem, "Current workspace — click for workspaces and actions");
+    workspaceItem.setAttribute("aria-label", "Current space");
+    setTooltip(workspaceItem, "Current space — click for spaces and actions");
     const workspaceIcon = workspaceItem.createSpan({ cls: "status-bar-item-segment icon" });
     setIcon(workspaceIcon, "lucide-layers");
     this.workspaceText = workspaceItem.createSpan({ cls: "status-bar-item-segment omux-status-text" });
@@ -66,7 +66,7 @@ export class StatusBarController {
   }
 
   update(workspaceName: string, sidebarName: string): void {
-    if (this.workspaceText) this.workspaceText.textContent = workspaceName || "No workspace";
+    if (this.workspaceText) this.workspaceText.textContent = workspaceName || "No space";
     if (this.sidebarText) this.sidebarText.textContent = sidebarName || "No preset";
   }
 
@@ -83,7 +83,7 @@ export class StatusBarController {
     const names = this.actions.workspaceNames();
     this.showStatusMenu(anchorEl, (menu, addEntry) => {
       menu.addItem((item) => {
-        item.setTitle("Open Workspace Picker…").setIcon("lucide-list").onClick(() => this.actions.openWorkspacePicker());
+        item.setTitle("Open Workspace…").setIcon("lucide-list").onClick(() => this.actions.openWorkspacePicker());
       });
       menu.addSeparator();
       for (const name of names) {
@@ -102,7 +102,7 @@ export class StatusBarController {
       }
       menu.addSeparator();
       menu.addItem((item) => {
-        item.setTitle("New Workspace").setIcon("lucide-plus").onClick(() => {
+        item.setTitle("New Space").setIcon("lucide-plus").onClick(() => {
           menu.hide();
           this.actions.newWorkspace();
         });
@@ -115,7 +115,7 @@ export class StatusBarController {
     const names = this.actions.sidebarPresetNames();
     this.showStatusMenu(anchorEl, (menu, addEntry) => {
       menu.addItem((item) => {
-        item.setTitle("Open Sidebar Picker…").setIcon("lucide-layout-list").onClick(() => this.actions.openSidebarPresetPicker());
+        item.setTitle("Open Sidebar…").setIcon("lucide-layout-list").onClick(() => this.actions.openSidebarPresetPicker());
       });
       menu.addSeparator();
       for (const name of names) {
@@ -134,7 +134,7 @@ export class StatusBarController {
       }
       menu.addSeparator();
       menu.addItem((item) => {
-        item.setTitle("New Sidebar Preset…").setIcon("lucide-plus").onClick(() => {
+        item.setTitle("New Preset…").setIcon("lucide-plus").onClick(() => {
           menu.hide();
           this.actions.newSidebarPreset();
         });

@@ -641,6 +641,15 @@ export class SidebarManager {
     return uniqueName(this.presetNames, "preset");
   }
 
+  async loadMostRecent(): Promise<void> {
+    if (Platform.isMobile) return;
+    const active = this.activePresetName;
+    const target = this.recentPresetNames.find(
+      (name) => name !== active && this.presetNames.includes(name),
+    );
+    if (target) await this.select(target);
+  }
+
   async cycle(
     delta: number,
     onPlanned?: (info: { target: string; exited: string }) => void,

@@ -65,7 +65,7 @@ export async function run(ctx) {
       await p.sidebars.setUniqueSidebarPanes(true);
       await p.sidebars.create("ctrl-enter-preset");
       const before = JSON.stringify(p.sidebars.getPreset("ctrl-enter-preset"));
-      p.openAddPaneFlow();
+      p.openPanesPicker();
       await new Promise((resolve) => setTimeout(resolve, 60));
       const input = document.querySelector(".prompt-input");
       input?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }));
@@ -76,6 +76,30 @@ export async function run(ctx) {
       return { before, after, same: before === after };
     `);
     assert.equal(result.same, false, "Ctrl+Enter should add a pane to the active preset");
+  });
+
+  await time("sidebar actions: rename and close commands update presets", async () => {
+    const result = await actionEval("sidebar.actions", `
+      const p = app.plugins.plugins.omux;
+      await p.sidebars.create("action-preset");
+      const created = p.sidebars.activePresetName;
+      app.commands.executeCommandById("omux:sidebar:rename");
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      let modal = Array.from(document.querySelectorAll(".modal-container")).at(-1);
+      const input = modal?.querySelector(".omux-name-input");
+      input.value = "renamed-preset";
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const afterRename = { active: p.sidebars.activePresetName, names: p.sidebars.presetNames };
+      app.commands.executeCommandById("omux:sidebar:close");
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const afterDelete = { active: p.sidebars.activePresetName, names: p.sidebars.presetNames };
+      return { created, afterRename, afterDelete };
+    `);
+    assert.equal(result.created, "action-preset");
+    assert.equal(result.afterRename.active, "renamed-preset");
+    assert.ok(result.afterRename.names.includes("renamed-preset"));
+    assert.ok(!result.afterDelete.names.includes("renamed-preset"));
   });
 
   await time("picker: opens with entries and closes", async () => {
@@ -185,6 +209,11 @@ export async function run(ctx) {
         sidebarMoveLastEnabled: p.getCommandActionEnabled("sidebar:swap-previous"),
         moveNextRegistered: !!app.commands.commands["omux:workspace:swap-next"],
         nextRegistered: !!app.commands.commands["omux:workspace:next"],
+        spacesPickerRegistered: (app.commands.commands["omux:workspace:open-spaces-picker"]?.name ?? "").endsWith("Open Spaces…"),
+        presetsPickerRegistered: (app.commands.commands["omux:sidebar:open-presets-picker"]?.name ?? "").endsWith("Open Presets…"),
+        sidebarRenameRegistered: !!app.commands.commands["omux:sidebar:rename"],
+        sidebarCloseRegistered: !!app.commands.commands["omux:sidebar:close"],
+        sidebarRecentRegistered: !!app.commands.commands["omux:sidebar:recent"],
       };
       await p.setCommandActionEnabled("workspace:swap-next", true);
       const enabled = {
@@ -223,6 +252,11 @@ export async function run(ctx) {
     assert.equal(result.before.sidebarMoveLastEnabled, false);
     assert.equal(result.before.moveNextRegistered, false);
     assert.equal(result.before.nextRegistered, true);
+    assert.equal(result.before.spacesPickerRegistered, true);
+    assert.equal(result.before.presetsPickerRegistered, true);
+    assert.equal(result.before.sidebarRenameRegistered, true);
+    assert.equal(result.before.sidebarCloseRegistered, true);
+    assert.equal(result.before.sidebarRecentRegistered, true);
     assert.equal(result.enabled.enabled, true);
     assert.equal(result.enabled.registered, true);
     assert.equal(result.disabled.enabled, false);
@@ -231,44 +265,49 @@ export async function run(ctx) {
     assert.equal(result.presetMoved, true);
   });
 
-  await time("ribbon: picker items default to all and workspace", async () => {
+  await time("ribbon: picker and management items default to All and Workspace", async () => {
     const result = await actionEval("ribbon.defaults", `
       const p = app.plugins.plugins.omux;
       const items = Array.from(document.querySelectorAll(".side-dock-ribbon-action"))
         .filter((el) => (el.getAttribute("aria-label") ?? "").startsWith("Omux:"))
         .map((el) => ({ title: el.getAttribute("aria-label"), hidden: el.style.display === "none" }));
-      const before = {
-        all: p.getRibbonItemEnabled("all"),
-        workspace: p.getRibbonItemEnabled("workspace"),
-        sidebar: p.getRibbonItemEnabled("sidebar"),
-        actions: p.getRibbonItemEnabled("actions"),
-        individual: p.getRibbonItemEnabled("individual"),
-      };
+      const ids = [
+        "all", "workspace", "spaces", "tabs", "sidebar", "presets", "panes", "actions",
+        "workspace:new", "workspace:rename", "workspace:close",
+        "sidebar:new", "sidebar:rename", "sidebar:close",
+      ];
+      const before = Object.fromEntries(ids.map((id) => [id, p.getRibbonItemEnabled(id)]));
       await p.setRibbonItemEnabled("sidebar", true);
       const afterToggle = p.getRibbonItemEnabled("sidebar");
       await p.setRibbonItemEnabled("sidebar", false);
       return { items, before, afterToggle };
     `);
-    assert.equal(result.before.all, true);
-    assert.equal(result.before.workspace, true);
-    assert.equal(result.before.sidebar, false);
-    assert.equal(result.before.actions, false);
-    assert.equal(result.before.individual, false);
+    for (const id of [
+      "all", "workspace", "spaces", "tabs", "sidebar", "presets", "panes", "actions",
+      "workspace:new", "workspace:rename", "workspace:close",
+      "sidebar:new", "sidebar:rename", "sidebar:close",
+    ]) {
+      assert.equal(result.before[id], id === "all" || id === "workspace", `${id} default`);
+    }
     assert.equal(result.afterToggle, true);
     const byTitle = Object.fromEntries(result.items.map((item) => [item.title, item]));
-    assert.equal(byTitle["Omux: all"]?.hidden, false);
-    assert.equal(byTitle["Omux: workspaces (workspace)"]?.hidden, false);
-    assert.equal(byTitle["Omux: sidebar"]?.hidden, true);
-    assert.equal(byTitle["Omux: actions"]?.hidden, true);
-    assert.equal(byTitle["Omux: individual panes"]?.hidden, true);
+    assert.equal(byTitle["Omux: All"]?.hidden, false);
+    assert.equal(byTitle["Omux: Workspace"]?.hidden, false);
+    for (const title of [
+      "Omux: Spaces", "Omux: Tabs", "Omux: Sidebar", "Omux: Presets", "Omux: Panes", "Omux: Actions",
+      "Omux: New Space", "Omux: Rename Space", "Omux: Close Space",
+      "Omux: New Preset", "Omux: Rename Preset", "Omux: Close Preset",
+    ]) {
+      assert.equal(byTitle[title]?.hidden, true, `${title} hidden by default`);
+    }
   });
 
-  await time("tabs picker: $ within workspace mode lists individual tabs only and Open Tab action exists", async () => {
+  await time("tabs picker: $ within workspace mode lists tabs only and Open Tabs action exists", async () => {
     const result = await actionEval("tabs.picker", `
       const p = app.plugins.plugins.omux;
       const activeModal = () => Array.from(document.querySelectorAll(".modal-container")).at(-1);
       const commandExists = !!app.commands.commands["omux:tab:open-picker"];
-      p.openTabPicker();
+      p.openTabsPicker();
       await new Promise((resolve) => setTimeout(resolve, 80));
       let modal = activeModal();
       const directBreadcrumb = modal?.querySelector(".omux-picker-breadcrumb-path")?.textContent ?? "";
@@ -276,7 +315,7 @@ export async function run(ctx) {
       modal?.querySelector(".modal-close-button")?.click();
       await new Promise((resolve) => setTimeout(resolve, 60));
 
-      p.openGoAnywherePicker();
+      p.openAllPicker();
       await new Promise((resolve) => setTimeout(resolve, 80));
       modal = activeModal();
       const input = modal?.querySelector(".prompt-input");
@@ -295,13 +334,35 @@ export async function run(ctx) {
       return { commandExists, directBreadcrumb, directRows: directRows.slice(0, 12), workspaceSymbols, dollarBreadcrumb, tabRows: tabRows.slice(0, 8), workspaceRows };
     `);
     assert.equal(result.commandExists, true);
-    assert.equal(result.directBreadcrumb, "@ workspace > $ individual tabs");
-    assert.ok(result.directRows.length > 0, "individual tab picker should list tabs");
-    assert.ok(result.workspaceSymbols.some((text) => text.includes("$ individual tabs")), `workspace symbols: ${JSON.stringify(result.workspaceSymbols)}`);
-    assert.equal(result.dollarBreadcrumb, "@ workspace > $ individual tabs");
-    assert.equal(result.workspaceRows, 0, "individual tab picker should not list workspace rows");
-    assert.ok(result.tabRows.length > 0, "individual tab picker should list tab rows");
+    assert.equal(result.directBreadcrumb, "@ workspace > $ tabs");
+    assert.ok(result.directRows.length > 0, "tab picker should list tabs");
+    assert.ok(result.workspaceSymbols.some((text) => text.includes("$ tabs")), `workspace symbols: ${JSON.stringify(result.workspaceSymbols)}`);
+    assert.equal(result.dollarBreadcrumb, "@ workspace > $ tabs");
+    assert.equal(result.workspaceRows, 0, "tab picker should not list workspace rows");
+    assert.ok(result.tabRows.length > 0, "tab picker should list tab rows");
     assert.ok(result.tabRows.every((text) => text.includes("·")), `tab rows should show workspace context: ${JSON.stringify(result.tabRows)}`);
+  });
+
+  await time("actions picker: groups commands by General, Workspace, Sidebar, Picker with indentation", async () => {
+    const result = await actionEval("actions.picker", `
+      const p = app.plugins.plugins.omux;
+      const activeModal = () => Array.from(document.querySelectorAll(".modal-container")).at(-1);
+      p.openActionsPicker();
+      await new Promise((resolve) => setTimeout(resolve, 90));
+      const modal = activeModal();
+      const groups = Array.from(modal?.querySelectorAll(".omux-action-group-row") ?? []).map((el) => el.textContent ?? "");
+      const actions = Array.from(modal?.querySelectorAll(".omux-action-row") ?? []).map((el) => ({
+        label: el.textContent ?? "",
+        padding: el.style.paddingLeft,
+      }));
+      modal?.querySelector(".modal-close-button")?.click();
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return { groups, actions: actions.slice(0, 12), actionCount: actions.length };
+    `);
+    assert.deepEqual(result.groups, ["General", "Workspace", "Sidebar", "Picker"]);
+    assert.ok(result.actionCount > 10, `expected all command actions, got ${result.actionCount}`);
+    assert.equal(result.actions[0]?.label, "Open All…");
+    assert.equal(result.actions[0]?.padding, "26px");
   });
 
   await time("state: no error entries after core flows", async () => {

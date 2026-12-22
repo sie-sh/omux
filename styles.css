@@ -88,6 +88,12 @@
   gap: 8px;
 }
 
+.omux-action-group-row {
+  padding-left: 8px;
+  color: var(--text-muted);
+  font-size: 0.85em;
+}
+
 .omux-workspace-main {
   flex: 1;
   min-width: 0;

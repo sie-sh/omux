@@ -1,7 +1,12 @@
 import { Platform, type Setting, type SettingDefinitionItem, type SettingGroupItem } from "obsidian";
 import type OmuxPlugin from "../main";
-import { COMMAND_ACTION_TOGGLES, type CommandGroup } from "../core/command-actions";
-import { PICKER_ACTIONS } from "../picker/actions";
+import {
+  ACTION_GROUP_HEADINGS,
+  ACTION_GROUP_ORDER,
+  ACTION_TOGGLES,
+  RIBBON_ACTIONS,
+  type ActionGroup,
+} from "../core/actions";
 import { PICKER_KEYBIND_CONTROLS, pickerKeybindChoice } from "../picker/keybinds";
 import { PICKER_SYMBOL_CONTROLS } from "../picker/symbols";
 import { renderPickerKeybindSetting } from "../picker/keybind-setting";
@@ -99,8 +104,8 @@ export function createSettingsSchema(plugin: OmuxPlugin): SettingsSchema {
     };
   });
 
-  const commandItemsByGroup = (group: CommandGroup): SettingGroupItem[] =>
-    COMMAND_ACTION_TOGGLES
+  const commandItemsByGroup = (group: ActionGroup): SettingGroupItem[] =>
+    ACTION_TOGGLES
       .filter((entry) => entry.group === group && !(entry.desktopOnly && Platform.isMobile))
       .map((entry) => {
         const key = `commandAction.${entry.id}`;
@@ -115,19 +120,15 @@ export function createSettingsSchema(plugin: OmuxPlugin): SettingsSchema {
         };
       });
 
-  const commandGroupHeadings: Array<{ group: CommandGroup; heading: string }> = [
-    { group: "general", heading: "General" },
-    { group: "picker", heading: "Picker" },
-    { group: "workspace", heading: "Workspace" },
-    { group: "sidebar", heading: "Sidebar" },
-  ];
   const commandGroups: SettingDefinitionItem[] = [];
-  for (const { group, heading } of commandGroupHeadings) {
+  for (const group of ACTION_GROUP_ORDER) {
     const items = commandItemsByGroup(group);
-    if (items.length > 0) commandGroups.push({ type: "group", heading, items });
+    if (items.length > 0) {
+      commandGroups.push({ type: "group", heading: ACTION_GROUP_HEADINGS[group], items });
+    }
   }
 
-  const ribbonItems: SettingDefinitionItem[] = PICKER_ACTIONS
+  const ribbonItems: SettingDefinitionItem[] = RIBBON_ACTIONS
     .filter((action) => !(action.desktopOnly && Platform.isMobile))
     .map((action) => {
       const key = `ribbonItem.${action.id}`;
@@ -136,7 +137,7 @@ export function createSettingsSchema(plugin: OmuxPlugin): SettingsSchema {
         set: (value) => plugin.setRibbonItemEnabled(action.id, value === true),
       });
       return {
-        name: action.name,
+        name: action.label,
         desc: action.description,
         control: { type: "toggle" as const, key },
       };
@@ -195,15 +196,15 @@ export function createSettingsSchema(plugin: OmuxPlugin): SettingsSchema {
         items: [
           {
             type: "page",
-            name: "Command actions",
-            desc: "Enable or disable Omux command actions.",
-            items: commandGroups,
+            name: "Ribbon items",
+            desc: "Choose which actions appear in the Obsidian ribbon.",
+            items: ribbonItems,
           },
           {
             type: "page",
-            name: "Ribbon items",
-            desc: "Choose which picker actions appear in the Obsidian ribbon.",
-            items: ribbonItems,
+            name: "Command actions",
+            desc: "Enable or disable Omux command actions.",
+            items: commandGroups,
           },
           {
             type: "page",

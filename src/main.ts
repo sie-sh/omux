@@ -7,8 +7,7 @@ import { normalizePickerSymbol, pickerSymbolDefault, type PickerSymbolAction } f
 import { WorkspaceManager } from "./features/workspace-manager";
 import { SidebarManager } from "./features/sidebar-manager";
 import { ObsidianHost } from "./host/obsidian-host";
-import { commandActionToggle } from "./core/command-actions";
-import { pickerActionById, type PickerActionId } from "./picker/actions";
+import { actionById, actionToggle, type PickerActionId } from "./core/actions";
 import { CommandController } from "./features/command-controller";
 import { RibbonController } from "./features/ribbon-controller";
 import { OmuxSettingTab } from "./settings";
@@ -84,16 +83,16 @@ export default class OmuxPlugin extends Plugin {
     this.sidebars = new SidebarManager(host, () => this.state, () => this.persistData(), () => this.updateStatusBar());
     this.statusBar = new StatusBarController(this, {
       openWorkspacePicker: () => this.openWorkspacePicker(),
-      newWorkspace: () => this.newWorkspace(),
+      newWorkspace: () => this.newSpace(),
       selectWorkspace: (name) => void this.workspaces.load(name),
-      renameWorkspace: (name) => this.openRenameWorkspaceModal(name),
+      renameWorkspace: (name) => this.openRenameSpaceModal(name),
       deleteWorkspace: (name) => void this.workspaces.delete(name),
       workspaceNames: () => this.workspaces.names,
       activeWorkspaceName: () => this.workspaces.activeName,
-      openSidebarPresetPicker: () => this.openSidebarPresetPicker(),
-      newSidebarPreset: () => this.openNewSidebarPresetModal(),
+      openSidebarPresetPicker: () => this.openSidebarPicker(),
+      newSidebarPreset: () => this.openNewPresetModal(),
       selectSidebarPreset: (name) => void this.sidebars.select(name),
-      renameSidebarPreset: (name) => this.openRenameSidebarPresetModal(name),
+      renameSidebarPreset: (name) => this.openRenamePresetModal(name),
       deleteSidebarPreset: (name) => void this.sidebars.delete(name),
       sidebarPresetNames: () => this.sidebars.presetNames,
       activeSidebarPresetName: () => this.sidebars.activePresetName,
@@ -109,7 +108,8 @@ export default class OmuxPlugin extends Plugin {
     this.ribbonController = new RibbonController({
       addRibbonIcon: (icon, title, callback) => this.addRibbonIcon(icon, title, callback),
       isActionEnabled: (id) => this.getRibbonItemEnabled(id),
-      open: (id) => this.openPickerAction(id),
+      context: () => this,
+      reportError: (message, err, id) => reportError(message, "ribbon", "ribbon action failed", { id, error: String(err) }),
     });
     this.ribbonController.setup();
     this.addSettingTab(new OmuxSettingTab(this.app, this));
@@ -292,68 +292,143 @@ export default class OmuxPlugin extends Plugin {
     this.statusBar?.update(this.workspaces.activeName, this.sidebars.activePresetName);
   }
 
-  openWorkspacePicker(): void {
-    new UnifiedPickerModal(this, { initialModes: ["workspace", "workspaceOnly"] }).open();
+  openAllPicker(): void {
+    new UnifiedPickerModal(this).open();
   }
 
-  newWorkspace(): void {
+  openWorkspacePicker(): void {
+    new UnifiedPickerModal(this, { initialModes: ["workspace"] }).open();
+  }
+
+  openSpacesPicker(): void {
+    new UnifiedPickerModal(this, { initialModes: ["workspace", "spaces"] }).open();
+  }
+
+  openTabsPicker(): void {
+    new UnifiedPickerModal(this, { initialModes: ["workspace", "tabs"] }).open();
+  }
+
+  openSidebarPicker(): void {
+    new UnifiedPickerModal(this, { initialModes: ["sidebar"] }).open();
+  }
+
+  openPresetsPicker(): void {
+    new UnifiedPickerModal(this, { initialModes: ["sidebar", "presets"] }).open();
+  }
+
+  openPanesPicker(): void {
+    new UnifiedPickerModal(this, { initialModes: ["sidebar", "panes"] }).open();
+  }
+
+  openActionsPicker(): void {
+    new UnifiedPickerModal(this, { initialModes: ["actions"] }).open();
+  }
+
+  openPickerAction(id: PickerActionId): void {
+    switch (id) {
+      case "all": this.openAllPicker(); return;
+      case "workspace": this.openWorkspacePicker(); return;
+      case "spaces": this.openSpacesPicker(); return;
+      case "tabs": this.openTabsPicker(); return;
+      case "sidebar": this.openSidebarPicker(); return;
+      case "presets": this.openPresetsPicker(); return;
+      case "panes": this.openPanesPicker(); return;
+      case "actions": this.openActionsPicker(); return;
+    }
+  }
+
+  newSpace(): void {
     void this.workspaces.create(nextWorkspaceName(this.workspaces.names));
   }
 
-  moveCurrentTabToWorkspace(): void {
-    new UnifiedPickerModal(this, { initialModes: ["workspace", "workspaceOnly"], moveTab: true }).open();
+  renameSpace(): void {
+    this.openRenameSpaceModal();
   }
 
-  openRenameWorkspaceModal(targetName?: string): void {
+  closeSpace(): Promise<void> {
+    return this.workspaces.closeCurrent();
+  }
+
+  nextSpace(): Promise<void> {
+    return this.cycleWorkspace(1);
+  }
+
+  previousSpace(): Promise<void> {
+    return this.cycleWorkspace(-1);
+  }
+
+  swapSpace(direction: "next" | "previous"): Promise<void> {
+    return this.swapWorkspace(direction);
+  }
+
+  recentSpace(): Promise<void> {
+    return this.workspaces.loadMostRecent();
+  }
+
+  newPreset(): void {
+    this.openNewPresetModal();
+  }
+
+  renamePreset(): void {
+    const current = this.sidebars.activePresetName;
+    if (current) this.openRenamePresetModal(current);
+  }
+
+  async closePreset(): Promise<void> {
+    const current = this.sidebars.activePresetName;
+    if (current) await this.sidebars.delete(current);
+  }
+
+  nextPreset(): Promise<void> {
+    return this.cycleSidebar(1);
+  }
+
+  previousPreset(): Promise<void> {
+    return this.cycleSidebar(-1);
+  }
+
+  swapPreset(direction: "next" | "previous"): Promise<void> {
+    return this.swapSidebar(direction);
+  }
+
+  recentPreset(): Promise<void> {
+    return this.sidebars.loadMostRecent();
+  }
+
+  moveCurrentTabToSpace(): void {
+    new UnifiedPickerModal(this, { initialModes: ["workspace", "spaces"], moveTab: true }).open();
+  }
+
+  openRenameSpaceModal(targetName?: string): void {
     const current = targetName ?? this.workspaces.activeName;
     if (!current) return;
     new NameModal(this.app, {
-      title: "Rename workspace",
-      placeholder: "Workspace name",
+      title: "Rename space",
+      placeholder: "Space name",
       initial: current,
       submitLabel: "Rename",
       onSubmit: async (name) => this.workspaces.rename(name, current),
     }).open();
   }
 
-  openRenameSidebarPresetModal(name: string): void {
+  openRenamePresetModal(name: string): void {
     if (!name) return;
     new NameModal(this.app, {
-      title: "Rename sidebar preset",
-      placeholder: "Sidebar preset name",
+      title: "Rename preset",
+      placeholder: "Preset name",
       initial: name,
       submitLabel: "Rename",
       onSubmit: async (newName) => this.sidebars.renamePreset(name, newName),
     }).open();
   }
 
-  openSidebarPresetPicker(): void {
-    new UnifiedPickerModal(this, { initialModes: ["sidebarOnly"] }).open();
-  }
-
-  openTabPicker(): void {
-    new UnifiedPickerModal(this, { initialModes: ["workspace", "tabPicker"] }).open();
-  }
-
-  openNewSidebarPresetModal(): void {
+  openNewPresetModal(): void {
     new NameModal(this.app, {
-      title: "New sidebar preset",
+      title: "New preset",
       placeholder: "Preset name",
       initial: this.sidebars.suggestPresetName(),
       onSubmit: async (name) => this.sidebars.create(name),
     }).open();
-  }
-
-  openAddPaneFlow(): void {
-    new UnifiedPickerModal(this, { initialModes: ["sidebar", "panePicker"] }).open();
-  }
-
-  openGoAnywherePicker(): void {
-    new UnifiedPickerModal(this).open();
-  }
-
-  openCommandsPicker(): void {
-    new UnifiedPickerModal(this, { initialModes: ["actions"] }).open();
   }
 
   getDebugLoggingEnabled(): boolean {
@@ -383,13 +458,13 @@ export default class OmuxPlugin extends Plugin {
   }
 
   getCommandActionEnabled(id: string): boolean {
-    const toggle = commandActionToggle(id);
+    const toggle = actionToggle(id);
     const key = toggle?.id ?? id;
     return this.state.settings?.commandActions?.[key] ?? toggle?.defaultEnabled ?? false;
   }
 
   async setCommandActionEnabled(id: string, enabled: boolean): Promise<void> {
-    const toggle = commandActionToggle(id);
+    const toggle = actionToggle(id);
     const key = toggle?.id ?? id;
     const commandActions = { ...(this.state.settings?.commandActions ?? {}), [key]: enabled };
     await this.updateSetting({ commandActions });
@@ -397,25 +472,14 @@ export default class OmuxPlugin extends Plugin {
   }
 
   getRibbonItemEnabled(id: string): boolean {
-    const action = pickerActionById(id);
-    return this.state.settings?.ribbonItems?.[id] ?? action?.defaultRibbon ?? false;
+    const action = actionById(id);
+    return this.state.settings?.ribbonItems?.[id] ?? action?.ribbon?.defaultEnabled ?? false;
   }
 
   async setRibbonItemEnabled(id: string, enabled: boolean): Promise<void> {
     const ribbonItems = { ...(this.state.settings?.ribbonItems ?? {}), [id]: enabled };
     await this.updateSetting({ ribbonItems });
     this.ribbonController?.sync();
-  }
-
-  openPickerAction(id: PickerActionId): void {
-    switch (id) {
-      case "all": this.openGoAnywherePicker(); return;
-      case "workspace": this.openWorkspacePicker(); return;
-      case "tabs": this.openTabPicker(); return;
-      case "sidebar": this.openSidebarPresetPicker(); return;
-      case "actions": this.openCommandsPicker(); return;
-      case "individual": this.openAddPaneFlow(); return;
-    }
   }
 
   getPickerKeybind(action: PickerKeybindAction): string | undefined {

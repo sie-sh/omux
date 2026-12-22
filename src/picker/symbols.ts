@@ -1,9 +1,4 @@
-export type PickerSymbolAction =
-  | "actions"
-  | "workspace"
-  | "sidebar"
-  | "workspacesOnly"
-  | "individual";
+export type PickerSymbolAction = "actions" | "workspace" | "sidebar" | "entities" | "items";
 
 export interface PickerSymbolControl {
   action: PickerSymbolAction;
@@ -32,15 +27,15 @@ export const PICKER_SYMBOL_CONTROLS: PickerSymbolControl[] = [
     defaultSymbol: "!",
   },
   {
-    action: "workspacesOnly",
-    name: "Workspaces only symbol",
-    description: "Symbol typed inside workspace mode for workspaces only.",
+    action: "entities",
+    name: "Spaces / presets symbol",
+    description: "Symbol typed inside workspace or sidebar mode for spaces or presets.",
     defaultSymbol: "#",
   },
   {
-    action: "individual",
-    name: "Individual symbol",
-    description: "Symbol typed inside workspace or sidebar mode for individual tabs or panes.",
+    action: "items",
+    name: "Tabs / panes symbol",
+    description: "Symbol typed inside workspace or sidebar mode for tabs or panes.",
     defaultSymbol: "$",
   },
 ];
