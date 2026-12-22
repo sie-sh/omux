@@ -267,19 +267,13 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   private breadcrumbPath(): string {
     const mode = this.currentMode();
     if (mode === "base") return "omux";
-    if (mode === "actions") return `${this.symbol("actions")} actions`;
-    if (mode === "workspace") return `${this.symbol("workspace")} workspace`;
-    if (mode === "spaces") {
-      return `${this.symbol("workspace")} workspace > ${this.symbol("entities")} spaces`;
-    }
-    if (mode === "tabs") {
-      return `${this.symbol("workspace")} workspace > ${this.symbol("items")} tabs`;
-    }
-    if (mode === "sidebar") return `${this.symbol("sidebar")} sidebar`;
-    if (mode === "presets") {
-      return `${this.symbol("sidebar")} sidebar > ${this.symbol("entities")} presets`;
-    }
-    return `${this.symbol("sidebar")} sidebar > ${this.symbol("items")} panes`;
+    if (mode === "actions") return "omux > actions";
+    if (mode === "workspace") return "omux > workspace";
+    if (mode === "spaces") return "omux > workspace > spaces";
+    if (mode === "tabs") return "omux > workspace > tabs";
+    if (mode === "sidebar") return "omux > sidebar";
+    if (mode === "presets") return "omux > sidebar > presets";
+    return "omux > sidebar > panes";
   }
 
   private updateBreadcrumb(): void {
@@ -509,6 +503,41 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     });
   }
 
+  private tabItems(): PickItem[] {
+    const out: PickItem[] = [];
+    for (const name of this.orderedWorkspaceNames()) {
+      const items = this.plugin.workspaces.getTabEntries(name).map((entry, tabIndex) => ({
+        kind: "tab" as const,
+        label: entry.tab.title,
+        workspaceName: name,
+        tabIndex,
+        tabId: entry.id,
+        indent: 0,
+      }));
+      if (this.sortMode === "alphabetical") items.sort((a, b) => a.label.localeCompare(b.label));
+      out.push(...items);
+    }
+    return out;
+  }
+
+  private tabSuggestions(query: string): FuzzyMatch<PickItem>[] {
+    const all = this.tabItems();
+    const matches = query.trim().length === 0
+      ? all.map((item) => ({ item, match: { score: 0, matches: [] } }))
+      : super.getSuggestions(query);
+    const order = new Map(all.map((item, index) => [this.itemKey(item), index]));
+    matches.sort((a, b) =>
+      (order.get(this.itemKey(a.item)) ?? Number.MAX_SAFE_INTEGER) -
+      (order.get(this.itemKey(b.item)) ?? Number.MAX_SAFE_INTEGER));
+    let lastWorkspace: string | undefined;
+    return matches.map((match) => {
+      const workspace = match.item.workspaceName;
+      if (!workspace || workspace === lastWorkspace) return match;
+      lastWorkspace = workspace;
+      return { ...match, item: { ...match.item, groupHeading: workspace } };
+    });
+  }
+
   private buildItems(): PickItem[] {
     const items: PickItem[] = [];
     const mode = this.currentMode();
@@ -534,20 +563,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       return items;
     }
     if (mode === "tabs") {
-      for (const name of this.orderedWorkspaceNames()) {
-        this.plugin.workspaces.getTabEntries(name).forEach((entry, tabIndex) => {
-          items.push({
-            kind: "tab",
-            label: entry.tab.title,
-            workspaceName: name,
-            tabIndex,
-            tabId: entry.id,
-            indent: 0,
-          });
-        });
-      }
-      if (this.sortMode === "alphabetical") items.sort((a, b) => a.label.localeCompare(b.label));
-      return items;
+      return this.tabItems();
     }
     if (mode === "sidebar" || mode === "presets") {
       if (Platform.isMobile) return items;
@@ -596,6 +612,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       return [{ item: { kind: "loading", label: "loading..." }, match: { score: 0, matches: [] } }];
     }
     if (this.currentMode() === "actions") return this.actionSuggestions(query);
+    if (this.currentMode() === "tabs") return this.tabSuggestions(query);
     const typed = query.trim();
     const matches = super.getSuggestions(query);
     if (!typed || !this.canCreateInMode(typed)) return matches;
@@ -609,6 +626,14 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       : { kind: "createPreset", label: `Create preset "${typed}"`, queryName: typed };
     const match: FuzzyMatch<PickItem> = { item: create, match: { score: 0, matches: [] } };
     return matches.length === 0 ? [match] : [...matches, match];
+  }
+
+  private insertGroupHeading(el: HTMLElement, heading: string | undefined): void {
+    if (!heading || !el.parentElement) return;
+    const node = document.createElement("div");
+    node.className = "omux-action-group-row";
+    node.textContent = heading;
+    el.parentElement.insertBefore(node, el);
   }
 
   private appendCloseButton(el: HTMLElement, label: string, onClick: () => void): void {
@@ -648,12 +673,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       return;
     }
     if (item.kind === "action") {
-      if (item.groupHeading && el.parentElement) {
-        const heading = document.createElement("div");
-        heading.className = "omux-action-group-row";
-        heading.textContent = item.groupHeading;
-        el.parentElement.insertBefore(heading, el);
-      }
+      this.insertGroupHeading(el, item.groupHeading);
       el.addClass("omux-action-row");
       el.style.paddingLeft = `${8 + (item.indent ?? 0) * 18}px`;
       el.createSpan({ text: item.label });
@@ -694,12 +714,12 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       return;
     }
     if (item.kind === "tab") {
+      this.insertGroupHeading(el, item.groupHeading);
       el.addClass("omux-go-row", "omux-go-tab");
       el.style.paddingLeft = `${8 + (item.indent ?? 1) * 18}px`;
       const icon = el.createSpan({ cls: "omux-go-icon" });
       setIcon(icon, "lucide-file");
-      const label = mode === "tabs" && item.workspaceName ? `${item.label} · ${item.workspaceName}` : item.label;
-      el.createSpan({ cls: "omux-go-label", text: label });
+      el.createSpan({ cls: "omux-go-label", text: item.label });
       this.appendCloseButton(el, `Close tab ${item.label}`, () => this.closeTabItem(item));
       return;
     }

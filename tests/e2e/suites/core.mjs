@@ -312,6 +312,14 @@ export async function run(ctx) {
       let modal = activeModal();
       const directBreadcrumb = modal?.querySelector(".omux-picker-breadcrumb-path")?.textContent ?? "";
       const directRows = Array.from(modal?.querySelectorAll(".suggestion-item") ?? []).map((el) => el.textContent ?? "");
+      const directHeadings = Array.from(modal?.querySelectorAll(".omux-action-group-row") ?? []).map((el) => el.textContent ?? "");
+      const directHeadersSelectable = Array.from(modal?.querySelectorAll(".omux-action-group-row") ?? [])
+        .some((el) => el.classList.contains("suggestion-item") || !!el.closest(".suggestion-item"));
+      const tabInput = modal?.querySelector(".prompt-input");
+      tabInput.value = "Note";
+      tabInput.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 90));
+      const searchHeadings = Array.from(modal?.querySelectorAll(".omux-action-group-row") ?? []).map((el) => el.textContent ?? "");
       modal?.querySelector(".modal-close-button")?.click();
       await new Promise((resolve) => setTimeout(resolve, 60));
 
@@ -331,16 +339,19 @@ export async function run(ctx) {
       const workspaceRows = modal?.querySelectorAll(".omux-workspace-row").length ?? 0;
       modal?.querySelector(".modal-close-button")?.click();
       await new Promise((resolve) => setTimeout(resolve, 60));
-      return { commandExists, directBreadcrumb, directRows: directRows.slice(0, 12), workspaceSymbols, dollarBreadcrumb, tabRows: tabRows.slice(0, 8), workspaceRows };
+      return { commandExists, directBreadcrumb, directRows: directRows.slice(0, 12), directHeadings, directHeadersSelectable, searchHeadings, workspaceSymbols, dollarBreadcrumb, tabRows: tabRows.slice(0, 8), workspaceRows };
     `);
     assert.equal(result.commandExists, true);
-    assert.equal(result.directBreadcrumb, "@ workspace > $ tabs");
+    assert.equal(result.directBreadcrumb, "omux > workspace > tabs");
     assert.ok(result.directRows.length > 0, "tab picker should list tabs");
+    assert.ok(result.directHeadings.length > 0, "tab picker should show workspace headings");
+    assert.equal(result.directHeadersSelectable, false);
+    assert.deepEqual(result.searchHeadings, result.directHeadings);
     assert.ok(result.workspaceSymbols.some((text) => text.includes("$ tabs")), `workspace symbols: ${JSON.stringify(result.workspaceSymbols)}`);
-    assert.equal(result.dollarBreadcrumb, "@ workspace > $ tabs");
+    assert.equal(result.dollarBreadcrumb, "omux > workspace > tabs");
     assert.equal(result.workspaceRows, 0, "tab picker should not list workspace rows");
     assert.ok(result.tabRows.length > 0, "tab picker should list tab rows");
-    assert.ok(result.tabRows.every((text) => text.includes("·")), `tab rows should show workspace context: ${JSON.stringify(result.tabRows)}`);
+    assert.ok(result.tabRows.every((text) => !text.includes("·")), `tab rows should not repeat heading context: ${JSON.stringify(result.tabRows)}`);
   });
 
   await time("actions picker: groups commands by General, Picker, Workspace, Sidebar with indentation", async () => {
