@@ -18,6 +18,7 @@ export class NavigationHud {
   private nextRow: HTMLElement | null = null;
   private swapGhost: HTMLElement | null = null;
   private swapRow: HTMLElement | null = null;
+  private swapEnteringRow: HTMLElement | null = null;
   private swapTimer: number | null = null;
   private timer: number | null = null;
   private exitTimer: number | null = null;
@@ -49,6 +50,11 @@ export class NavigationHud {
     if (this.swapRow) {
       this.swapRow.style.visibility = "";
       this.swapRow = null;
+    }
+    if (this.swapEnteringRow) {
+      this.swapEnteringRow.classList.remove("is-swap-entering");
+      this.swapEnteringRow.style.transform = "";
+      this.swapEnteringRow = null;
     }
   }
 
@@ -176,9 +182,12 @@ export class NavigationHud {
     title.className = "omux-navigation-hud-title";
     el.appendChild(title);
     this.titleEl = title;
+    const viewport = document.createElement("div");
+    viewport.className = "omux-navigation-hud-viewport";
+    el.appendChild(viewport);
     const track = document.createElement("div");
     track.className = "omux-navigation-hud-track";
-    el.appendChild(track);
+    viewport.appendChild(track);
     const makeRow = (cls: string): HTMLElement => {
       const row = document.createElement("div");
       row.className = `omux-navigation-hud-row ${cls}`;
@@ -220,22 +229,26 @@ export class NavigationHud {
   private animateSwap(direction: 1 | -1): void {
     const track = this.track;
     const target = direction === 1 ? this.previousRow : this.nextRow;
-    if (!track || !target) return;
+    const entering = direction === 1 ? this.nextRow : this.previousRow;
+    const origin = entering;
+    if (!track || !target || !entering || !origin) return;
     const text = target.textContent ?? "";
     if (!text) return;
     track.classList.remove("is-animating");
     track.style.transform = "";
     const trackRect = track.getBoundingClientRect();
     const targetRect = target.getBoundingClientRect();
+    const originRect = origin.getBoundingClientRect();
     const rowHeight = targetRect.height || this.currentRow?.offsetHeight || 24;
-    const trackHeight = trackRect.height || rowHeight * 3;
-    const travel = trackHeight + rowHeight;
+    const viewportHeight = track.parentElement?.getBoundingClientRect().height || trackRect.height || rowHeight * 3;
+    const targetOffset = targetRect.top - trackRect.top;
+    const originOffset = originRect.top - trackRect.top;
     const ghost = document.createElement("div");
     ghost.className = "omux-navigation-hud-swap-ghost";
     ghost.textContent = text;
-    ghost.style.top = `${targetRect.top - trackRect.top}px`;
+    ghost.style.top = `${targetOffset}px`;
     ghost.style.height = `${rowHeight}px`;
-    ghost.style.transform = `translateY(${direction === 1 ? travel : -travel}px)`;
+    ghost.style.transform = `translateY(${originOffset - targetOffset}px)`;
     target.style.visibility = "hidden";
     track.appendChild(ghost);
     void ghost.offsetWidth;
@@ -243,15 +256,29 @@ export class NavigationHud {
     ghost.style.transform = "translateY(0)";
     this.swapGhost = ghost;
     this.swapRow = target;
+    const enterOffset = entering.getBoundingClientRect().top - trackRect.top;
+    const enterStart = direction === 1 ? viewportHeight - enterOffset : -rowHeight - enterOffset;
+    entering.classList.remove("is-swap-entering");
+    entering.style.transform = `translateY(${enterStart}px)`;
+    void entering.offsetWidth;
+    entering.classList.add("is-swap-entering");
+    entering.style.transform = "translateY(0)";
+    this.swapEnteringRow = entering;
     this.swapTimer = window.setTimeout(() => {
       this.swapTimer = null;
       const row = this.swapRow;
       const moving = this.swapGhost;
+      const enteringRow = this.swapEnteringRow;
       this.swapGhost = null;
       this.swapRow = null;
+      this.swapEnteringRow = null;
       moving?.remove();
       if (row) row.style.visibility = "";
-    }, 160);
+      if (enteringRow) {
+        enteringRow.classList.remove("is-swap-entering");
+        enteringRow.style.transform = "";
+      }
+    }, 320);
   }
 
   private position(el: HTMLElement): void {

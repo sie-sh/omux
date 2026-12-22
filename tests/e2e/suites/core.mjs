@@ -146,12 +146,17 @@ export async function run(ctx) {
       const first = p.cycleWorkspace(1);
       const hud = document.querySelector(".omux-navigation-hud");
       const track = hud?.querySelector(".omux-navigation-hud-track");
+      const viewport = hud?.querySelector(".omux-navigation-hud-viewport");
+      const title = hud?.querySelector(".omux-navigation-hud-title");
       const firstState = {
         visible: !!hud?.classList.contains("is-visible"),
-        title: hud?.querySelector(".omux-navigation-hud-title")?.textContent ?? "",
+        title: title?.textContent ?? "",
         track: !!track,
         animating: !!track?.classList.contains("is-animating"),
-        overflow: hud ? getComputedStyle(hud).overflow : "",
+        overflow: viewport ? getComputedStyle(viewport).overflow : "",
+        hudOverflow: hud ? getComputedStyle(hud).overflow : "",
+        titleOutsideViewport: !!title && !!viewport && !viewport.contains(title),
+        trackInsideViewport: !!track && !!viewport && viewport.contains(track),
         transition: track ? getComputedStyle(track).transitionProperty : "",
         willChange: track ? getComputedStyle(track).willChange : "",
         radius: hud ? getComputedStyle(hud).borderRadius : "",
@@ -172,6 +177,9 @@ export async function run(ctx) {
     assert.equal(result.firstState.track, true);
     assert.equal(result.firstState.animating, true);
     assert.equal(result.firstState.overflow, "hidden");
+    assert.notEqual(result.firstState.hudOverflow, "hidden");
+    assert.equal(result.firstState.titleOutsideViewport, true);
+    assert.equal(result.firstState.trackInsideViewport, true);
     assert.ok(result.firstState.transition.includes("transform"), `track transition: ${result.firstState.transition}`);
     assert.equal(result.firstState.willChange, "transform");
     assert.equal(result.firstState.radius, "12px");
@@ -192,6 +200,7 @@ export async function run(ctx) {
       const title = hud?.querySelector(".omux-navigation-hud-title");
       const current = hud?.querySelector(".omux-navigation-hud-current");
       const previous = hud?.querySelector(".omux-navigation-hud-previous");
+      const entering = hud?.querySelector(".omux-navigation-hud-next");
       const ghost = hud?.querySelector(".omux-navigation-hud-swap-ghost");
       const probe = document.createElement("div");
       probe.style.color = "var(--text-faint)";
@@ -202,11 +211,13 @@ export async function run(ctx) {
       const currentStyle = current ? getComputedStyle(current) : null;
       const hudStyle = hud ? getComputedStyle(hud) : null;
       const ghostStyle = ghost ? getComputedStyle(ghost) : null;
+      const enteringStyle = entering ? getComputedStyle(entering) : null;
       const tokens = {
         titleColor: titleStyle?.color === probeStyle.color,
         titleSize: titleStyle?.fontSize === probeStyle.fontSize,
         currentBackground: currentStyle?.backgroundColor === hudStyle?.backgroundColor,
         currentAboveGhost: Number(currentStyle?.zIndex ?? 0) > Number(ghostStyle?.zIndex ?? 0),
+        enteringSameGray: enteringStyle?.color === currentStyle?.color,
       };
       probe.remove();
       const immediate = {
@@ -215,14 +226,18 @@ export async function run(ctx) {
         previous: previous?.textContent ?? "",
         ghost: ghost?.textContent ?? "",
         ghostTransition: ghostStyle?.transitionProperty ?? "",
+        enteringTransition: enteringStyle?.transitionProperty ?? "",
+        enteringClass: !!entering?.classList.contains("is-swap-entering"),
         trackAnimating: !!hud?.querySelector(".omux-navigation-hud-track")?.classList.contains("is-animating"),
         previousHidden: previous?.style.visibility ?? "",
         targetName: names[1],
       };
-      await wait(200);
+      await wait(360);
       const after = {
         ghostGone: !hud?.querySelector(".omux-navigation-hud-swap-ghost"),
         previousVisible: previous?.style.visibility ?? "",
+        enteringClassCleared: !entering?.classList.contains("is-swap-entering"),
+        enteringTransformCleared: entering?.style.transform === "",
       };
       await p.swapWorkspace("previous");
       p.navigationHud.hide();
@@ -234,14 +249,19 @@ export async function run(ctx) {
     assert.equal(result.immediate.previous, result.immediate.targetName);
     assert.equal(result.immediate.ghost, result.immediate.targetName);
     assert.ok(result.immediate.ghostTransition.includes("transform"), `ghost transition: ${result.immediate.ghostTransition}`);
+    assert.ok(result.immediate.enteringTransition.includes("transform"), `entering transition: ${result.immediate.enteringTransition}`);
+    assert.equal(result.immediate.enteringClass, true);
     assert.equal(result.immediate.trackAnimating, false);
     assert.equal(result.immediate.previousHidden, "hidden");
     assert.equal(result.after.ghostGone, true);
     assert.equal(result.after.previousVisible, "");
+    assert.equal(result.after.enteringClassCleared, true);
+    assert.equal(result.after.enteringTransformCleared, true);
     assert.equal(result.tokens.titleColor, true);
     assert.equal(result.tokens.titleSize, true);
     assert.equal(result.tokens.currentBackground, true);
     assert.equal(result.tokens.currentAboveGhost, true);
+    assert.equal(result.tokens.enteringSameGray, true);
   });
 
   await time("hud: repeated workspace swaps wrap and keep updating", async () => {
