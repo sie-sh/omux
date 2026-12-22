@@ -18,9 +18,17 @@ import { NavigationHud } from "./ui/navigation-hud";
 import { reportError } from "./errors";
 import { debugLog, logger, logError, setDebugLogging } from "./logging";
 
+type StartupLoadResult =
+  | { ok: true; loaded: unknown }
+  | { ok: false; error: unknown };
+
 export default class OmuxPlugin extends Plugin {
   state: OmuxData = { version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() };
   initialized = false;
+  private startupStartedAt = 0;
+  private dataLoadStartedAt = 0;
+  private dataLoadMs = 0;
+  private prefetchedDataLoad: Promise<StartupLoadResult> | null = null;
   workspaces!: WorkspaceManager;
   sidebars!: SidebarManager;
   private host!: ObsidianHost;
@@ -64,6 +72,7 @@ export default class OmuxPlugin extends Plugin {
   }
 
   onload(): void {
+    this.startupStartedAt = performance.now();
     const adapter = (this.app.vault as unknown as { adapter?: unknown }).adapter;
     logger.configure({
       adapter: adapter as never,
@@ -72,8 +81,9 @@ export default class OmuxPlugin extends Plugin {
         plugin: this.manifest.id,
         version: this.manifest.version,
         platform: Platform.isMobile ? "mobile" : "desktop",
-      },
+       },
     });
+    this.startDataPrefetch();
     debugLog("lifecycle", "onload", () => ({ platform: Platform.isMobile ? "mobile" : "desktop" }));
     this.navigationHud = new NavigationHud(this.app);
     this.host = new ObsidianHost(this.app);
@@ -104,14 +114,12 @@ export default class OmuxPlugin extends Plugin {
       context: () => this,
       reportError: (message, err, id) => reportError(message, "command", "command action failed", { id, error: String(err) }),
     });
-    this.commandController.sync();
     this.ribbonController = new RibbonController({
       addRibbonIcon: (icon, title, callback) => this.addRibbonIcon(icon, title, callback),
       isActionEnabled: (id) => this.getRibbonItemEnabled(id),
       context: () => this,
       reportError: (message, err, id) => reportError(message, "ribbon", "ribbon action failed", { id, error: String(err) }),
     });
-    this.ribbonController.setup();
     this.addSettingTab(new OmuxSettingTab(this.app, this));
     this.registerEvent(this.app.workspace.on("layout-change", () => this.handleLayoutChange()));
     this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.handleLayoutChange()));
@@ -212,18 +220,47 @@ export default class OmuxPlugin extends Plugin {
     }
   }
 
+  private startDataPrefetch(): void {
+    if (this.prefetchedDataLoad) return;
+    this.dataLoadStartedAt = performance.now();
+    const finish = (result: StartupLoadResult): StartupLoadResult => {
+      this.dataLoadMs = performance.now() - this.dataLoadStartedAt;
+      return result;
+    };
+    try {
+      this.prefetchedDataLoad = this.loadData().then(
+        (loaded) => finish({ ok: true, loaded }),
+        (error) => finish({ ok: false, error }),
+      );
+    } catch (error) {
+      this.prefetchedDataLoad = Promise.resolve(finish({ ok: false, error }));
+    }
+  }
+
   private async initialize(): Promise<void> {
+    const initStartedAt = performance.now();
+    const timings: Record<string, number> = {
+      onloadToInitMs: Math.round((initStartedAt - this.startupStartedAt) * 100) / 100,
+    };
+    const mark = (name: string, since: number): void => {
+      timings[name] = Math.round((performance.now() - since) * 100) / 100;
+    };
+    const phaseStart = performance.now();
+    if (!this.prefetchedDataLoad) this.startDataPrefetch();
+    const loadResult = await this.prefetchedDataLoad!;
+    this.prefetchedDataLoad = null;
+    mark("prefetchWaitMs", phaseStart);
     let loaded: unknown = null;
     let corrupt = false;
-    try {
-      loaded = await this.loadData();
-    } catch (err) {
+    if (!loadResult.ok) {
       corrupt = true;
-      logError("lifecycle", "loadData failed", () => ({ error: String(err) }));
-    }
-    if (!corrupt && loaded === null && await this.dataFileExists()) {
-      corrupt = true;
-      logError("lifecycle", "data file exists but could not be parsed");
+      logError("lifecycle", "loadData failed", () => ({ error: String(loadResult.error) }));
+    } else {
+      loaded = loadResult.loaded;
+      if (loaded === null && await this.dataFileExists()) {
+        corrupt = true;
+        logError("lifecycle", "data file exists but could not be parsed");
+      }
     }
     let migrated: OmuxData;
     if (corrupt) {
@@ -239,28 +276,42 @@ export default class OmuxPlugin extends Plugin {
         migrated = { version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() };
       }
     }
+    const prepareStart = performance.now();
     this.state = migrated;
     setDebugLogging(this.state.settings?.debugLogging === true);
     this.commandController?.sync();
-    this.ribbonController?.sync();
+    this.ribbonController?.setup();
+    mark("prepareMs", prepareStart);
+    const workspaceStart = performance.now();
     try {
       await this.workspaces.initialize({ deferCommit: true });
     } catch (err) {
       reportError("Failed to initialize workspaces.", "lifecycle", "workspace initialize failed", { error: String(err) });
     }
+    mark("workspaceMs", workspaceStart);
+    const sidebarStart = performance.now();
     try {
       await this.sidebars.initialize({ deferCommit: true });
     } catch (err) {
       reportError("Failed to initialize sidebar presets.", "lifecycle", "sidebar initialize failed", { error: String(err) });
     }
-    try {
-      await this.workspaces.commitInitialize();
-    } catch (err) {
-      reportError("Failed to save Omux startup state.", "lifecycle", "startup save failed", { error: String(err) });
-    }
+    mark("sidebarMs", sidebarStart);
+    const commitStart = performance.now();
+    const commit = this.workspaces.commitInitialize();
+    void commit.then(
+      () => debugLog("lifecycle", "startup commit complete", () => ({
+        ms: Math.round((performance.now() - commitStart) * 100) / 100,
+      })),
+      (err) => reportError("Failed to save Omux startup state.", "lifecycle", "startup save failed", { error: String(err) }),
+    );
+    const readyStart = performance.now();
     this.markReady();
     this.statusBar.setup();
     this.updateStatusBar();
+    mark("readySetupMs", readyStart);
+    timings.dataLoadMs = Math.round(this.dataLoadMs * 100) / 100;
+    timings.totalMs = Math.round((performance.now() - this.startupStartedAt) * 100) / 100;
+    debugLog("lifecycle", "startup timings", () => ({ ...timings }));
     debugLog("lifecycle", "initialize complete", () => ({
       version: this.state.version,
       activeWorkspace: this.workspaces.activeName,

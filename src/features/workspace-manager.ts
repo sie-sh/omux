@@ -30,6 +30,7 @@ export class WorkspaceManager {
   private stateRevision = 0;
   private paneCache = new Map<string, Map<string, CapturedPaneState>>();
   private bindings: WorkspaceBindings = new Map();
+  private startupMirrorDirty = false;
   private cycleQueue: CycleQueue;
 
   constructor(
@@ -143,8 +144,10 @@ export class WorkspaceManager {
 
   async initialize(options: { deferCommit?: boolean } = {}): Promise<void> {
     const state = this.getState();
+    let mirrorDirty = false;
     debugLog("workspace", "initialize", () => ({ active: state.workspaces?.active ?? "" }));
     if (!state.workspaces || Object.keys(state.workspaces.items).length === 0) {
+      mirrorDirty = true;
       const native = await this.host.readNativeWorkspaces();
       if (native.status === "corrupt") {
         reportError("Could not read Obsidian workspaces; using the current layout.", "workspace", "native workspaces corrupt");
@@ -174,6 +177,7 @@ export class WorkspaceManager {
     if (!ws) return;
     ws.recent = this.recentNames;
     const active = ws.items[ws.active];
+    const beforeItem = active ? JSON.stringify(active) : "";
     if (active) {
       this.loading = true;
       try {
@@ -181,6 +185,7 @@ export class WorkspaceManager {
         this.bindings = result.bindings;
         const captured = this.captureActiveWorkspace();
         ws.items[ws.active] = captured.item;
+        if (JSON.stringify(captured.item) !== beforeItem) mirrorDirty = true;
         this.host.requestSaveLayout();
       } catch (err) {
         reportError("Failed to restore the active workspace.", "workspace", "initialize apply failed", { error: String(err) });
@@ -188,13 +193,17 @@ export class WorkspaceManager {
         this.loading = false;
       }
     }
+    this.startupMirrorDirty = mirrorDirty;
     if (options.deferCommit) return;
     await this.commitInitialize();
   }
 
   async commitInitialize(): Promise<void> {
     await this.persist();
-    await this.writeNativeCopy();
+    if (this.startupMirrorDirty) {
+      this.startupMirrorDirty = false;
+      await this.writeNativeCopy();
+    }
     this.onChange();
   }
 

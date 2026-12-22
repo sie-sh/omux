@@ -227,12 +227,14 @@ export class SidebarManager {
     return this.recentPresetNames.find((name) => name !== excludeName && this.presetHasType(this.getPreset(name), type));
   }
 
-  private captureCurrent(): { preset: SidebarPreset; raw: SidebarPreset; bindings: SidebarBindings } {
+  private captureCurrent(options: { deep?: boolean } = {}): { preset: SidebarPreset; raw: SidebarPreset; bindings: SidebarBindings } {
     const captured = this.host.captureSidebarPreset(this.bindings);
     this.bindings = captured.bindings;
-    for (const side of ["left", "right"] as const) {
-      for (const [id, leaf] of captured.bindings[side]) {
-        this.paneCache.set(id, capturePaneState(leaf));
+    if (options.deep !== false) {
+      for (const side of ["left", "right"] as const) {
+        for (const [id, leaf] of captured.bindings[side]) {
+          this.paneCache.set(id, capturePaneState(leaf));
+        }
       }
     }
     const preset = applySidebarCapturePolicy(captured.preset, this.getState().settings);
@@ -287,7 +289,7 @@ export class SidebarManager {
     const state = this.getState();
     debugLog("sidebar", "initialize", () => ({ mobile: Platform.isMobile }));
     if (Platform.isMobile) {
-      const current = this.captureCurrent();
+      const current = this.captureCurrent({ deep: false });
       const existing = state.sidebars?.mobile;
       if (!existing || isPresetEmpty(existing)) {
         state.sidebars = {
@@ -300,7 +302,7 @@ export class SidebarManager {
         return;
       }
       this.bindings = this.bindLiveToTarget(existing, current);
-      await this.applyPresetObject(existing, "mobile").catch((err) => {
+      await this.applyPresetObject(existing, "mobile", { preserveUncachedHistory: true }).catch((err) => {
         reportError("Failed to restore mobile sidebar preset.", "sidebar", "initialize mobile failed", { error: String(err) });
       });
       if (!options.deferCommit) await this.persist();
@@ -309,7 +311,7 @@ export class SidebarManager {
     }
     if (!state.sidebars || !state.sidebars.active || this.presetNames.length === 0) {
       const name = "default";
-      const current = this.captureCurrent();
+      const current = this.captureCurrent({ deep: false });
       state.sidebars = {
         active: name,
         presets: { ...(state.sidebars?.presets ?? {}), [name]: current.preset },
@@ -323,10 +325,10 @@ export class SidebarManager {
     const active = state.sidebars.active;
     const target = this.getPreset(active);
     if (target) {
-      const current = this.captureCurrent();
+      const current = this.captureCurrent({ deep: false });
       this.bindings = this.bindLiveToTarget(target, current);
       try {
-        await this.applyPresetObject(target, active);
+        await this.applyPresetObject(target, active, { preserveUncachedHistory: true });
       } catch (err) {
         reportError(`Failed to restore sidebar preset "${active}".`, "sidebar", "initialize apply failed", { error: String(err) });
       }
@@ -336,13 +338,18 @@ export class SidebarManager {
     this.onChange();
   }
 
-  private async applyPresetObject(preset: SidebarPreset, label: string): Promise<void> {
+  private async applyPresetObject(
+    preset: SidebarPreset,
+    label: string,
+    options: { preserveUncachedHistory?: boolean } = {},
+  ): Promise<void> {
     this.applying = true;
     try {
       const result = await this.host.applySidebarPreset(
         preset,
         this.bindings,
         this.paneCache,
+        options,
       );
       this.bindings = result.bindings;
       this.lastApplyAt = Date.now();

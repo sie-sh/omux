@@ -750,10 +750,11 @@ export class ObsidianHost {
     preset: SidebarPreset,
     currentBindings: SidebarBindings,
     cache?: { get(id: string): CapturedPaneState | undefined },
+    options: { preserveUncachedHistory?: boolean } = {},
   ): Promise<{ bindings: SidebarBindings; failedViewTypes: string[] }> {
     const release = beginNoTransitions();
     try {
-      return await this.applySidebarPresetInner(preset, currentBindings, cache);
+      return await this.applySidebarPresetInner(preset, currentBindings, cache, options);
     } finally {
       release();
     }
@@ -763,6 +764,7 @@ export class ObsidianHost {
     preset: SidebarPreset,
     currentBindings: SidebarBindings,
     cache?: { get(id: string): CapturedPaneState | undefined },
+    options: { preserveUncachedHistory?: boolean } = {},
   ): Promise<{ bindings: SidebarBindings; failedViewTypes: string[] }> {
     const ws = this.ws;
     const target = canonicalizeSidebarPreset(preset);
@@ -880,7 +882,10 @@ export class ObsidianHost {
         if (leafViewTypeFromLive(leaf) !== desired.viewType) {
           throw new Error(`omux: sidebar ${side} leaf ${desired.id} has wrong view type`);
         }
-        restoreLeafHistory(leaf, cache?.get(desired.id)?.history ?? null);
+        const cached = cache?.get(desired.id);
+        if (cached || !options.preserveUncachedHistory) {
+          restoreLeafHistory(leaf, cached?.history ?? null);
+        }
       }
     }
     this.interop.requestResize();
