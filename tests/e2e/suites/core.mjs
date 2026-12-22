@@ -148,6 +148,7 @@ export async function run(ctx) {
       const track = hud?.querySelector(".omux-navigation-hud-track");
       const firstState = {
         visible: !!hud?.classList.contains("is-visible"),
+        title: hud?.querySelector(".omux-navigation-hud-title")?.textContent ?? "",
         track: !!track,
         animating: !!track?.classList.contains("is-animating"),
         overflow: hud ? getComputedStyle(hud).overflow : "",
@@ -167,6 +168,7 @@ export async function run(ctx) {
       return { firstState, repeatState };
     `);
     assert.equal(result.firstState.visible, true);
+    assert.equal(result.firstState.title, "Open");
     assert.equal(result.firstState.track, true);
     assert.equal(result.firstState.animating, true);
     assert.equal(result.firstState.overflow, "hidden");
@@ -176,6 +178,70 @@ export async function run(ctx) {
     assert.equal(result.repeatState.visible, true);
     assert.equal(result.repeatState.animating, true);
     assert.equal(result.repeatState.sameNode, true);
+  });
+
+  await time("hud: swap keeps current centered and moves the other item across it", async () => {
+    const result = await actionEval("hud.swap", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const names = p.workspaces.names.slice();
+      const original = p.workspaces.activeName;
+      await p.workspaces.load(names[0]);
+      await p.swapWorkspace("next");
+      const hud = document.querySelector(".omux-navigation-hud");
+      const title = hud?.querySelector(".omux-navigation-hud-title");
+      const current = hud?.querySelector(".omux-navigation-hud-current");
+      const previous = hud?.querySelector(".omux-navigation-hud-previous");
+      const ghost = hud?.querySelector(".omux-navigation-hud-swap-ghost");
+      const probe = document.createElement("div");
+      probe.style.color = "var(--text-faint)";
+      probe.style.fontSize = "var(--font-ui-small)";
+      document.body.appendChild(probe);
+      const probeStyle = getComputedStyle(probe);
+      const titleStyle = title ? getComputedStyle(title) : null;
+      const currentStyle = current ? getComputedStyle(current) : null;
+      const hudStyle = hud ? getComputedStyle(hud) : null;
+      const ghostStyle = ghost ? getComputedStyle(ghost) : null;
+      const tokens = {
+        titleColor: titleStyle?.color === probeStyle.color,
+        titleSize: titleStyle?.fontSize === probeStyle.fontSize,
+        currentBackground: currentStyle?.backgroundColor === hudStyle?.backgroundColor,
+        currentAboveGhost: Number(currentStyle?.zIndex ?? 0) > Number(ghostStyle?.zIndex ?? 0),
+      };
+      probe.remove();
+      const immediate = {
+        title: title?.textContent ?? "",
+        current: current?.textContent ?? "",
+        previous: previous?.textContent ?? "",
+        ghost: ghost?.textContent ?? "",
+        ghostTransition: ghostStyle?.transitionProperty ?? "",
+        trackAnimating: !!hud?.querySelector(".omux-navigation-hud-track")?.classList.contains("is-animating"),
+        previousHidden: previous?.style.visibility ?? "",
+        targetName: names[1],
+      };
+      await wait(200);
+      const after = {
+        ghostGone: !hud?.querySelector(".omux-navigation-hud-swap-ghost"),
+        previousVisible: previous?.style.visibility ?? "",
+      };
+      await p.swapWorkspace("previous");
+      p.navigationHud.hide();
+      await p.workspaces.load(original);
+      return { immediate, after, tokens, selected: names[0] };
+    `);
+    assert.equal(result.immediate.title, "Swap");
+    assert.equal(result.immediate.current, result.selected);
+    assert.equal(result.immediate.previous, result.immediate.targetName);
+    assert.equal(result.immediate.ghost, result.immediate.targetName);
+    assert.ok(result.immediate.ghostTransition.includes("transform"), `ghost transition: ${result.immediate.ghostTransition}`);
+    assert.equal(result.immediate.trackAnimating, false);
+    assert.equal(result.immediate.previousHidden, "hidden");
+    assert.equal(result.after.ghostGone, true);
+    assert.equal(result.after.previousVisible, "");
+    assert.equal(result.tokens.titleColor, true);
+    assert.equal(result.tokens.titleSize, true);
+    assert.equal(result.tokens.currentBackground, true);
+    assert.equal(result.tokens.currentAboveGhost, true);
   });
 
   await time("native: sidebar apply saves Obsidian workspace layout", async () => {
@@ -322,7 +388,7 @@ export async function run(ctx) {
     assert.equal(byTitle["Omux: Workspace"]?.hidden, false);
     for (const title of [
       "Omux: Spaces", "Omux: Tabs", "Omux: Sidebar", "Omux: Presets", "Omux: Panes", "Omux: Actions",
-      "Omux: New Space", "Omux: Rename Space", "Omux: Close Space",
+      "Omux: New Space", "Omux: Rename Workspace", "Omux: Close Workspace",
       "Omux: New Preset", "Omux: Rename Preset", "Omux: Close Preset",
     ]) {
       assert.equal(byTitle[title]?.hidden, true, `${title} hidden by default`);

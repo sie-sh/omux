@@ -11,10 +11,14 @@ export interface NavigationHudState {
 
 export class NavigationHud {
   private el: HTMLElement | null = null;
+  private titleEl: HTMLElement | null = null;
   private track: HTMLElement | null = null;
   private previousRow: HTMLElement | null = null;
   private currentRow: HTMLElement | null = null;
   private nextRow: HTMLElement | null = null;
+  private swapGhost: HTMLElement | null = null;
+  private swapRow: HTMLElement | null = null;
+  private swapTimer: number | null = null;
   private timer: number | null = null;
   private exitTimer: number | null = null;
   private lastKind: NavigationHudKind | null = null;
@@ -32,12 +36,31 @@ export class NavigationHud {
       window.clearTimeout(this.exitTimer);
       this.exitTimer = null;
     }
+    this.clearSwapAnimation();
+  }
+
+  private clearSwapAnimation(): void {
+    if (this.swapTimer !== null) {
+      window.clearTimeout(this.swapTimer);
+      this.swapTimer = null;
+    }
+    this.swapGhost?.remove();
+    this.swapGhost = null;
+    if (this.swapRow) {
+      this.swapRow.style.visibility = "";
+      this.swapRow = null;
+    }
+  }
+
+  private setTitle(text: "Open" | "Swap"): void {
+    if (this.titleEl && this.titleEl.textContent !== text) this.titleEl.textContent = text;
   }
 
   showLoading(kind: NavigationHudKind): void {
     const el = this.ensureElement();
     this.clearTimers();
     this.loading = true;
+    this.setTitle("Open");
     this.setRow(this.previousRow, "", false, false);
     this.setRow(this.currentRow, "loading...", true, false);
     this.setRow(this.nextRow, "", false, false);
@@ -63,16 +86,18 @@ export class NavigationHud {
     const animate = previousCurrent !== state.current
       ? () => this.animate(direction, wasVisible && previousKind === state.kind)
       : undefined;
-    this.render(state, animate);
+    this.render(state, "Open", animate);
   }
 
   showReorder(state: NavigationHudState, direction: 1 | -1 = 1): void {
-    this.render(state, () => this.animate(direction, true));
+    this.render(state, "Swap", () => this.animateSwap(direction));
   }
 
-  private render(state: NavigationHudState, animate?: () => void): void {
+  private render(state: NavigationHudState, action: "Open" | "Swap", animate?: () => void): void {
     const el = this.ensureElement();
+    this.clearTimers();
     this.loading = false;
+    this.setTitle(action);
     const index = state.names.indexOf(state.current);
     const count = state.names.length;
     const previous = index >= 0 && count > 1 ? state.names[(index - 1 + count) % count] ?? "" : "";
@@ -85,7 +110,6 @@ export class NavigationHud {
     this.position(el);
     el.classList.remove("is-leaving");
     el.classList.add("is-visible");
-    this.clearTimers();
     animate?.();
     this.lastKind = state.kind;
     this.lastCurrent = state.current;
@@ -117,6 +141,7 @@ export class NavigationHud {
     this.el?.classList.remove("is-visible", "is-leaving");
     this.track?.classList.remove("is-animating");
     if (this.track) this.track.style.transform = "";
+    this.clearSwapAnimation();
     this.lastKind = null;
     this.lastCurrent = null;
     this.loading = false;
@@ -126,6 +151,7 @@ export class NavigationHud {
     this.hide();
     this.el?.remove();
     this.el = null;
+    this.titleEl = null;
     this.track = null;
     this.previousRow = null;
     this.currentRow = null;
@@ -146,6 +172,10 @@ export class NavigationHud {
     el.className = "omux-navigation-hud";
     el.setAttribute("role", "status");
     el.setAttribute("aria-live", "polite");
+    const title = document.createElement("div");
+    title.className = "omux-navigation-hud-title";
+    el.appendChild(title);
+    this.titleEl = title;
     const track = document.createElement("div");
     track.className = "omux-navigation-hud-track";
     el.appendChild(track);
@@ -185,6 +215,44 @@ export class NavigationHud {
     void track.offsetWidth;
     track.classList.add("is-animating");
     track.style.transform = "translateY(0)";
+  }
+
+  private animateSwap(direction: 1 | -1): void {
+    const track = this.track;
+    const target = direction === 1 ? this.previousRow : this.nextRow;
+    if (!track || !target) return;
+    const text = target.textContent ?? "";
+    if (!text) return;
+    this.clearSwapAnimation();
+    track.classList.remove("is-animating");
+    track.style.transform = "";
+    const trackRect = track.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    const rowHeight = targetRect.height || this.currentRow?.offsetHeight || 24;
+    const trackHeight = trackRect.height || rowHeight * 3;
+    const travel = trackHeight + rowHeight;
+    const ghost = document.createElement("div");
+    ghost.className = "omux-navigation-hud-swap-ghost";
+    ghost.textContent = text;
+    ghost.style.top = `${targetRect.top - trackRect.top}px`;
+    ghost.style.height = `${rowHeight}px`;
+    ghost.style.transform = `translateY(${direction === 1 ? travel : -travel}px)`;
+    target.style.visibility = "hidden";
+    track.appendChild(ghost);
+    void ghost.offsetWidth;
+    ghost.classList.add("is-animating");
+    ghost.style.transform = "translateY(0)";
+    this.swapGhost = ghost;
+    this.swapRow = target;
+    this.swapTimer = window.setTimeout(() => {
+      this.swapTimer = null;
+      const row = this.swapRow;
+      const moving = this.swapGhost;
+      this.swapGhost = null;
+      this.swapRow = null;
+      moving?.remove();
+      if (row) row.style.visibility = "";
+    }, 160);
   }
 
   private position(el: HTMLElement): void {
