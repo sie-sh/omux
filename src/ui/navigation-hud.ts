@@ -46,12 +46,23 @@ export class NavigationHud {
   }
 
   show(state: NavigationHudState): void {
+    const previousCurrent = this.lastCurrent;
+    const wasVisible = this.el?.classList.contains("is-visible") ?? false;
+    const previousKind = this.lastKind;
+    const direction = this.directionOf(state, previousCurrent);
+    const animate = previousCurrent !== state.current
+      ? () => this.animate(direction, wasVisible && previousKind === state.kind)
+      : undefined;
+    this.render(state, animate);
+  }
+
+  showReorder(state: NavigationHudState, direction: 1 | -1 = 1): void {
+    this.render(state, () => this.animate(direction, true));
+  }
+
+  private render(state: NavigationHudState, animate?: () => void): void {
     const el = this.ensureElement();
     this.loading = false;
-    const wasVisible = el.classList.contains("is-visible");
-    const previousKind = this.lastKind;
-    const previousCurrent = this.lastCurrent;
-    const direction = this.directionOf(state, previousCurrent);
     const index = state.names.indexOf(state.current);
     const count = state.names.length;
     const previous = index >= 0 && count > 1 ? state.names[(index - 1 + count) % count] ?? "" : "";
@@ -63,10 +74,7 @@ export class NavigationHud {
     el.dataset.kind = state.kind;
     this.position(el);
     el.classList.add("is-visible");
-    if (previousCurrent !== state.current) {
-      const repeat = wasVisible && previousKind === state.kind;
-      this.animate(direction, repeat);
-    }
+    animate?.();
     this.lastKind = state.kind;
     this.lastCurrent = state.current;
     if (this.timer !== null) window.clearTimeout(this.timer);

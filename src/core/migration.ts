@@ -19,6 +19,7 @@ export function defaultOmuxSettings(): OmuxSettings {
     captureSidebarOpenState: true,
     showNavigationHud: true,
     debugLogging: false,
+    pickerSymbols: {},
     commandActions: {},
     ribbonItems: {},
   };
@@ -29,6 +30,15 @@ function booleanMap(raw: unknown): Record<string, boolean> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
   for (const [key, value] of Object.entries(raw)) {
     if (typeof value === "boolean") out[key] = value;
+  }
+  return out;
+}
+
+function stringMap(raw: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value === "string") out[key] = value;
   }
   return out;
 }
@@ -69,6 +79,7 @@ function migrateSettings(raw: unknown): OmuxSettings {
   if (src.pickerKeybinds && typeof src.pickerKeybinds === "object" && !Array.isArray(src.pickerKeybinds)) {
     out.pickerKeybinds = { ...(src.pickerKeybinds as Record<string, string>) };
   }
+  out.pickerSymbols = stringMap(src.pickerSymbols);
   return out;
 }
 

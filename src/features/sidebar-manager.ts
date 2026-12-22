@@ -529,22 +529,22 @@ export class SidebarManager {
     });
   }
 
-  async moveActive(position: "next" | "last"): Promise<void> {
-    if (Platform.isMobile) return;
+  async moveActive(position: "next" | "last"): Promise<boolean> {
+    if (Platform.isMobile) return false;
     const name = this.activePresetName;
     const names = this.presetNames;
     const index = names.indexOf(name);
-    if (index < 0) return;
+    if (index < 0) return false;
     const neighbor = position === "next" ? names[index + 1] : names[names.length - 1];
-    if (!neighbor || neighbor === name) return;
-    await this.reorderPreset(name, neighbor);
+    if (!neighbor || neighbor === name) return false;
+    return this.reorderPreset(name, neighbor);
   }
 
-  async reorderPreset(name: string, neighborName: string): Promise<void> {
-    if (Platform.isMobile || name === neighborName) return;
-    await this.runExclusive(async () => {
+  async reorderPreset(name: string, neighborName: string): Promise<boolean> {
+    if (Platform.isMobile || name === neighborName) return false;
+    return this.runExclusive(async () => {
       const sidebars = this.getState().sidebars;
-      if (!sidebars || !hasOwn(sidebars.presets, name) || !hasOwn(sidebars.presets, neighborName)) return;
+      if (!sidebars || !hasOwn(sidebars.presets, name) || !hasOwn(sidebars.presets, neighborName)) return false;
       const snapshot = deepClone(sidebars);
       const recent = this.recentPresetNames;
       const first = recent.indexOf(name);
@@ -564,9 +564,10 @@ export class SidebarManager {
           else delete latest.recent;
         }
         reportError("Failed to save sidebar preset order.", "sidebar", "reorder failed", { error: String(err) });
-        return;
+        return false;
       }
       this.onChange();
+      return true;
     });
   }
 

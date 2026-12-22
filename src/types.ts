@@ -1,4 +1,5 @@
 import type { PickerKeybindAction } from "./core/picker-keybinds";
+import type { PickerSymbolAction } from "./core/picker-symbols";
 
 export interface LeafHistoryState {
   backHistory: Record<string, unknown>[];
@@ -75,6 +76,7 @@ export interface OmuxSettings {
   showNavigationHud?: boolean;
   debugLogging?: boolean;
   pickerKeybinds?: Partial<Record<PickerKeybindAction, string>>;
+  pickerSymbols?: Partial<Record<PickerSymbolAction, string>>;
   commandActions?: Record<string, boolean>;
   ribbonItems?: Record<string, boolean>;
 }

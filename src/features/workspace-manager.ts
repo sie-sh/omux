@@ -492,19 +492,19 @@ export class WorkspaceManager {
     return true;
   }
 
-  async moveActive(position: "next" | "last"): Promise<void> {
+  async moveActive(position: "next" | "last"): Promise<boolean> {
     const name = this.activeName;
     const names = this.names;
     const index = names.indexOf(name);
-    if (index < 0) return;
+    if (index < 0) return false;
     const neighbor = position === "next" ? names[index + 1] : names[names.length - 1];
-    if (!neighbor || neighbor === name) return;
-    await this.reorder(name, neighbor);
+    if (!neighbor || neighbor === name) return false;
+    return this.reorder(name, neighbor);
   }
 
-  async reorder(name: string, neighborName: string): Promise<void> {
+  async reorder(name: string, neighborName: string): Promise<boolean> {
     const ws = this.getState().workspaces;
-    if (!ws || name === neighborName || !hasOwn(ws.items, name) || !hasOwn(ws.items, neighborName)) return;
+    if (!ws || name === neighborName || !hasOwn(ws.items, name) || !hasOwn(ws.items, neighborName)) return false;
     const previousItems = ws.items;
     const previousRecent = ws.recent;
     const recent = this.recentNames;
@@ -522,9 +522,10 @@ export class WorkspaceManager {
       if (previousRecent) ws.recent = previousRecent;
       else delete ws.recent;
       reportError("Failed to reorder workspaces.", "workspace", "reorder failed", { error: String(err) });
-      return;
+      return false;
     }
     this.onChange();
+    return true;
   }
 
   async delete(name: string): Promise<boolean> {

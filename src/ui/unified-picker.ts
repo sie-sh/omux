@@ -7,6 +7,7 @@ import {
   resolvePickerKeybind,
   type PickerKeybindAction,
 } from "../core/picker-keybinds";
+import type { PickerSymbolAction } from "../core/picker-symbols";
 import { NameModal } from "./name-modal";
 import { debugLog } from "../logging";
 
@@ -64,10 +65,10 @@ interface PickerInternals {
   chooser?: ChooserLike<PickItem>;
 }
 
-const BASE_SYMBOLS = [
-  { symbol: ">", label: "actions" },
-  { symbol: "@", label: "workspace" },
-  { symbol: "!", label: "sidebar" },
+const BASE_SYMBOLS: Array<{ action: PickerSymbolAction; label: string }> = [
+  { action: "actions", label: "actions" },
+  { action: "workspace", label: "workspace" },
+  { action: "sidebar", label: "sidebar" },
 ];
 
 function presetPaneTypes(preset: SidebarPreset | undefined): string[] {
@@ -187,17 +188,25 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     return this.modeStack[this.modeStack.length - 1] ?? "base";
   }
 
+  private symbol(action: PickerSymbolAction): string {
+    return this.plugin.getPickerSymbol(action);
+  }
+
   private triggerTransition(ch: string): PickerModeKey[] | null {
     const mode = this.currentMode();
     if (mode === "base") {
-      if (ch === ">") return ["actions"];
-      if (ch === "@") return ["workspace"];
-      if (ch === "!" && !Platform.isMobile) return ["sidebar"];
+      if (ch === this.symbol("actions")) return ["actions"];
+      if (ch === this.symbol("workspace")) return ["workspace"];
+      if (ch === this.symbol("sidebar") && !Platform.isMobile) return ["sidebar"];
       return null;
     }
-    if ((mode === "workspace" || mode === "workspaceOnly") && ch === "#") return ["workspace", "workspaceOnly"];
-    if ((mode === "workspace" || mode === "workspaceOnly") && ch === "$") return ["workspace", "tabPicker"];
-    if (!Platform.isMobile && (mode === "sidebar" || mode === "sidebarOnly") && ch === "$") {
+    if ((mode === "workspace" || mode === "workspaceOnly") && ch === this.symbol("workspacesOnly")) {
+      return ["workspace", "workspaceOnly"];
+    }
+    if ((mode === "workspace" || mode === "workspaceOnly") && ch === this.symbol("individual")) {
+      return ["workspace", "tabPicker"];
+    }
+    if (!Platform.isMobile && (mode === "sidebar" || mode === "sidebarOnly") && ch === this.symbol("individual")) {
       return ["sidebar", "panePicker"];
     }
     return null;
@@ -245,12 +254,16 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
   private breadcrumbPath(): string {
     const mode = this.currentMode();
     if (mode === "base") return "omux";
-    if (mode === "actions") return "> omux actions";
-    if (mode === "workspace") return "@ workspace";
-    if (mode === "workspaceOnly") return "@ workspace > # workspaces only";
-    if (mode === "tabPicker") return "@ workspace > $ individual tabs";
-    if (mode === "sidebar" || mode === "sidebarOnly") return "! sidebar";
-    return "! sidebar > $ individual";
+    if (mode === "actions") return `${this.symbol("actions")} omux actions`;
+    if (mode === "workspace") return `${this.symbol("workspace")} workspace`;
+    if (mode === "workspaceOnly") {
+      return `${this.symbol("workspace")} workspace > ${this.symbol("workspacesOnly")} workspaces only`;
+    }
+    if (mode === "tabPicker") {
+      return `${this.symbol("workspace")} workspace > ${this.symbol("individual")} individual tabs`;
+    }
+    if (mode === "sidebar" || mode === "sidebarOnly") return `${this.symbol("sidebar")} sidebar`;
+    return `${this.symbol("sidebar")} sidebar > ${this.symbol("individual")} individual`;
   }
 
   private updateBreadcrumb(): void {
@@ -258,18 +271,22 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     if (!this.symbolsEl) return;
     this.symbolsEl.replaceChildren();
     const mode = this.currentMode();
-    const entries = mode === "base"
-      ? BASE_SYMBOLS.filter((entry) => !Platform.isMobile || entry.symbol !== "!")
+    const entries: Array<{ action: PickerSymbolAction; label: string }> = mode === "base"
+      ? BASE_SYMBOLS.filter((entry) => !Platform.isMobile || entry.action !== "sidebar")
       : mode === "workspace" || mode === "workspaceOnly"
-        ? [{ symbol: "#", label: "workspaces" }, { symbol: "$", label: "individual tabs" }]
+        ? [
+          { action: "workspacesOnly", label: "workspaces" },
+          { action: "individual", label: "individual tabs" },
+        ]
         : mode === "sidebar" || mode === "sidebarOnly"
-          ? [{ symbol: "$", label: "individual" }]
+          ? [{ action: "individual", label: "individual" }]
           : [];
     for (const entry of entries) {
+      const symbolText = this.symbol(entry.action);
       const symbol = document.createElement("span");
       symbol.className = "omux-picker-symbol";
-      symbol.title = `${entry.symbol} ${entry.label}`;
-      symbol.textContent = `${entry.symbol} ${entry.label}`;
+      symbol.title = `${symbolText} ${entry.label}`;
+      symbol.textContent = `${symbolText} ${entry.label}`;
       this.symbolsEl.appendChild(symbol);
     }
   }

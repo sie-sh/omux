@@ -9,7 +9,8 @@ import {
   type SettingGroupItem,
 } from "obsidian";
 import type OmuxPlugin from "./main";
-import { COMMAND_ACTIONS } from "./commands";
+import { COMMAND_ACTION_TOGGLES } from "./commands";
+import { PICKER_SYMBOL_CONTROLS, type PickerSymbolAction } from "./core/picker-symbols";
 import { RIBBON_ITEMS } from "./ui/ribbon";
 import {
   PICKER_KEYBIND_CONTROLS,
@@ -37,10 +38,16 @@ function eventKeyName(key: string): string | null {
 const PICKER_KEYBIND_PREFIX = "pickerKeybind.";
 const COMMAND_ACTION_PREFIX = "commandAction.";
 const RIBBON_ITEM_PREFIX = "ribbonItem.";
+const PICKER_SYMBOL_PREFIX = "pickerSymbol.";
 
 function pickerKeybindAction(key: string): PickerKeybindAction | null {
   if (!key.startsWith(PICKER_KEYBIND_PREFIX)) return null;
   return key.slice(PICKER_KEYBIND_PREFIX.length) as PickerKeybindAction;
+}
+
+function pickerSymbolAction(key: string): PickerSymbolAction | null {
+  if (!key.startsWith(PICKER_SYMBOL_PREFIX)) return null;
+  return key.slice(PICKER_SYMBOL_PREFIX.length) as PickerSymbolAction;
 }
 
 export class OmuxSettingTab extends PluginSettingTab {
@@ -55,6 +62,10 @@ export class OmuxSettingTab extends PluginSettingTab {
     const action = pickerKeybindAction(key);
     if (action) {
       return pickerKeybindChoice(action, this.plugin.getPickerKeybind(action));
+    }
+    const symbolAction = pickerSymbolAction(key);
+    if (symbolAction) {
+      return this.plugin.getPickerSymbol(symbolAction);
     }
     if (key.startsWith(COMMAND_ACTION_PREFIX)) {
       return this.plugin.getCommandActionEnabled(key.slice(COMMAND_ACTION_PREFIX.length));
@@ -82,6 +93,11 @@ export class OmuxSettingTab extends PluginSettingTab {
     const action = pickerKeybindAction(key);
     if (action) {
       await this.plugin.setPickerKeybind(action, String(value));
+      return;
+    }
+    const symbolAction = pickerSymbolAction(key);
+    if (symbolAction) {
+      await this.plugin.setPickerSymbol(symbolAction, String(value));
       return;
     }
     if (key.startsWith(COMMAND_ACTION_PREFIX)) {
@@ -196,12 +212,12 @@ export class OmuxSettingTab extends PluginSettingTab {
       desc: control.description,
       render: (setting) => this.renderPickerKeybind(setting, control),
     }));
-    const commandItems: SettingGroupItem[] = COMMAND_ACTIONS
-      .filter((action) => !(action.desktopOnly && Platform.isMobile))
-      .map((action) => ({
-        name: action.name,
-        desc: action.description,
-        control: { type: "toggle" as const, key: `${COMMAND_ACTION_PREFIX}${action.id}` },
+    const commandItems: SettingGroupItem[] = COMMAND_ACTION_TOGGLES
+      .filter((toggle) => !(toggle.desktopOnly && Platform.isMobile))
+      .map((toggle) => ({
+        name: toggle.name,
+        desc: toggle.description,
+        control: { type: "toggle" as const, key: `${COMMAND_ACTION_PREFIX}${toggle.id}` },
       }));
     const ribbonItems: SettingGroupItem[] = RIBBON_ITEMS
       .filter((item) => !(item.desktopOnly && Platform.isMobile))
@@ -210,6 +226,15 @@ export class OmuxSettingTab extends PluginSettingTab {
         desc: item.description,
         control: { type: "toggle" as const, key: `${RIBBON_ITEM_PREFIX}${item.id}` },
       }));
+    const symbolItems: SettingGroupItem[] = PICKER_SYMBOL_CONTROLS.map((control) => ({
+      name: control.name,
+      desc: control.description,
+      control: {
+        type: "text" as const,
+        key: `${PICKER_SYMBOL_PREFIX}${control.action}`,
+        placeholder: control.defaultSymbol,
+      },
+    }));
 
     return [
       {
@@ -223,14 +248,14 @@ export class OmuxSettingTab extends PluginSettingTab {
             control: { type: "toggle", key: "uniqueSidebarPanes" },
           },
           {
-            name: "Save Sidebar Width",
-            desc: "Capture and restore the side dock width in presets. Pane split dimensions are always captured.",
-            control: { type: "toggle", key: "saveSidebarWidth" },
-          },
-          {
             name: "Capture Open Sidebars",
             desc: "Store and restore which sidebars are open in each preset.",
             control: { type: "toggle", key: "captureSidebarOpenState" },
+          },
+          {
+            name: "Save Sidebar Width",
+            desc: "Capture and restore the side dock width in presets. Pane split dimensions are always captured.",
+            control: { type: "toggle", key: "saveSidebarWidth" },
           },
         ],
       },
@@ -247,19 +272,33 @@ export class OmuxSettingTab extends PluginSettingTab {
       },
       {
         type: "group",
-        heading: "Command actions",
-        items: commandItems,
-      },
-      {
-        type: "group",
-        heading: "Ribbon items",
-        items: ribbonItems,
-      },
-      {
-        type: "page",
-        name: "Picker keybinds",
-        desc: "Sort, rename, delete, and reorder bindings for the picker.",
-        items: keybindItems,
+        heading: "Customization",
+        items: [
+          {
+            type: "page",
+            name: "Picker keybinds",
+            desc: "Sort, rename, delete, and reorder bindings for the picker.",
+            items: keybindItems,
+          },
+          {
+            type: "page",
+            name: "Picker symbols",
+            desc: "Customize the symbols that open picker modes.",
+            items: symbolItems,
+          },
+          {
+            type: "page",
+            name: "Command actions",
+            desc: "Enable or disable Omux command actions.",
+            items: commandItems,
+          },
+          {
+            type: "page",
+            name: "Ribbon items",
+            desc: "Choose which picker actions appear in the Obsidian ribbon.",
+            items: ribbonItems,
+          },
+        ],
       },
       {
         type: "group",

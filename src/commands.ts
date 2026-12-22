@@ -56,7 +56,7 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     description: "Move the active workspace one step later in cycle order.",
     category: "workspace",
     defaultEnabled: false,
-    run: (plugin) => plugin.workspaces.moveActive("next"),
+    run: (plugin) => plugin.moveWorkspace("next"),
   },
   {
     id: "workspace:move-last",
@@ -64,7 +64,7 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     description: "Move the active workspace to the end of cycle order.",
     category: "workspace",
     defaultEnabled: false,
-    run: (plugin) => plugin.workspaces.moveActive("last"),
+    run: (plugin) => plugin.moveWorkspace("last"),
   },
   {
     id: "workspace:recent",
@@ -153,7 +153,7 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     category: "sidebar",
     defaultEnabled: false,
     desktopOnly: true,
-    run: (plugin) => plugin.sidebars.moveActive("next"),
+    run: (plugin) => plugin.moveSidebar("next"),
   },
   {
     id: "sidebar:move-last",
@@ -162,7 +162,7 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     category: "sidebar",
     defaultEnabled: false,
     desktopOnly: true,
-    run: (plugin) => plugin.sidebars.moveActive("last"),
+    run: (plugin) => plugin.moveSidebar("last"),
   },
   {
     id: "pane:open-picker",
@@ -190,6 +190,69 @@ export const COMMAND_ACTIONS: OmuxCommandAction[] = [
     run: (plugin) => plugin.openCommandsPicker(),
   },
 ];
+
+export interface CommandActionToggle {
+  id: string;
+  name: string;
+  description: string;
+  defaultEnabled: boolean;
+  desktopOnly?: boolean;
+  actionIds: string[];
+}
+
+const MOVE_TOGGLES: Array<Omit<CommandActionToggle, "actionIds"> & { ids: string[] }> = [
+  {
+    id: "workspace:move",
+    name: "Move Workspace Next / Last",
+    description: "Enable moving the active workspace one step later or to the end.",
+    defaultEnabled: false,
+    ids: ["workspace:move-next", "workspace:move-last"],
+  },
+  {
+    id: "sidebar:move",
+    name: "Move Sidebar Next / Last",
+    description: "Enable moving the active sidebar preset one step later or to the end.",
+    defaultEnabled: false,
+    desktopOnly: true,
+    ids: ["sidebar:move-next", "sidebar:move-last"],
+  },
+];
+
+export const COMMAND_ACTION_TOGGLES: CommandActionToggle[] = (() => {
+  const out: CommandActionToggle[] = [];
+  const consumed = new Set<string>();
+  for (const action of COMMAND_ACTIONS) {
+    const grouped = MOVE_TOGGLES.find((group) => group.ids.includes(action.id));
+    if (grouped) {
+      if (consumed.has(grouped.id)) continue;
+      consumed.add(grouped.id);
+      out.push({
+        id: grouped.id,
+        name: grouped.name,
+        description: grouped.description,
+        defaultEnabled: grouped.defaultEnabled,
+        ...(grouped.desktopOnly ? { desktopOnly: true } : {}),
+        actionIds: [...grouped.ids],
+      });
+      continue;
+    }
+    out.push({
+      id: action.id,
+      name: action.name,
+      description: action.description,
+      defaultEnabled: action.defaultEnabled,
+      ...(action.desktopOnly ? { desktopOnly: true } : {}),
+      actionIds: [action.id],
+    });
+  }
+  return out;
+})();
+
+export function commandActionToggle(idOrActionId: string): CommandActionToggle | undefined {
+  return COMMAND_ACTION_TOGGLES.find(
+    (toggle) => toggle.id === idOrActionId || toggle.actionIds.includes(idOrActionId),
+  );
+}
 
 export function registerCommands(plugin: OmuxPlugin): void {
   plugin.syncCommandActions();

@@ -3,10 +3,11 @@ import type { OmuxData, OmuxSettings } from "./types";
 import { nextWorkspaceName } from "./core/utils";
 import { migrateOmuxData, OMUX_DATA_VERSION, defaultOmuxSettings } from "./core/migration";
 import type { PickerKeybindAction } from "./core/picker-keybinds";
+import { normalizePickerSymbol, pickerSymbolDefault, type PickerSymbolAction } from "./core/picker-symbols";
 import { WorkspaceManager } from "./features/workspace-manager";
 import { SidebarManager } from "./features/sidebar-manager";
 import { ObsidianHost } from "./host/obsidian-host";
-import { COMMAND_ACTIONS, registerCommands } from "./commands";
+import { COMMAND_ACTIONS, commandActionToggle, registerCommands } from "./commands";
 import { RIBBON_ITEMS } from "./ui/ribbon";
 import { OmuxSettingTab } from "./settings";
 import { ConfirmModal, NameModal } from "./ui/name-modal";
@@ -369,12 +370,17 @@ export default class OmuxPlugin extends Plugin {
   }
 
   getCommandActionEnabled(id: string): boolean {
+    const toggle = commandActionToggle(id);
     const action = COMMAND_ACTIONS.find((item) => item.id === id);
-    return this.state.settings?.commandActions?.[id] ?? action?.defaultEnabled ?? false;
+    const key = toggle?.id ?? id;
+    const defaultEnabled = toggle?.defaultEnabled ?? action?.defaultEnabled ?? false;
+    return this.state.settings?.commandActions?.[key] ?? defaultEnabled;
   }
 
   async setCommandActionEnabled(id: string, enabled: boolean): Promise<void> {
-    const commandActions = { ...(this.state.settings?.commandActions ?? {}), [id]: enabled };
+    const toggle = commandActionToggle(id);
+    const key = toggle?.id ?? id;
+    const commandActions = { ...(this.state.settings?.commandActions ?? {}), [key]: enabled };
     await this.updateSetting({ commandActions });
     this.syncCommandActions();
   }
@@ -432,6 +438,18 @@ export default class OmuxPlugin extends Plugin {
 
   getPickerKeybind(action: PickerKeybindAction): string | undefined {
     return this.state.settings?.pickerKeybinds?.[action];
+  }
+
+  getPickerSymbol(action: PickerSymbolAction): string {
+    return normalizePickerSymbol(this.state.settings?.pickerSymbols?.[action], pickerSymbolDefault(action));
+  }
+
+  async setPickerSymbol(action: PickerSymbolAction, value: string): Promise<void> {
+    const pickerSymbols = {
+      ...(this.state.settings?.pickerSymbols ?? {}),
+      [action]: normalizePickerSymbol(value, pickerSymbolDefault(action)),
+    };
+    await this.updateSetting({ pickerSymbols });
   }
 
   async setPickerKeybind(action: PickerKeybindAction, optionId: string): Promise<void> {
@@ -518,6 +536,26 @@ export default class OmuxPlugin extends Plugin {
     } catch (err) {
       logError("settings", "download error bundle failed", () => ({ error: String(err) }));
     }
+  }
+
+  async moveWorkspace(position: "next" | "last"): Promise<void> {
+    const moved = await this.workspaces.moveActive(position);
+    if (!moved || !this.getNavigationHudEnabled()) return;
+    this.navigationHud.showReorder({
+      kind: "workspace",
+      current: this.workspaces.activeName,
+      names: this.workspaces.names,
+    });
+  }
+
+  async moveSidebar(position: "next" | "last"): Promise<void> {
+    const moved = await this.sidebars.moveActive(position);
+    if (!moved || !this.getNavigationHudEnabled()) return;
+    this.navigationHud.showReorder({
+      kind: "sidebar",
+      current: this.sidebars.activePresetName,
+      names: this.sidebars.presetNames,
+    });
   }
 
   async cycleWorkspace(delta: number): Promise<void> {
