@@ -359,6 +359,8 @@ export async function run(ctx) {
       const title = hud?.querySelector(".omux-navigation-hud-title");
       const currentRow = hud?.querySelector(".omux-navigation-hud-current");
       const currentRowStyle = currentRow ? getComputedStyle(currentRow) : null;
+      const previousRow = hud?.querySelector(".omux-navigation-hud-previous");
+      const nextRow = hud?.querySelector(".omux-navigation-hud-next");
       const firstState = {
         visible: !!hud?.classList.contains("is-visible"),
         title: title?.textContent ?? "",
@@ -374,6 +376,9 @@ export async function run(ctx) {
         radius: hud ? getComputedStyle(hud).borderRadius : "",
         rowTransitionProperty: currentRowStyle?.transitionProperty ?? "",
         rowTransitionDuration: currentRowStyle?.transitionDuration ?? "",
+        currentOpacity: currentRow ? getComputedStyle(currentRow).opacity : "",
+        previousOpacity: previousRow ? getComputedStyle(previousRow).opacity : "",
+        nextOpacity: nextRow ? getComputedStyle(nextRow).opacity : "",
       };
       const second = p.cycleWorkspace(1);
       const repeatState = {
@@ -402,6 +407,9 @@ export async function run(ctx) {
     assert.ok(result.firstState.rowTransitionProperty.includes("opacity"));
     assert.ok(result.firstState.rowTransitionProperty.includes("background-color"));
     assert.ok(result.firstState.rowTransitionDuration.includes("0.15s"));
+    assert.equal(result.firstState.currentOpacity, "1");
+    assert.equal(result.firstState.previousOpacity, "0.6");
+    assert.equal(result.firstState.nextOpacity, "0.6");
     assert.equal(result.repeatState.visible, true);
     assert.equal(result.repeatState.animating, true);
     assert.equal(result.repeatState.sameNode, true);

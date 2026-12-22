@@ -186,7 +186,7 @@
   opacity: 1;
 }
 
-.omux-navigation-hud-row.is-exited {
+.omux-navigation-hud-row:not(.is-current) {
   opacity: 0.6;
 }
 
