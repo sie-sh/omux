@@ -237,7 +237,8 @@ export async function run(ctx) {
       const after = {
         ghostGone: !hud?.querySelector(".omux-navigation-hud-swap-ghost"),
         previousVisible: previous?.style.visibility ?? "",
-        enteringClassCleared: !entering?.classList.contains("is-swap-entering"),
+        enteringClassRetained: !!entering?.classList.contains("is-swap-entering"),
+        enteringDimmed: entering ? getComputedStyle(entering).opacity === "0.6" : false,
         enteringTransformCleared: entering?.style.transform === "",
       };
       await p.swapWorkspace("previous");
@@ -256,7 +257,8 @@ export async function run(ctx) {
     assert.equal(result.immediate.previousHidden, "hidden");
     assert.equal(result.after.ghostGone, true);
     assert.equal(result.after.previousVisible, "");
-    assert.equal(result.after.enteringClassCleared, true);
+    assert.equal(result.after.enteringClassRetained, true);
+    assert.equal(result.after.enteringDimmed, true);
     assert.equal(result.after.enteringTransformCleared, true);
     assert.equal(result.tokens.titleColor, true);
     assert.equal(result.tokens.titleSize, true);

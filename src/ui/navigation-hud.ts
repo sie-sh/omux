@@ -271,13 +271,9 @@ export class NavigationHud {
       const enteringRow = this.swapEnteringRow;
       this.swapGhost = null;
       this.swapRow = null;
-      this.swapEnteringRow = null;
       moving?.remove();
       if (row) row.style.visibility = "";
-      if (enteringRow) {
-        enteringRow.classList.remove("is-swap-entering");
-        enteringRow.style.transform = "";
-      }
+      if (enteringRow) enteringRow.style.transform = "";
     }, 320);
   }
 
