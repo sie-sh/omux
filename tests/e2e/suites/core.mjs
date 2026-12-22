@@ -220,7 +220,15 @@ export async function run(ctx) {
       const searchHeadings = Array.from(modal?.querySelectorAll(".omux-action-group-row") ?? []).map((el) => el.textContent ?? "");
       return { headings, selectableHeadings, commandRows, paneRows, searchHeadings };
     `);
-    assert.deepEqual(result.headings, ["Workspaces", "Sidebar", "Commands", "Panes"]);
+    assert.deepEqual(result.headings, [
+      "Workspaces",
+      "Sidebar",
+      "Commands > General",
+      "Commands > Picker",
+      "Commands > Workspace",
+      "Commands > Sidebar",
+      "Panes",
+    ]);
     assert.equal(result.selectableHeadings, false);
     assert.ok(result.commandRows > 0, "base picker should include command rows");
     assert.ok(result.paneRows > 0, "base picker should include full panes rows");
@@ -687,18 +695,35 @@ export async function run(ctx) {
       const searchActions = Array.from(modal?.querySelectorAll(".omux-action-row") ?? []).map((el) => el.textContent ?? "");
       const headersSelectable = Array.from(modal?.querySelectorAll(".omux-action-group-row") ?? [])
         .some((el) => el.classList.contains("suggestion-item") || !!el.closest(".suggestion-item"));
+      const probe = document.createElement("span");
+      probe.style.color = "var(--text-faint)";
+      probe.style.opacity = "0.6";
+      modal?.appendChild(probe);
+      const probeStyle = probe ? getComputedStyle(probe) : null;
+      const separators = [
+        modal?.querySelector(".omux-picker-breadcrumb-path .omux-picker-path-sep"),
+        modal?.querySelector(".omux-action-group-row .omux-picker-path-sep"),
+        modal?.querySelector(".omux-action-row .omux-picker-path-sep"),
+      ];
+      const separatorsStyled = separators.every((el) => {
+        if (!el) return false;
+        const style = getComputedStyle(el);
+        return style.color === probeStyle?.color && style.opacity === probeStyle?.opacity;
+      });
+      probe?.remove();
       modal?.querySelector(".modal-close-button")?.click();
       await new Promise((resolve) => setTimeout(resolve, 60));
-      return { groups, actions: actions.slice(0, 12), actionCount: actions.length, searchGroups, searchActions, headersSelectable, moveTabGroup };
+      return { groups, actions: actions.slice(0, 12), actionCount: actions.length, searchGroups, searchActions, headersSelectable, moveTabGroup, separatorsStyled };
     `);
-    assert.deepEqual(result.groups, ["General", "Picker", "Workspace", "Sidebar"]);
+    assert.deepEqual(result.groups, ["Commands > General", "Commands > Picker", "Commands > Workspace", "Commands > Sidebar"]);
     assert.ok(result.actionCount > 10, `expected all command actions, got ${result.actionCount}`);
     assert.equal(result.actions[0]?.label, "Open All…");
     assert.equal(result.actions[0]?.padding, "26px");
-    assert.deepEqual(result.searchGroups, ["Picker", "Workspace"]);
+    assert.deepEqual(result.searchGroups, ["Commands > Picker", "Commands > Workspace"]);
     assert.ok(result.searchActions.every((label) => label.toLowerCase().includes("space")), `unexpected search actions: ${JSON.stringify(result.searchActions)}`);
     assert.equal(result.headersSelectable, false);
-    assert.equal(result.moveTabGroup, "Workspace");
+    assert.equal(result.moveTabGroup, "Commands > Workspace");
+    assert.equal(result.separatorsStyled, true);
   });
 
   await time("settings: customization page and group ordering", async () => {

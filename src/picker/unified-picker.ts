@@ -279,8 +279,25 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     return "omux > sidebar > panes";
   }
 
+  private setPathLabel(el: HTMLElement, text: string): void {
+    const parts = text.split(" > ");
+    el.replaceChildren();
+    parts.forEach((part, index) => {
+      if (index > 0) {
+        const separators = document.createElement("span");
+        separators.className = "omux-picker-path-sep";
+        separators.textContent = " > ";
+        el.appendChild(separators);
+      }
+      const label = document.createElement("span");
+      label.className = "omux-picker-path-part";
+      label.textContent = part;
+      el.appendChild(label);
+    });
+  }
+
   private updateBreadcrumb(): void {
-    if (this.breadcrumbPathEl) this.breadcrumbPathEl.textContent = this.breadcrumbPath();
+    if (this.breadcrumbPathEl) this.setPathLabel(this.breadcrumbPathEl, this.breadcrumbPath());
     if (!this.symbolsEl) return;
     this.symbolsEl.replaceChildren();
     const mode = this.currentMode();
@@ -498,6 +515,10 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     }));
   }
 
+  private commandGroupHeading(group: ActionGroup | undefined): string {
+    return group ? `Commands > ${ACTION_GROUP_HEADINGS[group]}` : "Commands";
+  }
+
   private actionSuggestions(query: string): FuzzyMatch<PickItem>[] {
     const all = this.actionItems();
     const matches = query.trim().length === 0
@@ -514,7 +535,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       lastGroup = group;
       return {
         ...match,
-        item: { ...match.item, groupHeading: ACTION_GROUP_HEADINGS[group] },
+        item: { ...match.item, groupHeading: this.commandGroupHeading(group) },
       };
     });
   }
@@ -545,7 +566,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     matches.sort((a, b) =>
       (order.get(this.itemKey(a.item)) ?? Number.MAX_SAFE_INTEGER) -
       (order.get(this.itemKey(b.item)) ?? Number.MAX_SAFE_INTEGER));
-    let lastSection: "Workspaces" | "Sidebar" | "Commands" | "Panes" | undefined;
+    let lastSection: string | undefined;
     return matches.map((match) => {
       const kind = match.item.kind;
       const section = kind === "workspace" || kind === "tab"
@@ -553,7 +574,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
         : kind === "preset" || kind === "pane"
           ? "Sidebar"
           : kind === "action"
-            ? "Commands"
+            ? this.commandGroupHeading(match.item.group)
             : kind === "availablePane"
               ? "Panes"
               : undefined;
@@ -675,7 +696,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     if (!heading || !el.parentElement) return;
     const node = document.createElement("div");
     node.className = "omux-action-group-row";
-    node.textContent = heading;
+    this.setPathLabel(node, heading);
     el.parentElement.insertBefore(node, el);
   }
 
@@ -715,7 +736,8 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       this.insertGroupHeading(el, item.groupHeading);
       el.addClass("omux-action-row");
       el.style.paddingLeft = `${8 + (item.indent ?? 0) * 18}px`;
-      el.createSpan({ text: item.label });
+      const label = el.createSpan();
+      this.setPathLabel(label, item.label);
       return;
     }
     if (item.kind === "workspace" || item.kind === "preset") {

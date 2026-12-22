@@ -146,6 +146,11 @@
   font-size: 0.8em;
 }
 
+.omux-picker-path-sep {
+  color: var(--text-faint);
+  opacity: 0.6;
+}
+
 .omux-picker-symbols {
   display: inline-flex;
   gap: 10px;
