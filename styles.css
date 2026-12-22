@@ -178,6 +178,14 @@
 .omux-navigation-hud-order-tape-item {
   display: flex;
   align-items: center;
+  opacity: 0.6;
+  transition:
+    color 150ms ease,
+    opacity 150ms ease;
+}
+
+.omux-navigation-hud-order-tape-item.is-current-slot {
+  opacity: 1;
 }
 
 .omux-navigation-hud-row.is-exited {

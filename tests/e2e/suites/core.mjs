@@ -417,6 +417,8 @@ export async function run(ctx) {
       const targetProbe = document.querySelector(".omux-navigation-hud-previous");
       const ghostProbe = document.querySelector(".omux-navigation-hud-swap-ghost");
       const ghostProbeStyle = ghostProbe ? getComputedStyle(ghostProbe) : null;
+      const tapeProbeItems = Array.from(document.querySelectorAll(".omux-navigation-hud-order-tape-item"));
+      const tapeItemStyle = tapeProbeItems[0] ? getComputedStyle(tapeProbeItems[0]) : null;
       const enteringStart = {
         opacity: enteringProbe ? getComputedStyle(enteringProbe).opacity : "",
         transitionProperty: enteringProbe ? getComputedStyle(enteringProbe).transitionProperty : "",
@@ -424,6 +426,17 @@ export async function run(ctx) {
         ghostDim: !!ghostProbe?.classList.contains("is-swap-dim"),
         ghostTransition: ghostProbeStyle?.transitionProperty ?? "",
         ghostTransitionDuration: ghostProbeStyle?.transitionDuration ?? "",
+        tapeEnteringOpacity: tapeProbeItems[3] ? getComputedStyle(tapeProbeItems[3]).opacity : "",
+        tapeTransitionProperty: tapeItemStyle?.transitionProperty ?? "",
+        tapeTransitionDuration: tapeItemStyle?.transitionDuration ?? "",
+      };
+      await wait(170);
+      const tapeMidItems = Array.from(document.querySelectorAll(".omux-navigation-hud-order-tape-item"));
+      const tapeMid = {
+        currentSlots: tapeMidItems
+          .map((item, index) => item.classList.contains("is-current-slot") ? index : -1)
+          .filter((index) => index >= 0),
+        opacities: tapeMidItems.map((item) => getComputedStyle(item).opacity),
       };
       p.navigationHud.hide();
       await p.swapWorkspace("next");
@@ -508,14 +521,18 @@ export async function run(ctx) {
       };
       await p.swapWorkspace("previous");
       const reverseTape = hud?.querySelector(".omux-navigation-hud-order-tape");
+      const reverseItems = Array.from(hud?.querySelectorAll(".omux-navigation-hud-order-tape-item") ?? []);
       const reverse = {
         tapeTransform: reverseTape?.style.transform ?? "",
-        tapeTexts: Array.from(hud?.querySelectorAll(".omux-navigation-hud-order-tape-item") ?? [])
-          .map((el) => el.textContent ?? ""),
+        tapeTexts: reverseItems.map((el) => el.textContent ?? ""),
+        currentSlots: reverseItems
+          .map((item, index) => item.classList.contains("is-current-slot") ? index : -1)
+          .filter((index) => index >= 0),
+        enteringOpacity: reverseItems[0] ? getComputedStyle(reverseItems[0]).opacity : "",
       };
       p.navigationHud.hide();
       await p.workspaces.load(original);
-      return { immediate, after, reverse, enteringStart, tokens, selected: names[0] };
+      return { immediate, after, reverse, enteringStart, tapeMid, tokens, selected: names[0] };
     `);
     assert.equal(result.immediate.title, "Swap · Space");
     assert.equal(result.immediate.current, result.selected);
@@ -563,6 +580,13 @@ export async function run(ctx) {
     assert.ok(result.enteringStart.transitionProperty.includes("transform"));
     assert.equal(result.enteringStart.targetDim, true);
     assert.equal(result.enteringStart.ghostDim, true);
+    assert.equal(result.enteringStart.tapeEnteringOpacity, "0.6");
+    assert.ok(result.enteringStart.tapeTransitionProperty.includes("opacity"));
+    assert.ok(result.enteringStart.tapeTransitionDuration.includes("0.15s"));
+    assert.deepEqual(result.tapeMid.currentSlots, [2]);
+    assert.deepEqual(result.tapeMid.opacities, ["0.6", "0.6", "1", "0.6"]);
+    assert.deepEqual(result.reverse.currentSlots, [1]);
+    assert.equal(result.reverse.enteringOpacity, "0.6");
     assert.ok(result.enteringStart.ghostTransition.includes("transform"));
     assert.ok(result.enteringStart.ghostTransition.includes("color"));
     assert.ok(result.enteringStart.ghostTransition.includes("opacity"));

@@ -363,6 +363,8 @@ export class NavigationHud {
       const startNumber = direction === 1
         ? ((postTopNumber - 2 + count) % count) + 1
         : postTopNumber;
+      const initialCurrentIndex = direction === 1 ? 1 : 2;
+      const finalCurrentIndex = direction === 1 ? 2 : 1;
       orderTape = document.createElement("div");
       orderTape.className = "omux-navigation-hud-order-tape";
       orderTape.style.transform = `translateY(${direction === 1 ? 0 : -rowStep}px)`;
@@ -370,6 +372,7 @@ export class NavigationHud {
         const number = ((startNumber - 1 + index) % count) + 1;
         const span = document.createElement("span");
         span.className = "omux-navigation-hud-order omux-navigation-hud-order-tape-item";
+        if (index === initialCurrentIndex) span.classList.add("is-current-slot");
         span.textContent = `${number}.`;
         span.style.top = `${slotTop + index * rowStep}px`;
         span.style.height = `${Math.max(1, rowHeight)}px`;
@@ -379,6 +382,9 @@ export class NavigationHud {
       viewport.appendChild(orderTape);
       this.el?.classList.add("is-swapping");
       void orderTape.offsetWidth;
+      Array.from(orderTape.children).forEach((child, index) => {
+        child.classList.toggle("is-current-slot", index === finalCurrentIndex);
+      });
       orderTape.classList.add("is-animating");
       orderTape.style.transform = `translateY(${direction === 1 ? -rowStep : 0}px)`;
     }
