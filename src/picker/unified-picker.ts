@@ -6,6 +6,7 @@ import {
   ACTIONS,
   ACTION_GROUP_HEADINGS,
   ACTION_GROUP_ORDER,
+  actionMenuLabel,
   commandIdForAction,
   type ActionGroup,
 } from "../core/actions";
@@ -477,7 +478,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
       for (const action of actions) {
         out.push({
           kind: "action",
-          label: action.command!.name,
+          label: actionMenuLabel(action),
           actionId: `omux:${commandIdForAction(action)}`,
           group: action.group,
           indent: 1,
