@@ -1,5 +1,18 @@
 import type { OmuxData, SidebarPreset } from "../base/data";
+import { appendSidebarPane, emptySidebarPreset } from "../core/sidebars";
 import { deepClone, hasOwn, swapRecordKeys } from "../core/utils";
+
+export interface SidebarLivePlan {
+  activeName: string;
+  preset: SidebarPreset;
+  revealPane?: string;
+  revealSides?: Array<"left" | "right">;
+}
+
+export interface SidebarPlan {
+  document: OmuxData;
+  live: SidebarLivePlan | null;
+}
 
 export function presetNames(doc: OmuxData): string[] {
   return Object.keys(doc.sidebars?.presets ?? {});
@@ -69,4 +82,94 @@ export function reorderPaneDocument(
   [recency[first], recency[second]] = [recency[second] as string, recency[first] as string];
   next.paneRecency = recency;
   return next;
+}
+
+/** Plans a preset switch, recording the captured previous preset only on the successful next document. */
+export function planSelectPreset(
+  doc: OmuxData,
+  name: string,
+  previousLivePreset?: SidebarPreset,
+  capturePrevious = true,
+): SidebarPlan | null {
+  const sidebars = doc.sidebars;
+  const target = sidebars?.presets[name];
+  if (!sidebars || !target) return null;
+  const next = deepClone(doc);
+  const nextSidebars = next.sidebars!;
+  const previousActive = sidebars.active;
+  if (capturePrevious && previousLivePreset && previousActive !== name) {
+    nextSidebars.presets[previousActive] = previousLivePreset;
+  }
+  nextSidebars.active = name;
+  nextSidebars.recent = [name, ...recentPresetNames(doc).filter((item) => item !== name)];
+  return { document: next, live: { activeName: name, preset: nextSidebars.presets[name]! } };
+}
+
+/** Plans creation and activation of an empty preset. */
+export function planCreatePreset(
+  doc: OmuxData,
+  name: string,
+  previousLivePreset?: SidebarPreset,
+  capturePrevious = true,
+): SidebarPlan | null {
+  const sidebars = doc.sidebars;
+  if (!sidebars || hasOwn(sidebars.presets, name)) return null;
+  const preset = emptySidebarPreset();
+  const next = deepClone(doc);
+  const nextSidebars = next.sidebars!;
+  if (capturePrevious && previousLivePreset) nextSidebars.presets[sidebars.active] = previousLivePreset;
+  nextSidebars.presets[name] = preset;
+  nextSidebars.active = name;
+  nextSidebars.recent = [name, ...recentPresetNames(doc).filter((item) => item !== name)];
+  return { document: next, live: { activeName: name, preset } };
+}
+
+/** Plans removal of a preset and the live successor when the removed preset is active. */
+export function planDeletePreset(doc: OmuxData, name: string): SidebarPlan | null {
+  const sidebars = doc.sidebars;
+  if (!sidebars || !hasOwn(sidebars.presets, name)) return null;
+  const next = deepClone(doc);
+  const target = next.sidebars!;
+  if (sidebars.active !== name) {
+    delete target.presets[name];
+    target.recent = recentPresetNames(doc).filter((item) => item !== name);
+    return { document: next, live: null };
+  }
+  const names = presetNames(doc);
+  const index = names.indexOf(name);
+  delete target.presets[name];
+  let successor: string;
+  if (Object.keys(target.presets).length === 0) {
+    successor = "default";
+    target.presets[successor] = emptySidebarPreset();
+  } else {
+    successor = names[(index + 1) % names.length] ?? Object.keys(target.presets)[0]!;
+    if (!successor || successor === name || !target.presets[successor]) successor = Object.keys(target.presets)[0]!;
+  }
+  target.active = successor;
+  target.recent = [successor, ...recentPresetNames(doc).filter((item) => item !== successor && item !== name)];
+  return { document: next, live: { activeName: successor, preset: target.presets[successor]! } };
+}
+
+/** Plans adding a pane to the active preset and selecting its side. */
+export function planAddPane(
+  doc: OmuxData,
+  side: "left" | "right",
+  type: string,
+  orderedSides: Array<"left" | "right">,
+  orderedPanes: string[],
+): SidebarPlan | null {
+  const sidebars = doc.sidebars;
+  const active = sidebars?.active;
+  const preset = active ? sidebars?.presets[active] : undefined;
+  if (!sidebars || !active || !preset) return null;
+  const next = deepClone(doc);
+  const nextPreset = next.sidebars!.presets[active]!;
+  nextPreset.surfaces[side] = appendSidebarPane(nextPreset.surfaces[side], type);
+  next.sidebarSideRecency = [side, ...orderedSides.filter((item) => item !== side)];
+  next.paneRecency = [type, ...orderedPanes.filter((item) => item !== type)];
+  return {
+    document: next,
+    live: { activeName: active, preset: nextPreset, revealPane: type, revealSides: orderedSides },
+  };
 }

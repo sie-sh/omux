@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { OmuxData } from "../../src/base/data";
+import type { OmuxData, SidebarPreset } from "../../src/base/data";
 import { emptyWorkspaceItem } from "../../src/core/workspaces";
 import { emptySidebarPreset } from "../../src/core/sidebars";
 import { OMUX_DATA_VERSION, defaultOmuxSettings } from "../../src/core/migration";
@@ -10,6 +10,10 @@ import {
   reorderWorkspaceDocument,
 } from "../../src/domain/workspace";
 import {
+  planAddPane,
+  planCreatePreset,
+  planDeletePreset,
+  planSelectPreset,
   presetNames,
   recentPresetNames,
   removeInactivePresetDocument,
@@ -17,6 +21,15 @@ import {
   reorderPaneDocument,
   reorderPresetDocument,
 } from "../../src/domain/sidebar";
+
+function presetWithLabel(label: string): SidebarPreset {
+  const preset = emptySidebarPreset();
+  preset.surfaces.left.root.children = [{
+    type: "tabs",
+    children: [{ type: "leaf", id: "leaf-1", viewType: label, viewState: { type: label, state: {} } }],
+  }];
+  return preset;
+}
 
 function doc(): OmuxData {
   return {
@@ -95,6 +108,31 @@ describe("sidebar document planners", () => {
     const removed = removeInactivePresetDocument(before, "beta")!;
     expect(removed.sidebars?.presets.beta).toBeUndefined();
     expect(removed.sidebars?.recent).toEqual(["alpha", "gamma"]);
+  });
+
+  test("live preset plans return next document and live target", () => {
+    const before = doc();
+    const livePrev = presetWithLabel("live-prev");
+    const selected = planSelectPreset(before, "beta", livePrev, true)!;
+    expect(before.sidebars?.active).toBe("alpha");
+    expect(selected.document.sidebars?.active).toBe("beta");
+    expect(selected.document.sidebars?.presets.alpha).toEqual(livePrev);
+    expect(selected.live?.activeName).toBe("beta");
+    expect(selected.live?.preset).toBe(selected.document.sidebars?.presets.beta);
+
+    const created = planCreatePreset(before, "delta", livePrev, true)!;
+    expect(created.document.sidebars?.presets.delta).toBeDefined();
+    expect(created.live?.activeName).toBe("delta");
+
+    const deleted = planDeletePreset(before, "alpha")!;
+    expect(deleted.document.sidebars?.presets.alpha).toBeUndefined();
+    expect(deleted.live?.activeName).toBe("beta");
+    expect(planDeletePreset(before, "beta")?.live).toBeNull();
+
+    const added = planAddPane(before, "left", "outline", ["right", "left"], ["backlink", "outline"])!;
+    expect(added.live?.activeName).toBe("alpha");
+    expect(added.live?.revealPane).toBe("outline");
+    expect(added.document.sidebarSideRecency?.[0]).toBe("left");
   });
 
   test("pane order planner swaps known panes only", () => {

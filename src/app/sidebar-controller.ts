@@ -4,9 +4,7 @@ import type { PaneOption, SurfaceLayout } from "../base/tree";
 import { hasOwn, isUnsafeRecordKey, uniqueName } from "../core/utils";
 import { swapNeighbor, type SwapDirection } from "../core/order";
 import {
-  appendSidebarPane,
   collectSidebarViewTypes,
-  emptySidebarPreset,
   mergePaneVisuals,
   paneLabel,
   presetHasSidebarPane,
@@ -15,6 +13,10 @@ import {
 } from "../core/sidebars";
 import { CycleQueue } from "../core/cycle-queue";
 import {
+  planAddPane,
+  planCreatePreset,
+  planDeletePreset,
+  planSelectPreset,
   presetNames as presetNamesFromDocument,
   recentPresetNames as recentPresetNamesFromDocument,
   removeInactivePresetDocument,
@@ -363,14 +365,11 @@ export class SidebarController {
       details: () => ({ name }),
       failureResult: () => false,
       apply: async () => {
-        const before = this.store.get().sidebars!;
-        if (capturePrevious) before.presets[previousActive] = previousRaw.preset;
-        const failed = await this.applyPresetObject(target, name);
-        const latest = this.store.get().sidebars;
-        if (!latest || !hasOwn(latest.presets, name)) throw new Error("omux: target sidebar preset disappeared during apply");
-        latest.active = name;
+        const plan = planSelectPreset(this.store.get(), name, previousRaw.preset, capturePrevious);
+        if (!plan?.live) throw new Error("omux: target sidebar preset unavailable");
+        this.store.replace(plan.document);
+        const failed = await this.applyPresetObject(plan.live.preset, name);
         this.runtime.livePreset = failed.length === 0 ? name : null;
-        this.touchPresetRecent(name);
         return true;
       },
       verify: () => {
@@ -406,21 +405,17 @@ export class SidebarController {
     const capturePrevious = previousLivePreset === previousActive;
     this.clearSaveTimer();
     const previousRaw = this.captureCurrent();
-    const preset = emptySidebarPreset();
     this.onActivePlanned?.(name);
     return this.coordinator.run({
       description: `create sidebar preset "${name}"`,
       source: "sidebar",
       failureResult: () => false,
       apply: async () => {
-        const before = this.store.get().sidebars!;
-        if (capturePrevious) before.presets[previousActive] = previousRaw.preset;
-        const failed = await this.applyPresetObject(preset, name);
-        const latest = this.store.get().sidebars!;
-        latest.presets[name] = preset;
-        latest.active = name;
+        const plan = planCreatePreset(this.store.get(), name, previousRaw.preset, capturePrevious);
+        if (!plan?.live) throw new Error("omux: create preset plan unavailable");
+        this.store.replace(plan.document);
+        const failed = await this.applyPresetObject(plan.live.preset, name);
         this.runtime.livePreset = failed.length === 0 ? name : null;
-        this.touchPresetRecent(name);
         return true;
       },
       restore: async () => {
@@ -517,19 +512,9 @@ export class SidebarController {
     const previousBindings = this.runtime.bindings;
     const previousLivePreset = this.runtime.livePreset;
     const previousRaw = this.captureCurrent();
-    const names = this.presetNames;
-    const index = names.indexOf(name);
-    const remaining = { ...sidebars.presets };
-    delete remaining[name];
-    let next: string | undefined;
-    if (Object.keys(remaining).length === 0) {
-      next = "default";
-      remaining[next] = emptySidebarPreset();
-    } else {
-      next = names[(index + 1) % names.length];
-      if (!next || next === name || !remaining[next]) next = Object.keys(remaining)[0];
-    }
-    if (!next) return false;
+    const preview = planDeletePreset(this.store.get(), name);
+    if (!preview?.live) return false;
+    const next = preview.live.activeName;
     this.clearSaveTimer();
     this.onActivePlanned?.(next);
     return this.coordinator.run({
@@ -537,12 +522,11 @@ export class SidebarController {
       source: "sidebar",
       failureResult: () => false,
       apply: async () => {
-        const failed = await this.applyPresetObject(remaining[next!]!, next!);
-        const latest = this.store.get().sidebars!;
-        latest.presets = remaining;
-        latest.active = next!;
-        this.runtime.livePreset = failed.length === 0 ? next! : null;
-        latest.recent = [next!, ...this.recentPresetNames.filter((item) => item !== next && item !== name)];
+        const plan = planDeletePreset(this.store.get(), name);
+        if (!plan?.live) throw new Error("omux: delete preset plan unavailable");
+        this.store.replace(plan.document);
+        const failed = await this.applyPresetObject(plan.live.preset, plan.live.activeName);
+        this.runtime.livePreset = failed.length === 0 ? plan.live.activeName : null;
         return true;
       },
       restore: async () => {
@@ -566,7 +550,6 @@ export class SidebarController {
     const previousBindings = this.runtime.bindings;
     const previousLivePreset = this.runtime.livePreset;
     const previousRaw = this.captureCurrent();
-    const previousSideRecency = this.store.get().sidebarSideRecency;
     const orderedSides = this.getOrderedSides();
     this.clearSaveTimer();
     await this.coordinator.run({
@@ -574,16 +557,14 @@ export class SidebarController {
       source: "sidebar",
       failureResult: () => undefined,
       apply: async () => {
-        preset.surfaces[side] = appendSidebarPane(preset.surfaces[side], type);
-        this.store.get().sidebarSideRecency = [side, ...orderedSides.filter((item) => item !== side)];
-        const failed = await this.applyPresetObject(preset, sidebars.active);
-        this.runtime.livePreset = failed.length === 0 ? sidebars.active : null;
-        this.touchPaneRecent(type);
-        await this.runtime.revealSidebarPane(type, this.getOrderedSides());
+        const plan = planAddPane(this.store.get(), side, type, orderedSides, this.recentPaneTypes());
+        if (!plan?.live) throw new Error("omux: add pane plan unavailable");
+        this.store.replace(plan.document);
+        const failed = await this.applyPresetObject(plan.live.preset, plan.live.activeName);
+        this.runtime.livePreset = failed.length === 0 ? plan.live.activeName : null;
+        await this.runtime.revealSidebarPane(type, plan.live.revealSides ?? this.getOrderedSides());
       },
       restore: async () => {
-        if (previousSideRecency) this.store.get().sidebarSideRecency = previousSideRecency;
-        else delete this.store.get().sidebarSideRecency;
         this.runtime.cache.replaceWith(previousCache);
         this.runtime.bindings = previousBindings;
         const restored = await this.restoreLivePreset(previousRaw.raw, previousRaw.bindings);
@@ -691,13 +672,14 @@ export class SidebarController {
     const previousLivePreset = this.runtime.livePreset;
     const previousActive = sidebars.active;
     const previousRaw = this.captureCurrent();
-    if (this.runtime.livePreset === previousActive) sidebars.presets[previousActive] = previousRaw.preset;
+    const capturePrevious = this.runtime.livePreset === previousActive;
     this.clearSaveTimer();
     try {
-      const failed = await this.applyPresetObject(target, name);
-      sidebars.active = name;
+      const plan = planSelectPreset(this.store.get(), name, previousRaw.preset, capturePrevious);
+      if (!plan?.live) return false;
+      this.store.replace(plan.document);
+      const failed = await this.applyPresetObject(plan.live.preset, name);
       this.runtime.livePreset = failed.length === 0 ? name : null;
-      this.touchPresetRecent(name);
       return true;
     } catch (err) {
       this.runtime.cache.replaceWith(previousCache);
