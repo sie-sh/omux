@@ -1,0 +1,71 @@
+# Refactor 2 sprint
+
+This sprint removes whole classes of state, persistence, apply, and UI-lifecycle bugs and reduces source size. Implementations run in isolated Git worktrees; the orchestrator owns integration and the shared spine.
+
+## Goals and budgets
+
+- Fix every audit failure class through structure, not local patches: serialized operations, verified transitions, structured apply failures, validated persistence, recoverable mirror writes, and owned focus/lifecycle services.
+- Net `src` budget: current baseline **9,661 lines**; hard ceiling after integration **8,100 lines**; stretch **7,600–7,800**.
+- No phase may silently increase total `src` lines without an explicit orchestrator decision.
+- Tests may grow. Never delete or weaken a test to hit a line target.
+
+## Authority order
+
+1. The lane's own spec in this directory.
+2. Current tests and runtime behavior not intentionally changed by the spec.
+3. Current source code.
+4. Local docs as fallback reference: `docs/architecture/development.md`, `docs/architecture/overview.md`, `docs/architecture/interop.md`, `docs/architecture/reconciler.md`, `docs/product/*.md`, `docs/rewrite/spec.md`, `docs/research/obsidian-api-support.md`.
+
+Some docs are stale or contradictory (for example `docs/rewrite/spec.md` conflicts on sidebar leaf preservation and docs reference removed module folders). Report discrepancies; do not rewrite docs in a code lane.
+
+## Lane map (initial wave)
+
+| Lane | Branch | Worktree | Spec |
+| --- | --- | --- | --- |
+| Picker cleanup | `omos/picker-cleanup` | `.agent/worktrees/picker-cleanup` | `lane-01-picker-cleanup.md` |
+| Storage boundary | `omos/storage-boundary` | `.agent/worktrees/storage-boundary` | `lane-02-storage-boundary.md` |
+| Isolated fixes | `omos/isolated-fixes` | `.agent/worktrees/isolated-fixes` | `lane-03-isolated-fixes.md` |
+| Fault regressions | `omos/fault-regressions` | `.agent/worktrees/fault-regressions` | `lane-04-fault-regressions.md` |
+
+Wave 2 (workspace/sidebar domain/host/controller slices) gets specs after the orchestrator lands the shared `src/state/**` contracts.
+
+## Worktree protocol
+
+- Worktree agents work **only** in the worktree path named in their spec and only in the base commit recorded by the orchestrator. Do not edit the main checkout.
+- Never merge, rebase, push, prune worktrees, create other worktrees, or delete branches.
+- Do not touch live Obsidian, `~/o/sisi2`, `~/o/obsidian-vault`, or existing user profiles. Use isolated temporary vaults/profile/runtime directories and clean up child processes and temp directories.
+- Setup in a fresh worktree if needed: `bun install --frozen-lockfile` (or a node_modules symlink), `bun run build`.
+- Commit one focused commit on the lane branch with only owned files. The worktree must have no unrelated untracked files after finishing.
+- The orchestrator reviews the diff, runs gates, and merges conditionally. Rejected lanes stay unmerged and get concrete fix requests.
+
+## Shared ownership (orchestrator only)
+
+Unless a lane spec explicitly grants a file, lanes must not edit:
+
+- `src/state/**`, shared schema/types (`src/types.ts`), `src/main.ts`;
+- `src/features/workspace-manager.ts` / `workspace-controller.ts`, `src/features/sidebar-manager.ts` / `sidebar-controller.ts`;
+- host adapters/controllers (`src/host/obsidian-host.ts`, `src/host/adapter.ts`, `workspace-host.ts`, `sidebar-host.ts`, `hooks.ts`);
+- `src/core/migration.ts`, `src/support/fixtures.mjs`, and benchmark/research files under `tests/bench/workspace-switch/`.
+
+## Common quality directives
+
+- Prefer deletion and reuse over new layers. No helper files that exist only to shorten a function.
+- No new runtime dependencies. Standard library/platform behavior first.
+- No swallowed errors. A failure that changes visible or persisted state must produce a structured result or throw and be reported by the caller.
+- Keep undocumented Obsidian access isolated to host modules, capability-checked where applicable.
+- Preserve public behavior unless the lane spec explicitly fixes it.
+- Tests must exercise failure behavior, not just happy paths. Tests must be deterministic and clean up.
+- No comments narrating the session; comment only non-obvious why/invariants.
+- Run commands with bounded output; read full failure detail from files if needed.
+
+## Required completion report from every lane agent
+
+Report in the final message:
+
+1. Branch/worktree path and commit hash.
+2. Files changed (`git diff --stat main...HEAD`) and net LOC delta for owned paths.
+3. Exact commands run and pass/fail results (with test counts).
+4. Behavior changes and deliberate deviations from the spec.
+5. Anything not done, blocked, or risky for integration.
+
+A lane is complete only when its spec's **Good work conditions** all pass.
