@@ -669,6 +669,7 @@
     let lastChange = start;
     let stable = 0;
     let frames = 0;
+    let animationBlockedFrames = 0;
     while (performance.now() - start < timeoutMs) {
       await waitFrame(Math.min(80, Math.max(10, timeoutMs - (performance.now() - start))));
       frames += 1;
@@ -683,17 +684,27 @@
       }
       const lastMutation = mutationTracker?.lastMutationAt?.() ?? 0;
       if (lastMutation > lastChange) lastChange = lastMutation;
-      if (stable >= stableFrames && now - lastChange >= quietMs && !sidebarFiniteAnimationRunning(ws)) {
+      const animationRunning = sidebarFiniteAnimationRunning(ws);
+      if (animationRunning) animationBlockedFrames += 1;
+      if (stable >= stableFrames && now - lastChange >= quietMs && !animationRunning) {
         return {
           settled: true,
           timedOut: false,
           ms: round(now - start),
           frames,
           stableFrames: stable,
+          animationBlockedFrames,
         };
       }
     }
-    return { settled: false, timedOut: true, ms: round(timeoutMs), frames, stableFrames: stable };
+    return {
+      settled: false,
+      timedOut: true,
+      ms: round(timeoutMs),
+      frames,
+      stableFrames: stable,
+      animationBlockedFrames,
+    };
   }
 
   function readHistoryState(leaf) {
@@ -1068,12 +1079,22 @@
       createLeafInParent: 0,
       detach: 0,
       requestResize: 0,
+      workspaceRequestResize: 0,
       saveNativeLayout: 0,
       captureCurrent: 0,
       applyPreset: 0,
       captureCurrentMs: 0,
       applyPresetMs: 0,
       saveNativeLayoutMs: 0,
+    };
+    const waapi = {
+      calls: 0,
+      sidebarRootCalls: 0,
+      callsBySide: { left: 0, right: 0 },
+      durations: [],
+      noTransitionAtCall: 0,
+      events: [],
+      sidebarAnimations: [],
     };
     const patches = [];
     const ws = host.ws ?? host.app?.workspace ?? app.workspace;
@@ -1098,6 +1119,10 @@
     });
     addPatch(host.interop, "requestResize", (original) => function countedRequestResize(...args) {
       counts.requestResize += 1;
+      return original.apply(this, args);
+    });
+    addPatch(ws, "requestResize", (original) => function countedWorkspaceRequestResize(...args) {
+      counts.workspaceRequestResize += 1;
       return original.apply(this, args);
     });
     addPatch(ws, "createLeafInParent", (original) => function countedCreateLeafInParent(...args) {
@@ -1129,8 +1154,67 @@
         return original.apply(this, args);
       });
     }
+    const elementProto = typeof Element !== "undefined" ? Element.prototype : null;
+    if (elementProto) {
+      addPatch(elementProto, "animate", (original) => function countedAnimate(...args) {
+        const animation = original.apply(this, args);
+        waapi.calls += 1;
+        try {
+          let side = null;
+          if (this === ws.leftSplit?.containerEl) side = "left";
+          else if (this === ws.rightSplit?.containerEl) side = "right";
+          if (side) {
+            waapi.sidebarRootCalls += 1;
+            waapi.callsBySide[side] += 1;
+            const timing = args[1] && typeof args[1] === "object" ? args[1] : {};
+            const duration = typeof timing.duration === "number" ? round(timing.duration, 2) : null;
+            if (duration !== null) waapi.durations.push(duration);
+            const noTransition = !!document.querySelector(".app-container.no-transition");
+            if (noTransition) waapi.noTransitionAtCall += 1;
+            if (waapi.events.length < 20) {
+              waapi.events.push({
+                side,
+                duration,
+                noTransition,
+                atMs: round(performance.now(), 2),
+                playState: animation?.playState ?? null,
+              });
+            }
+            if (animation) waapi.sidebarAnimations.push(animation);
+          }
+        } catch {}
+        return animation;
+      });
+    }
+    const snapshots = () => {
+      const states = { running: 0, pending: 0, finished: 0, idle: 0, other: 0 };
+      for (const animation of waapi.sidebarAnimations) {
+        const state = animation?.playState;
+        if (state === "running") states.running += 1;
+        else if (state === "pending") states.pending += 1;
+        else if (state === "finished") states.finished += 1;
+        else if (state === "idle") states.idle += 1;
+        else states.other += 1;
+      }
+      return {
+        calls: waapi.calls,
+        sidebarRootCalls: waapi.sidebarRootCalls,
+        callsBySide: { ...waapi.callsBySide },
+        durationMin: waapi.durations.length > 0 ? round(Math.min(...waapi.durations), 2) : null,
+        durationMax: waapi.durations.length > 0 ? round(Math.max(...waapi.durations), 2) : null,
+        durations: waapi.durations.slice(0, 20),
+        noTransitionAtCallEvents: waapi.noTransitionAtCall,
+        events: waapi.events.slice(0, 20),
+        animations: {
+          ...states,
+          active: states.running + states.pending,
+          total: waapi.sidebarAnimations.length,
+        },
+      };
+    };
     return {
       counts,
+      waapi: { snapshot: snapshots },
       ws,
       runtime,
       detachOwner,
@@ -1149,10 +1233,18 @@
       readSlice(host, "saveNativeLayout"),
       readSlice(host.interop, "requestResize"),
       readSlice(ws, "createLeafInParent"),
+      readSlice(ws, "requestResize"),
       readSlice(runtime, "captureCurrent"),
       readSlice(runtime, "applyPreset"),
       leafDetachOwner ? readSlice(leafDetachOwner, "detach") : null,
+      typeof Element !== "undefined" ? readSlice(Element.prototype, "animate") : null,
     ].filter(Boolean);
+    for (const side of ["left", "right"]) {
+      const split = sidebarRoot(ws, side);
+      if (!split) continue;
+      slices.push(readSlice(split, "expand"), readSlice(split, "collapse"));
+      if (split.containerEl) slices.push(readSlice(split.containerEl, "animate"));
+    }
     return slices;
   }
 
@@ -1262,6 +1354,10 @@
           stressSwitches: params.stressSwitches ?? 200,
           now: () => performance.now(),
         };
+        const openBefore = {
+          left: ws.leftSplit?.collapsed === true,
+          right: ws.rightSplit?.collapsed === true,
+        };
         const methodStart = performance.now();
         let methodResult = null;
         let methodError = null;
@@ -1288,10 +1384,20 @@
         }
         const methodResolvedAt = performance.now();
         const methodMs = methodResolvedAt - methodStart;
-        let settleInfo = { settled: false, timedOut: false, ms: 0, frames: 0 };
+        const waapiAtMethodResolve = spies?.waapi?.snapshot?.() ?? null;
+        const noTransitionAtMethodResolve = !!document.querySelector(".app-container.no-transition");
+        let settleInfo = {
+          settled: false,
+          timedOut: false,
+          ms: 0,
+          frames: 0,
+          animationBlockedFrames: 0,
+        };
         if (!methodError) {
           settleInfo = await waitForSettle(ws, params, mutationTracker);
         }
+        const waapiAtSettle = spies?.waapi?.snapshot?.() ?? null;
+        const noTransitionAtSettle = !!document.querySelector(".app-container.no-transition");
         const countSnapshot = spies.counts;
         const spyHandle = spies;
         spies = null;
@@ -1312,6 +1418,17 @@
         }
         const stepFinalIdentity = captureSidebarIdentity(ws);
         const validation = validateSidebarPreset(ws, targetPreset);
+        const openAfter = {
+          left: ws.leftSplit?.collapsed === true,
+          right: ws.rightSplit?.collapsed === true,
+        };
+        const openChange = {
+          before: openBefore,
+          after: openAfter,
+          left: openBefore.left !== openAfter.left,
+          right: openBefore.right !== openAfter.right,
+          any: openBefore.left !== openAfter.left || openBefore.right !== openAfter.right,
+        };
         const stepMainAfter = captureMainState(ws);
         const mainUnchanged = mainStatesEqual(stepInitialMain, stepMainAfter);
         const focusMain = mainFocusInfo(ws);
@@ -1371,9 +1488,19 @@
             createLeafInParent: countSnapshot.createLeafInParent,
             detach: countSnapshot.detach,
             requestResize: countSnapshot.requestResize,
+            workspaceRequestResize: countSnapshot.workspaceRequestResize,
             saveNativeLayout: countSnapshot.saveNativeLayout,
             captureCurrent: countSnapshot.captureCurrent,
             applyPreset: countSnapshot.applyPreset,
+          },
+          openChange,
+          noTransition: {
+            atMethodResolve: noTransitionAtMethodResolve,
+            atSettle: noTransitionAtSettle,
+          },
+          waapi: {
+            atMethodResolve: waapiAtMethodResolve,
+            atSettle: waapiAtSettle,
           },
           mutations: mutationData.buckets,
           totalMutations: mutationData.state.records,

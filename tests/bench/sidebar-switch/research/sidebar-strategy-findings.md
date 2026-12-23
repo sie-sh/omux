@@ -203,7 +203,8 @@ faster on the stress profile.
 - `bun tests/bench/sidebar-switch/run.mjs --method baseline,occurrence,changed-side,minimal-diff,ordered-finalize,deferred-hidden --fixture standard --runs 2 --warmup 1` → exit 0, all 6 methods pass (12 measured samples + 6 warmup).
 - `bun tests/bench/sidebar-switch/run.mjs --method baseline,occurrence,changed-side,minimal-diff,ordered-finalize,deferred-hidden --fixture stress --runs 1 --warmup 0` → exit 1: baseline fails pane check as described; other 5 pass.
 - Stress commands above with `--stress-switches 200`: standard baseline variants exit 0 (2 methods ok); stress-profile baseline variants exit 1 (pane check only); occurrence variants exit 0 on both profiles (4 methods ok).
-- `bun tests/bench/sidebar-switch/run.mjs --list` → lists 10 methods; `--help` prints usage.
+- `bun tests/bench/sidebar-switch/run.mjs --list` → lists 10 methods at that checkpoint (13 after
+  the sidedock methods below); `--help` prints usage.
 - `node --check` on `run.mjs`, `renderer.js`, `strategies.js`, `fixture.mjs`, `experiments/experimental-strategies.mjs` → all pass.
 - `bun run verify:fast` → build/typechecks pass, 91 tests pass, 0 fail (541 expect calls).
 
@@ -233,3 +234,99 @@ faster on the stress profile.
 - Deferred/hidden-side mounting beyond `loadIfDeferred` on collapsed sides was intentionally not
   shipped or measured as a pass candidate because of plugin view-mount and pane-restoration
   assumptions; it is marked rejected for production default.
+
+## Sidedock open/close animation suppression validation
+
+Follow-up benchmark on `dd48974` (sidebar reuse/fast-path defaults) validating `WorkspaceSidedock`
+open/close animation suppression. `preset-c` now collapses **both** left and right sides in
+standard and stress fixtures, so `preset-b -> preset-c` collapses both docks and
+`preset-c -> preset-b` expands both; each open/collapse transition is measured separately from
+the steady steps. Baseline/control uses production `applySidebarPreset` (`beginNoTransitions()`,
+which adds `.app-container.no-transition`); candidates wrap only desktop `expand()`/`collapse()`
+in benchmark-only overlay code (`experiments/experimental-strategies.mjs`):
+
+- `sidedock-no-transition-control`: explicit `.no-transition`-only control (same production path
+  with the experimental bundle; no sidedock hook).
+- `sidedock-animate-null`: during `expand()`/`collapse()`, temporarily overrides the affected
+  split's `containerEl.animate` to return `null`, then restores/deletes the own property in
+  `finally`. Obsidian's `P7` returns null, so `Re` takes its immediate fallback (applies final
+  width/cleanup and calls the completion callback/`requestResize` synchronously).
+- `sidedock-finish`: during `expand()`/`collapse()`, calls the original method and immediately
+  `containerEl.getAnimations().forEach(a => a.finish())`, restoring the instance method wrappers
+  in `finally`. `finish()` triggers Obsidian's animation completion/cleanup rather than avoiding
+  animation creation.
+
+Commands (both pass all checks, 2 measured runs + 1 warmup):
+
+```bash
+bun tests/bench/sidebar-switch/run.mjs --method baseline,sidedock-no-transition-control,sidedock-animate-null,sidedock-finish --fixture standard --runs 2 --warmup 1
+bun tests/bench/sidebar-switch/run.mjs --method baseline,sidedock-no-transition-control,sidedock-animate-null,sidedock-finish --fixture stress --runs 2 --warmup 1
+```
+
+Artifacts:
+
+- `artifacts/sidebar-switch/sidebar-switch-standard-seed1-2026-12-23T05-21-49-445Z.json`
+- `artifacts/sidebar-switch/sidebar-switch-stress-seed1-2026-12-23T05-22-41-231Z.json`
+
+### Standard fixture (seed 1, 2 runs; 4 open/collapse steps + 6 steady steps across samples)
+
+| method | runs ok | method med ms | apply med ms | open apply mean ms | open settle mean/min/max ms | steady apply/settle mean ms | sidebar WAAPI root calls (dur ms) | no-transition at call | active at resolve | anim-blocked frames | sidebar mut add/rem med | resize/wsResize/save totals |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| baseline | 2/2 | 23.6 | 22.3 | 31.95 | 187.1 / 174.8 / 195.2 | 13.82 / 62.53 | 8 (140) | 8 | 8 | 31 | 31 / 22 | 8 / 104 / 8 |
+| no-transition control | 2/2 | 25.7 | 24.4 | 35.75 | 181.6 / 171.9 / 191.8 | 14.87 / 64.62 | 8 (140) | 8 | 8 | 30 | 31 / 22 | 8 / 104 / 8 |
+| animate-null | 2/2 | 25.8 | 24.4 | 30.50 | 61.25 / 46.5 / 76.9 | 15.88 / 63.60 | **0** | 0 | **0** | **0** | 26 / 21 | 8 / 104 / 8 |
+| finish | 2/2 | 30.3 | 28.7 | 36.40 | 55.95 / 41.2 / 72.2 | 14.40 / 62.33 | 8 (140; finished to idle) | 8 | **0** | **0** | 26 / 21 | 8 / 104 / 8 |
+
+### Stress fixture (seed 1, 2 runs; 4 open/collapse steps + 6 steady steps across samples)
+
+| method | runs ok | method med ms | apply med ms | open apply mean ms | open settle mean/min/max ms | steady apply/settle mean ms | sidebar WAAPI root calls (dur ms) | no-transition at call | active at resolve | anim-blocked frames | sidebar mut add/rem med | resize/wsResize/save totals |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| baseline | 2/2 | 28.2 | 26.0 | 44.88 | 179.7 / 175.6 / 188.5 | 12.02 / 64.55 | 8 (140) | 8 | 8 | 29 | 25 / 17 | 8 / 90 / 8 |
+| no-transition control | 2/2 | 29.5 | 27.3 | 49.18 | 171.9 / 162.8 / 177.9 | 13.12 / 63.02 | 8 (140) | 8 | 8 | 28 | 25 / 17 | 8 / 90 / 8 |
+| animate-null | 2/2 | 28.2 | 26.4 | 41.20 | 57.9 / 49.5 / 65.2 | 13.38 / 62.83 | **0** | 0 | **0** | **0** | 25 / 17 | 8 / 90 / 8 |
+| finish | 2/2 | 29.9 | 28.1 | 42.95 | 61.8 / 52.6 / 79.6 | 14.33 / 64.82 | 8 (140; finished to idle) | 8 | **0** | **0** | 25 / 17 | 8 / 90 / 8 |
+
+### Findings and recommendation
+
+- **Negative control confirms `.no-transition` does not remove the sidedock WAAPI delay.**
+  Baseline and explicit control both have `.app-container.no-transition` active during every
+  sidebar-root `animate` call (`noTransitionAtCallEvents=8`; `.no-transition` present at method
+  resolve on all 10 steps) and still create two 140 ms WAAPI animations per open/collapse step;
+  those animations are active at method resolve and block settle (`activeAtResolve=8`,
+  `animBlockedFrames=29–31`). Open/collapse settle stays ~172–187 ms versus ~62–65 ms steady.
+  This matches installed runtime `WorkspaceSidedock.collapse/expand -> Re/De(Zk) -> P7 ->
+  Element.animate` (140 ms) and `.app-container.no-transition *{transition:none!important}`.
+- **Both candidates remove the observable animation delay and pass every correctness check.**
+  On standard, open settle drops from 187.1 ms baseline (181.6 ms control) to 61.25 ms
+  animate-null / 55.95 ms finish (about 126–131 ms saved per open/collapse step). On stress it
+  drops from 179.7 ms (171.9 ms control) to 57.9 / 61.8 ms. `animate-null` creates **zero**
+  sidebar-root WAAPI animations; `finish` creates the same 140 ms animations but immediately
+  drives them out of active/running state (artifact states idle after completion; active at
+  resolve = 0). Both keep `requestResize`/`workspace.requestResize`/`saveNativeLayout` counts
+  identical to baseline (the completion callback runs synchronously rather than after 140 ms),
+  preserve open/width/DOM order/focus/main/pane state, and report 0 errors/leaks; hook checks
+  confirm split `expand`/`collapse` wrappers, `containerEl.animate`, and
+  `Element.prototype.animate` spies are restored.
+- **Prefer `sidedock-animate-null`.** It avoids creating WAAPI animation objects and avoids
+  `getAnimations`/`finish()` bookkeeping; standard method median 25.8 vs 30.3 ms for finish and
+  open-apply mean 30.5 vs 36.4 ms (stress 28.2 vs 29.9 ms method, 41.2 vs 43.0 ms open apply).
+  `finish` open-settle was ~5 ms lower on standard but ~4 ms higher on stress (within run
+  variance); overall total open-step work is similar and `animate-null` has fewer moving parts.
+  Recommended production change is localized to desktop `WorkspaceSidedock` open-state
+  application (same wrapper as overlay `__omuxBenchWrapSidedockToggles("animate-null")`):
+  before calling `sideRoot.expand()/collapse()` in `applySidebarPresetInner`, save whether
+  `sideRoot.containerEl` has own `animate`, set `containerEl.animate = () => null`, call
+  expand/collapse in `try`, restore/delete in `finally`; keep `beginNoTransitions()` for CSS
+  transitions and keep the existing mobile drawer path untouched.
+- **Limitations:** tested in desktop headless Obsidian at 1600×900 with no concurrent dock
+  drag/plugin animation. `animate-null` intercepts all WAAPI created on the affected dock root
+  during the single `expand`/`collapse` call; if a plugin concurrently animates that same root
+  element at that instant, it would also see the fallback. `finish()` would finish any animation
+  returned by `containerEl.getAnimations()` at that moment. Mobile uses
+  `WorkspaceMobileDrawer`/spring `Nm` and was not tested with these hooks. Drag resize
+  (`disableCssTransition` pointer lifecycle) and programmatic plugin toggles remain outside
+  this fixture; production should scope and restore the override per call and retain the
+  existing mobile branch.
+- **Verification:** `node --check` on `renderer.js`, `run.mjs`, `fixture.mjs`, `strategies.js`,
+  and `experiments/experimental-strategies.mjs` passes; `bun run verify:fast` passes build,
+  `check:tests`, `check:config`, and unit tests (91 pass, 0 fail, 541 expect calls).

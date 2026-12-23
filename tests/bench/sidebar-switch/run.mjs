@@ -367,6 +367,51 @@ function summarizeMethod(samples) {
   const sampleSumMedian = (getter) => round2(median(samples.map((sample) => sum((sample.steps ?? []).map(getter)))));
   const leakMax = (key) => Math.max(0, ...samples.map((sample) => Math.abs(sample.leaks?.[key] ?? 0)));
   const stress = summarizeStress(steps);
+  const openSteps = steps.filter((step) => step.openChange?.any === true);
+  const steadySteps = steps.filter((step) => step.openChange?.any === false);
+  const medianOf = (list, getter) => list.length > 0 ? round2(median(list.map(getter))) : null;
+  const waapiAtResolve = (step) => step.waapi?.atMethodResolve ?? {};
+  const waapiAtSettle = (step) => step.waapi?.atSettle ?? {};
+  const sidedock = {
+    openSteps: openSteps.length,
+    steadySteps: steadySteps.length,
+    openStepsMethodMsMedian: medianOf(openSteps, (step) => step.timing?.methodMs ?? 0),
+    openStepsApplyMsMedian: medianOf(openSteps, (step) => step.timing?.applyMs ?? 0),
+    openStepsSettleMsMedian: medianOf(openSteps, (step) => step.timing?.settleMs ?? 0),
+    openStepsApplyMsMean: openSteps.length > 0 ? round2(sum(openSteps.map((step) => step.timing?.applyMs ?? 0)) / openSteps.length) : null,
+    openStepsSettleMsMean: openSteps.length > 0 ? round2(sum(openSteps.map((step) => step.timing?.settleMs ?? 0)) / openSteps.length) : null,
+    openStepsSettleMsMin: openSteps.length > 0 ? round2(Math.min(...openSteps.map((step) => step.timing?.settleMs ?? 0))) : null,
+    openStepsSettleMsMax: openSteps.length > 0 ? round2(Math.max(...openSteps.map((step) => step.timing?.settleMs ?? 0))) : null,
+    steadyStepsMethodMsMedian: medianOf(steadySteps, (step) => step.timing?.methodMs ?? 0),
+    steadyStepsApplyMsMedian: medianOf(steadySteps, (step) => step.timing?.applyMs ?? 0),
+    steadyStepsSettleMsMedian: medianOf(steadySteps, (step) => step.timing?.settleMs ?? 0),
+    steadyStepsApplyMsMean: steadySteps.length > 0 ? round2(sum(steadySteps.map((step) => step.timing?.applyMs ?? 0)) / steadySteps.length) : null,
+    steadyStepsSettleMsMean: steadySteps.length > 0 ? round2(sum(steadySteps.map((step) => step.timing?.settleMs ?? 0)) / steadySteps.length) : null,
+    openStepsAnimationBlockedFramesMedian: medianOf(openSteps, (step) => step.settle?.animationBlockedFrames ?? 0),
+    waapiCallsTotal: stepSum((step) => step.waapi?.atMethodResolve?.calls ?? 0),
+    waapiSidebarRootCallsTotal: stepSum((step) => waapiAtResolve(step).sidebarRootCalls ?? 0),
+    waapiSidebarRootCallsForOpenSteps: sum(openSteps.map((step) => waapiAtResolve(step).sidebarRootCalls ?? 0)),
+    waapiSidebarRootCallsForSteadySteps: sum(steadySteps.map((step) => waapiAtResolve(step).sidebarRootCalls ?? 0)),
+    stepsWithSidebarWaapi: steps.filter((step) => (waapiAtResolve(step).sidebarRootCalls ?? 0) > 0).length,
+    openStepsWithSidebarWaapi: openSteps.filter((step) => (waapiAtResolve(step).sidebarRootCalls ?? 0) > 0).length,
+    sidebarDurationMinMs: steps.length > 0 && steps.some((step) => typeof waapiAtResolve(step).durationMin === "number")
+      ? Math.min(...steps.map((step) => waapiAtResolve(step).durationMin).filter((value) => typeof value === "number"))
+      : null,
+    sidebarDurationMaxMs: steps.length > 0 && steps.some((step) => typeof waapiAtResolve(step).durationMax === "number")
+      ? Math.max(...steps.map((step) => waapiAtResolve(step).durationMax).filter((value) => typeof value === "number"))
+      : null,
+    noTransitionAtCallEvents: stepSum((step) => waapiAtResolve(step).noTransitionAtCallEvents ?? 0),
+    stepsWithNoTransitionAtCall: steps.filter((step) => (waapiAtResolve(step).noTransitionAtCallEvents ?? 0) > 0).length,
+    noTransitionAtResolveSteps: steps.filter((step) => step.noTransition?.atMethodResolve === true).length,
+    runningAtMethodResolveTotal: stepSum((step) => waapiAtResolve(step).animations?.running ?? 0),
+    activeAtMethodResolveTotal: stepSum((step) => waapiAtResolve(step).animations?.active ?? 0),
+    finishedAtMethodResolveTotal: stepSum((step) => waapiAtResolve(step).animations?.finished ?? 0),
+    stepsWithActiveAnimationAtResolve: steps.filter((step) => (waapiAtResolve(step).animations?.active ?? 0) > 0).length,
+    openStepsWithActiveAnimationAtResolve: openSteps.filter((step) => (waapiAtResolve(step).animations?.active ?? 0) > 0).length,
+    activeAtSettleTotal: stepSum((step) => waapiAtSettle(step).animations?.active ?? 0),
+    finishedAtSettleTotal: stepSum((step) => waapiAtSettle(step).animations?.finished ?? 0),
+    settleAnimationBlockedFramesTotal: stepSum((step) => step.settle?.animationBlockedFrames ?? 0),
+  };
   return {
     runs: samples.length,
     okSamples,
@@ -386,12 +431,15 @@ function summarizeMethod(samples) {
       createLeafInParentMedian: stepMed((step) => step.calls?.createLeafInParent ?? 0),
       detachMedian: stepMed((step) => step.calls?.detach ?? 0),
       requestResizeMedian: stepMed((step) => step.calls?.requestResize ?? 0),
+      workspaceRequestResizeMedian: stepMed((step) => step.calls?.workspaceRequestResize ?? 0),
       saveNativeLayoutMedian: stepMed((step) => step.calls?.saveNativeLayout ?? 0),
       createSidebarLeafTotal: stepSum((step) => step.calls?.createSidebarLeaf ?? 0),
       detachTotal: stepSum((step) => step.calls?.detach ?? 0),
       requestResizeTotal: stepSum((step) => step.calls?.requestResize ?? 0),
+      workspaceRequestResizeTotal: stepSum((step) => step.calls?.workspaceRequestResize ?? 0),
       saveNativeLayoutTotal: stepSum((step) => step.calls?.saveNativeLayout ?? 0),
     },
+    sidedock,
     identity: {
       leafReusedMedian: sampleSumMedian((step) => (step.identity?.left?.leaves?.reused ?? 0) + (step.identity?.right?.leaves?.reused ?? 0)),
       leafCreatedMedian: sampleSumMedian((step) => (step.identity?.left?.leaves?.created ?? 0) + (step.identity?.right?.leaves?.created ?? 0)),
@@ -623,7 +671,16 @@ function formatExtras(record) {
   const lines = [];
   lines.push(
     `  timing(ms): applyMed=${fmt(s.timing.applyMsMedian)} captureMed=${fmt(s.timing.captureMsMedian)} settleMed=${fmt(s.timing.settleMsMedian)} stepTotalMed=${fmt(s.timing.stepTotalMsMedian)} | ` +
-    `callsMed createLeaf=${fmt(s.calls.createSidebarLeafMedian)} createInParent=${fmt(s.calls.createLeafInParentMedian)} detach=${fmt(s.calls.detachMedian)} resize=${fmt(s.calls.requestResizeMedian)} saveNative=${fmt(s.calls.saveNativeLayoutMedian)}`,
+    `callsMed createLeaf=${fmt(s.calls.createSidebarLeafMedian)} createInParent=${fmt(s.calls.createLeafInParentMedian)} detach=${fmt(s.calls.detachMedian)} resize=${fmt(s.calls.requestResizeMedian)} wsResize=${fmt(s.calls.workspaceRequestResizeMedian)} saveNative=${fmt(s.calls.saveNativeLayoutMedian)}`,
+  );
+  const sd = s.sidedock ?? {};
+  lines.push(
+    `  sidedock: openSteps=${fmt(sd.openSteps)} steadySteps=${fmt(sd.steadySteps)} openApplyMean=${fmt(sd.openStepsApplyMsMean)} openSettleMean/Min/Max=${fmt(sd.openStepsSettleMsMean)}/${fmt(sd.openStepsSettleMsMin)}/${fmt(sd.openStepsSettleMsMax)} ` +
+    `steadyApplyMean=${fmt(sd.steadyStepsApplyMsMean)} steadySettleMean=${fmt(sd.steadyStepsSettleMsMean)} openAnimBlockedMed=${fmt(sd.openStepsAnimationBlockedFramesMedian)} | ` +
+    `waapi rootCalls=${fmt(sd.waapiSidebarRootCallsTotal)} openRootCalls=${fmt(sd.waapiSidebarRootCallsForOpenSteps)} stepsWithWaapi=${fmt(sd.stepsWithSidebarWaapi)} openStepsWithWaapi=${fmt(sd.openStepsWithSidebarWaapi)} ` +
+    `durMin/Max=${fmt(sd.sidebarDurationMinMs)}/${fmt(sd.sidebarDurationMaxMs)} noTransitionAtCall=${fmt(sd.noTransitionAtCallEvents)} noTransResolveSteps=${fmt(sd.noTransitionAtResolveSteps)} ` +
+    `activeAtResolve=${fmt(sd.activeAtMethodResolveTotal)} finishedAtResolve=${fmt(sd.finishedAtMethodResolveTotal)} stepsActiveAtResolve=${fmt(sd.stepsWithActiveAnimationAtResolve)} openStepsActiveAtResolve=${fmt(sd.openStepsWithActiveAnimationAtResolve)} ` +
+    `activeAtSettle=${fmt(sd.activeAtSettleTotal)} finishedAtSettle=${fmt(sd.finishedAtSettleTotal)} animBlockedFrames=${fmt(sd.settleAnimationBlockedFramesTotal)}`,
   );
   lines.push(
     `  churnMed leaves R/C/Rm=${fmt(s.identity.leafReusedMedian)}/${fmt(s.identity.leafCreatedMedian)}/${fmt(s.identity.leafRemovedMedian)} ` +

@@ -132,9 +132,10 @@ function buildStandardPresets(seed) {
     rightTab2: 1,
     rightWidth: 340,
   });
-  // Collapsed stacked side with duplicate view types; changed widths and tabs.
+  // Both sides collapsed: left stacked with duplicates, right changed widths/tabs.
   make("preset-c", ["search", "outline", "outline", "file-explorer"], ["tag", "all-properties", "outline", "backlink"], {
     leftOpen: false,
+    rightOpen: false,
     leftTab: 2,
     leftStacked: true,
     leftWidth: 280,
@@ -221,6 +222,7 @@ function buildStressPresets(seed) {
     leftViews: ["search", "bookmarks", "file-explorer", "outline", "outline", "tag", "backlink"],
     rightViews: ["all-properties", "tag", "outline", "outline", "search"],
     leftOpen: false,
+    rightOpen: false,
     leftTab: 4,
     leftStacked: true,
     rightSplit: 2,

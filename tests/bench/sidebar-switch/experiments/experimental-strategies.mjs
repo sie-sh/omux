@@ -38,6 +38,20 @@ const HOST_INJECTION = `
       ) {
         return await this.__omuxBenchApplyFast(strategy, preset, currentBindings, cache, options);
       }
+      if (
+        strategy === "sidedock-animate-null" ||
+        strategy === "sidedock-finish" ||
+        strategy === "sidedock-no-transition-control"
+      ) {
+        const restore = strategy === "sidedock-no-transition-control"
+          ? () => {}
+          : this.__omuxBenchWrapSidedockToggles(strategy === "sidedock-animate-null" ? "animate-null" : "finish");
+        try {
+          return await this.applySidebarPresetInner(preset, currentBindings, cache, options);
+        } finally {
+          restore();
+        }
+      }
       throw new Error("omux-bench: unknown sidebar strategy " + strategy);
     } finally {
       release();
@@ -83,6 +97,62 @@ const HOST_INJECTION = `
       }
     }
     return bindings;
+  }
+
+  private __omuxBenchWrapSidedockToggles(mode: "animate-null" | "finish"): () => void {
+    const ws = this.ws;
+    const restores: Array<() => void> = [];
+    for (const side of ["left", "right"] as const) {
+      const split = (side === "left" ? ws.leftSplit : ws.rightSplit) as unknown as Record<string, unknown> | null;
+      if (!split) continue;
+      for (const methodName of ["expand", "collapse"] as const) {
+        const original = split[methodName];
+        if (typeof original !== "function") continue;
+        const hadOwn = Object.prototype.hasOwnProperty.call(split, methodName);
+        const wrapped = function (this: Record<string, unknown>, ...args: unknown[]) {
+          const targetEl = this?.containerEl as (Element & { animate?: unknown }) | null | undefined;
+          if (mode === "animate-null") {
+            if (!targetEl) return Reflect.apply(original as (...inner: unknown[]) => unknown, this, args);
+            const hadOwnAnimate = Object.prototype.hasOwnProperty.call(targetEl, "animate");
+            const originalAnimate = targetEl.animate;
+            try {
+              targetEl.animate = function benchmarkDisableSidedockAnimate() { return null; };
+              return Reflect.apply(original as (...inner: unknown[]) => unknown, this, args);
+            } finally {
+              if (hadOwnAnimate) targetEl.animate = originalAnimate;
+              else delete (targetEl as unknown as Record<string, unknown>).animate;
+            }
+          }
+          const result = Reflect.apply(original as (...inner: unknown[]) => unknown, this, args);
+          try {
+            const animations = targetEl && typeof targetEl.getAnimations === "function" ? targetEl.getAnimations() : [];
+            for (const animation of animations) {
+              try {
+                if (
+                  animation.playState !== "finished" &&
+                  animation.playState !== "idle" &&
+                  typeof animation.finish === "function"
+                ) {
+                  animation.finish();
+                }
+              } catch {}
+            }
+          } catch {}
+          return result;
+        };
+        split[methodName] = wrapped;
+        restores.push(() => {
+          if (split[methodName] !== wrapped) return;
+          if (hadOwn) split[methodName] = original;
+          else delete split[methodName];
+        });
+      }
+    }
+    return () => {
+      for (let index = restores.length - 1; index >= 0; index -= 1) {
+        try { restores[index](); } catch {}
+      }
+    };
   }
 
   private __omuxBenchTreeMatches(
