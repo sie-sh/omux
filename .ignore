@@ -1,0 +1,6 @@
+# BEGIN agent worktrees
+!.agent/
+!.agent/worktrees.json
+!.agent/worktrees/
+!.agent/worktrees/**
+# END agent worktrees

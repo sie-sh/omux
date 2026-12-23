@@ -23,3 +23,8 @@ artifacts/
 
 # Machine-specific local scripts
 scripts/deploy.sh
+
+# BEGIN agent worktrees
+.agent/worktrees/
+.agent/worktrees.json
+# END agent worktrees
