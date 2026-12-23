@@ -1,9 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { OmuxData, SidebarPreset } from "../../src/base/data";
 import { emptyWorkspaceItem } from "../../src/core/workspaces";
+import { firstLeafId } from "../../src/core/tree";
 import { emptySidebarPreset } from "../../src/core/sidebars";
 import { OMUX_DATA_VERSION, defaultOmuxSettings } from "../../src/core/migration";
 import {
+  planCloseTabWorkspace,
+  planCreateWorkspace,
+  planDeleteWorkspace,
+  planLoadWorkspace,
   recentWorkspaceNames,
   removeInactiveWorkspaceDocument,
   renameWorkspaceDocument,
@@ -78,6 +83,24 @@ describe("workspace document planners", () => {
     expect(Object.keys(after.workspaces!.items).slice(0, 2)).toEqual(["two", "one"]);
   });
 
+  test("live workspace plans return next document and active target", () => {
+    const before = doc();
+    const livePrev = { name: "one", item: emptyWorkspaceItem() };
+    const loaded = planLoadWorkspace(before, "two", livePrev)!;
+    expect(before.workspaces?.active).toBe("one");
+    expect(loaded.document.workspaces?.active).toBe("two");
+    expect(loaded.live?.activeName).toBe("two");
+
+    const created = planCreateWorkspace(before, "four", livePrev)!;
+    expect(created.document.workspaces?.items.four).toBeDefined();
+    expect(created.live?.activeName).toBe("four");
+
+    const deleted = planDeleteWorkspace(before, "one", livePrev)!;
+    expect(deleted.document.workspaces?.items.one).toBeUndefined();
+    expect(deleted.live?.activeName).toBe("two");
+
+  });
+
   test("only inactive workspaces can be removed", () => {
     const before = doc();
     expect(removeInactiveWorkspaceDocument(before, "one")).toBeNull();
@@ -85,6 +108,16 @@ describe("workspace document planners", () => {
     expect(after.workspaces?.items.two).toBeUndefined();
     expect(after.workspaces?.recent).toEqual(["one", "three"]);
     expect(recentWorkspaceNames(before)).toEqual(["one", "two", "three"]);
+  });
+});
+
+describe("workspace close-tab planner", () => {
+  test("returns null for an unknown leaf and closes empty active workspace when enabled", () => {
+    const before = doc();
+    expect(planCloseTabWorkspace(before, "one", "missing", true)).toBeNull();
+    const leafId = firstLeafId(before.workspaces!.items.one.surfaces.main.root)!;
+    const closed = planCloseTabWorkspace(before, "one", leafId, true);
+    expect(closed?.live?.activeName).toBe("two");
   });
 });
 
