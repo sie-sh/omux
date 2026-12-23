@@ -29,7 +29,7 @@ Pointers and working tricks for the Omux repo. Feature behavior and authoritativ
 - Architecture/ownership: `docs/architecture/overview.md` (shared tree model, migration, concurrency), `docs/architecture/development.md` (commands, test layout, invariants), `docs/architecture/interop.md` (private API boundary, focus guard, hooks), `docs/architecture/reconciler.md` (shared reconciler rules).
 - Rewrite rationale: `docs/rewrite/README.md`, `spec.md`, `plan.md`, `performance.md`, `testing.md`. Treat these as context, not gospel: several sections describe earlier module layouts or contradict newer product/source behavior.
 - Research/API evidence: `docs/research/obsidian-api-support.md` (public vs undocumented APIs), `sidebar-plugin-source-study.md`, `sidebar-plugin-targets.md`, `notebook-navigator-internal-state.md`, `vim-motions-devops.md` (testing, verification, release/docs, and agent-tooling reference).
-- Active sprint: `sprint/refactor2/README.md` is the central refactor/delegation document; lane specs live beside it. Read the assigned spec before doing domain work.
+- Active sprint: `docs/sprint/refactor2/README.md` is the central refactor/delegation document; lane specs live beside it. Read the assigned spec before doing domain work.
 
 ## Reference material and tooling tricks
 

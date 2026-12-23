@@ -1,5 +1,11 @@
 # Refactor 2 sprint
 
+## Thesis
+
+Omux keeps one simple shared domain model—the normalized split / tabs / leaf tree—and one persisted data model, while collapsing switching into a single serialized, verified transition architecture. A switch operates over three explicitly owned states: persisted layout data in the Store, live Obsidian leaves and bindings in the host, and the session-only pane cache. The pipeline captures once, applies through a narrow host/strategy boundary, verifies the live result independently, and only then commits state and persistence; any failure restores the pre-apply snapshot through the baseline safe path.
+
+Workspaces and sidebar presets share that pipeline, operation lane, cache, and persistence boundary while keeping their domain-specific policies for view state, leaf matching, dimensions/open state, and failure handling. Controllers expose commands and UI behavior without mutating the store or touching private Obsidian APIs; storage services own data validation, migration, backups, and native-mirror writes. This deletes duplicated manager/transaction/host logic and whole classes of race, silent partial-apply, rollback, and reset bugs, makes alternative switch strategies and a hand-test dropdown safe behind the same verifier, and reduces source size by removing duplication rather than compressing behavior.
+
 This sprint removes whole classes of state, persistence, apply, and UI-lifecycle bugs and reduces source size. Implementations run in isolated Git worktrees; the orchestrator owns integration and the shared spine.
 
 ## Goals and budgets
