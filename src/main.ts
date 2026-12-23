@@ -1,9 +1,9 @@
 import { Notice, Platform, Plugin } from "obsidian";
-import type { OmuxData, OmuxSettings } from "./types";
+import type { OmuxData, OmuxSettings } from "./base/data";
+import type { PickerKeybindAction, PickerSymbolAction } from "./base/picker-ids";
 import { nextWorkspaceName } from "./core/utils";
 import { migrateOmuxData, OMUX_DATA_VERSION, defaultOmuxSettings } from "./core/migration";
-import type { PickerKeybindAction } from "./picker/keybinds";
-import { normalizePickerSymbol, pickerSymbolDefault, type PickerSymbolAction } from "./picker/symbols";
+import { normalizePickerSymbol, pickerSymbolDefault } from "./picker/symbols";
 import { WorkspaceManager } from "./features/workspace-manager";
 import { SidebarManager } from "./features/sidebar-manager";
 import { ObsidianHost } from "./host/obsidian-host";
@@ -17,6 +17,7 @@ import { StatusBarController } from "./ui/status-bar";
 import { NavigationHud } from "./ui/navigation-hud";
 import { reportError } from "./errors";
 import { debugLog, logger, logError, setDebugLogging } from "./logging";
+import { OperationLane } from "./state/operation-lane";
 
 type StartupLoadResult =
   | { ok: true; loaded: unknown }
@@ -58,7 +59,7 @@ export default class OmuxPlugin extends Plugin {
   private unhookSearch: (() => void) | null = null;
   private unhookSidebarToggle: (() => void) | null = null;
   private unhookSidebarOpenTracing: (() => void) | null = null;
-  private dataSaveChain: Promise<void> = Promise.resolve();
+  private dataLane = new OperationLane();
   private readyListeners = new Set<() => void>();
   private commandController!: CommandController;
   private ribbonController!: RibbonController;
@@ -353,12 +354,12 @@ export default class OmuxPlugin extends Plugin {
     this.sidebars.onLayoutChange();
   }
 
-  private async persistData(): Promise<void> {
-    const attempt = this.dataSaveChain.then(() => this.saveData(this.state));
-    this.dataSaveChain = attempt.catch((err) => {
+  private persistData(): Promise<void> {
+    const attempt = this.dataLane.run(() => this.saveData(this.state));
+    void attempt.catch((err) => {
       logError("persist", "save failed", () => ({ error: String(err) }));
     });
-    await attempt;
+    return attempt;
   }
 
   private updateStatusBar(): void {

@@ -1,4 +1,4 @@
-export type PickerKeybindAction = "sort" | "rename" | "delete" | "swapNext" | "swapPrevious";
+import type { PickerKeybindAction } from "../base/picker-ids";
 
 export type PickerKeybindModifier = "Alt" | "Ctrl" | "Shift" | "Meta";
 

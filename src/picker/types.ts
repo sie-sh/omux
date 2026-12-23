@@ -1,6 +1,6 @@
 import type { FuzzyMatch } from "obsidian";
 import type { ActionGroup } from "../core/actions";
-import type { PaneOption } from "../types";
+import type { PaneOption } from "../base/tree";
 
 export type PickerModeKey =
   | "actions"

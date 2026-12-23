@@ -1,26 +1,11 @@
 import type { WorkspaceLeaf } from "obsidian";
-import type { LeafHistoryState } from "../types";
+import type {
+  CapturedPaneState,
+  DomScrollSnapshot,
+  FileExplorerPaneState,
+} from "../base/pane-state";
+import type { LeafHistoryState } from "../base/tree";
 import { deepClone } from "../core/utils";
-
-export interface DomScrollSnapshot {
-  key: string;
-  index: number;
-  top: number;
-  left: number;
-}
-
-export interface FileExplorerPaneState {
-  expandedFolders: string[];
-  scrollTop: number;
-  scrollLeft: number;
-}
-
-export interface CapturedPaneState {
-  ephemeral: Record<string, unknown> | null;
-  scrolls: DomScrollSnapshot[];
-  history?: LeafHistoryState;
-  fileExplorer?: FileExplorerPaneState;
-}
 
 interface FileExplorerItemLike {
   collapsible?: boolean;

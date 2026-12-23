@@ -1,5 +1,7 @@
 import { Notice } from "obsidian";
-import type { OmuxData, WorkspaceItem, WorkspaceTab } from "../types";
+import type { OmuxData, WorkspaceItem } from "../base/data";
+import type { WorkspaceTab } from "../base/tree";
+import type { CapturedPaneState } from "../base/pane-state";
 import { deepClone, hasOwn, nextWorkspaceName, swapRecordKeys } from "../core/utils";
 import { swapNeighbor, type SwapDirection } from "../core/order";
 import {
@@ -14,7 +16,7 @@ import {
   type WorkspaceTabEntry,
 } from "../core/workspaces";
 import { CycleQueue } from "../core/cycle-queue";
-import type { CapturedPaneState } from "../host/pane-state";
+import { OperationLane } from "../state/operation-lane";
 import type { ObsidianHost, WorkspaceBindings } from "../host/obsidian-host";
 import { reportError } from "../errors";
 import { debugLog } from "../logging";
@@ -30,7 +32,7 @@ export class WorkspaceManager {
   private stateRevision = 0;
   private paneCache = new Map<string, Map<string, CapturedPaneState>>();
   private bindings: WorkspaceBindings = new Map();
-  private reorderQueue: Promise<void> = Promise.resolve();
+  private reorderLane = new OperationLane();
   private cycleQueue: CycleQueue;
 
   constructor(
@@ -504,9 +506,7 @@ export class WorkspaceManager {
   }
 
   private serializeReorder<T>(task: () => Promise<T>): Promise<T> {
-    const next = this.reorderQueue.then(task, task);
-    this.reorderQueue = next.then(() => undefined, () => undefined);
-    return next;
+    return this.reorderLane.run(task);
   }
 
   async swapActive(direction: SwapDirection, onPlanned?: () => void): Promise<boolean> {

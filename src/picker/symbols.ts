@@ -1,4 +1,4 @@
-export type PickerSymbolAction = "actions" | "workspace" | "sidebar" | "entities" | "items";
+import type { PickerSymbolAction } from "../base/picker-ids";
 
 export interface PickerSymbolControl {
   action: PickerSymbolAction;

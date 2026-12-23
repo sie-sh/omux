@@ -3,9 +3,9 @@ import type {
   TreeSplitNode,
   TreeTabsNode,
   TreeNode,
-  WorkspaceItem,
   WorkspaceTab,
-} from "../types";
+} from "../base/tree";
+import type { WorkspaceItem } from "../base/data";
 import { deepClone, randomId } from "./utils";
 import {
   canonicalizeRoot,

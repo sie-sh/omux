@@ -1,11 +1,11 @@
-import type { OmuxSettings } from "../types";
+import type { OmuxSettings } from "../base/data";
+import type { PickerKeybindAction, PickerSymbolAction } from "../base/picker-ids";
 import { ACTION_TOGGLES, RIBBON_ACTION_IDS, actionToggle } from "../core/actions";
-import { PICKER_KEYBIND_CONTROLS, type PickerKeybindAction } from "../picker/keybinds";
+import { PICKER_KEYBIND_CONTROLS } from "../picker/keybinds";
 import {
   PICKER_SYMBOL_CONTROLS,
   normalizePickerSymbol,
   pickerSymbolDefault,
-  type PickerSymbolAction,
 } from "../picker/symbols";
 
 export function defaultOmuxSettings(): OmuxSettings {

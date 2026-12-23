@@ -1,12 +1,7 @@
 import { Notice, Platform } from "obsidian";
 import type { WorkspaceLeaf } from "obsidian";
-import type {
-  OmuxData,
-  OmuxSettings,
-  PaneOption,
-  SidebarPreset,
-  SurfaceLayout,
-} from "../types";
+import type { OmuxData, OmuxSettings, SidebarPreset } from "../base/data";
+import type { PaneOption, SurfaceLayout } from "../base/tree";
 import { deepClone, hasOwn, swapRecordKeys, uniqueName } from "../core/utils";
 import { swapNeighbor, type SwapDirection } from "../core/order";
 import { collectLeaves } from "../core/tree";
@@ -22,9 +17,10 @@ import {
   type SidebarSideId,
 } from "../core/sidebars";
 import { CycleQueue } from "../core/cycle-queue";
+import { OperationLane } from "../state/operation-lane";
 import type { ObsidianHost, SidebarBindings } from "../host/obsidian-host";
 import { capturePaneState } from "../host/pane-state";
-import { LeafCache } from "./leaf-cache";
+import { LeafCache } from "../state/leaf-cache";
 import { reportError } from "../errors";
 import { debugLog, logger } from "../logging";
 
@@ -40,7 +36,7 @@ function isPresetEmpty(preset: SidebarPreset): boolean {
 export class SidebarManager {
   private bindings: SidebarBindings;
   private paneCache = new LeafCache();
-  private queue: Promise<void> = Promise.resolve();
+  private lane = new OperationLane();
   private applying = false;
   private saveTimer: number | null = null;
   private lastApplyAt = 0;
@@ -66,12 +62,6 @@ export class SidebarManager {
 
   get isApplying(): boolean {
     return this.applying;
-  }
-
-  private runExclusive<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(task);
-    this.queue = run.then(() => undefined, () => undefined);
-    return run;
   }
 
   get activePresetName(): string {
@@ -170,7 +160,7 @@ export class SidebarManager {
 
   async reorderPane(type: string, neighborType: string): Promise<void> {
     if (Platform.isMobile || type === neighborType) return;
-    await this.runExclusive(async () => {
+    await this.lane.run(async () => {
       const state = this.getState();
       const ordered = this.recentPaneTypes();
       const first = ordered.indexOf(type);
@@ -216,7 +206,7 @@ export class SidebarManager {
 
   private async updateSetting(patch: Partial<OmuxSettings>): Promise<void> {
     if (Platform.isMobile) return;
-    await this.runExclusive(async () => {
+    await this.lane.run(async () => {
       const state = this.getState();
       const previous = state.settings;
       state.settings = { ...(state.settings ?? {}), ...patch };
@@ -506,7 +496,7 @@ export class SidebarManager {
 
   async select(name: string, options: { captureCurrent?: boolean } = {}): Promise<boolean> {
     if (Platform.isMobile) return false;
-    return this.runExclusive(() => this.selectUnlocked(name, options));
+    return this.lane.run(() => this.selectUnlocked(name, options));
   }
 
   private async selectUnlocked(name: string, options: { captureCurrent?: boolean } = {}): Promise<boolean> {
@@ -566,7 +556,7 @@ export class SidebarManager {
 
   async create(rawName: string): Promise<boolean> {
     if (Platform.isMobile) return false;
-    return this.runExclusive(async () => {
+    return this.lane.run(async () => {
       const state = this.getState();
       const name = rawName.trim();
       if (!name || !state.sidebars) return false;
@@ -616,7 +606,7 @@ export class SidebarManager {
 
   async renamePreset(oldName: string, rawName: string): Promise<boolean> {
     if (Platform.isMobile) return false;
-    return this.runExclusive(async () => {
+    return this.lane.run(async () => {
       const state = this.getState();
       const sidebars = state.sidebars;
       const name = rawName.trim();
@@ -658,7 +648,7 @@ export class SidebarManager {
 
   async swapActive(direction: SwapDirection, onPlanned?: () => void): Promise<boolean> {
     if (Platform.isMobile) return false;
-    return this.runExclusive(async () => {
+    return this.lane.run(async () => {
       const name = this.activePresetName;
       const neighbor = swapNeighbor(this.presetNames, name, direction);
       if (!neighbor || neighbor === name) return false;
@@ -668,7 +658,7 @@ export class SidebarManager {
 
   async reorderPreset(name: string, neighborName: string): Promise<boolean> {
     if (Platform.isMobile || name === neighborName) return false;
-    return this.runExclusive(() => this.reorderPresetUnlocked(name, neighborName));
+    return this.lane.run(() => this.reorderPresetUnlocked(name, neighborName));
   }
 
   private async reorderPresetUnlocked(
@@ -706,7 +696,7 @@ export class SidebarManager {
 
   async delete(name: string): Promise<boolean> {
     if (Platform.isMobile) return false;
-    return this.runExclusive(async () => {
+    return this.lane.run(async () => {
       const state = this.getState();
       const sidebars = state.sidebars;
       if (!sidebars || !hasOwn(sidebars.presets, name)) return false;
@@ -801,7 +791,7 @@ export class SidebarManager {
 
   async addPane(side: "left" | "right", type: string): Promise<void> {
     if (Platform.isMobile) return;
-    await this.runExclusive(async () => {
+    await this.lane.run(async () => {
       const state = this.getState();
       const sidebars = state.sidebars;
       if (!sidebars) return;
@@ -850,7 +840,7 @@ export class SidebarManager {
 
   async pickOrFocusPane(type: string): Promise<boolean> {
     if (Platform.isMobile) return false;
-    return this.runExclusive(async () => {
+    return this.lane.run(async () => {
       if (await this.host.revealSidebarPane(type, this.getOrderedSides())) {
         this.touchPaneRecent(type);
         await this.persist().catch((err) => reportError("Failed to save pane state.", "sidebar", "pane persist failed", { error: String(err) }));
@@ -880,7 +870,7 @@ export class SidebarManager {
 
   async openPaneInPreset(presetName: string, viewType: string): Promise<boolean> {
     if (Platform.isMobile) return false;
-    return this.runExclusive(async () => {
+    return this.lane.run(async () => {
       const preset = this.getPreset(presetName);
       if (!preset) return false;
       if (presetName !== this.activePresetName && !(await this.selectUnlocked(presetName))) return false;

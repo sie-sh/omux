@@ -1,6 +1,8 @@
 import { FuzzyMatch, FuzzySuggestModal, Platform, setIcon } from "obsidian";
 import type OmuxPlugin from "../main";
-import type { PaneOption, SidebarPreset } from "../types";
+import type { PaneOption } from "../base/tree";
+import type { SidebarPreset } from "../base/data";
+import type { PickerKeybindAction, PickerSymbolAction } from "../base/picker-ids";
 import { collectSidebarViewTypes, paneIcon, paneLabel } from "../core/sidebars";
 import {
   ACTIONS,
@@ -10,18 +12,13 @@ import {
   commandIdForAction,
   type ActionGroup,
 } from "../core/actions";
-import {
-  PICKER_KEYBIND_CONTROLS,
-  resolvePickerKeybind,
-  type PickerKeybindAction,
-} from "./keybinds";
+import { PICKER_KEYBIND_CONTROLS, resolvePickerKeybind } from "./keybinds";
 import {
   availablePickerActions,
   isPickerActionAvailable,
   type PickerAction,
 } from "./picker-actions";
 import { orderPickerMatches } from "./picker-suggestions";
-import type { PickerSymbolAction } from "./symbols";
 import type {
   ChooserLike,
   PickerAvailableActions,

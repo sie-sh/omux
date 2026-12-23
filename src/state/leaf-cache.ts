@@ -1,4 +1,4 @@
-import type { CapturedPaneState } from "../host/pane-state";
+import type { CapturedPaneState } from "../base/pane-state";
 
 export class LeafCache {
   private entries = new Map<string, CapturedPaneState>();

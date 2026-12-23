@@ -1,15 +1,14 @@
 import type {
-  OmuxSettings,
   PaneOption,
   PaneVisual,
-  SidebarPreset,
   SurfaceLayout,
   TreeLeafNode,
   TreeSplitNode,
   TreeTabsNode,
   TreeNode,
   ViewRegistryLike,
-} from "../types";
+} from "../base/tree";
+import type { OmuxSettings, SidebarPreset } from "../base/data";
 import { deepClone } from "./utils";
 import {
   canonicalizeRoot,

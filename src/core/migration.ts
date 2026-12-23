@@ -5,7 +5,7 @@ import type {
   SidebarsState,
   WorkspaceItem,
   WorkspacesState,
-} from "../types";
+} from "../base/data";
 import { hasOwn } from "./utils";
 import { canonicalizeSidebarPreset } from "./sidebars";
 import { canonicalizeWorkspaceItem } from "./workspaces";

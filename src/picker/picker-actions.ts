@@ -1,4 +1,4 @@
-import type { PickerKeybindAction } from "./keybinds";
+import type { PickerKeybindAction } from "../base/picker-ids";
 import type {
   PickerAvailableActions,
   PickerCurrentMode,

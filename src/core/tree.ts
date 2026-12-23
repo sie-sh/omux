@@ -3,7 +3,7 @@ import type {
   TreeSplitNode,
   TreeTabsNode,
   TreeNode,
-} from "../types";
+} from "../base/tree";
 import { deepClone, randomId } from "./utils";
 
 export function isLeaf(node: TreeNode | null | undefined): node is TreeLeafNode {

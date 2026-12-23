@@ -4,7 +4,7 @@ import type {
   TreeSplitNode as DesiredSplit,
   TreeTabsNode as DesiredTabs,
   TreeNode as DesiredNode,
-} from "../../types";
+} from "../../base/tree";
 
 export type AnyCtor = new (...args: never[]) => LiveNodeLike;
 

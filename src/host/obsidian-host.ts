@@ -3,16 +3,15 @@ import type {
   PaneOption,
   PaneVisual,
   SerializedLayout,
-  SidebarPreset,
-  SidebarSurface,
   TreeLeafNode,
   TreeSplitNode,
   TreeTabsNode,
   TreeNode,
-  WorkspaceItem,
   WorkspaceTab,
   ViewRegistryLike,
-} from "../types";
+} from "../base/tree";
+import type { SidebarPreset, SidebarSurface, WorkspaceItem } from "../base/data";
+import type { CapturedPaneState } from "../base/pane-state";
 import { deepClone, randomId } from "../core/utils";
 import {
   canonicalizeRoot,
@@ -38,12 +37,7 @@ import {
   collectWorkspaceTabEntries,
   resolveActiveLeafId,
 } from "../core/workspaces";
-import {
-  capturePaneState,
-  restoreLeafHistory,
-  restorePaneState,
-  type CapturedPaneState,
-} from "./pane-state";
+import { capturePaneState, restoreLeafHistory, restorePaneState } from "./pane-state";
 import { beginNoTransitions } from "./transitions";
 import { WorkspaceInterop } from "./interop";
 import {
