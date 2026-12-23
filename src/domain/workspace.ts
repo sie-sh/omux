@@ -1,5 +1,6 @@
 import type { OmuxData, WorkspaceItem } from "../base/data";
 import {
+  canonicalizeWorkspaceItem,
   collectWorkspaceTabs,
   emptyWorkspaceItem,
   insertTabInTree,
@@ -59,6 +60,21 @@ export function reorderWorkspaceDocument(doc: OmuxData, name: string, neighborNa
   return next;
 }
 
+/** Converts native workspace records into canonical workspace items. */
+export function nativeWorkspaceItems(raw: Record<string, unknown> | undefined): Record<string, WorkspaceItem> {
+  const items: Record<string, WorkspaceItem> = {};
+  if (!raw) return items;
+  for (const [name, value] of Object.entries(raw)) {
+    if (!name || !value || typeof value !== "object") continue;
+    const full = value as Record<string, unknown>;
+    if (!full.main) continue;
+    const item = canonicalizeWorkspaceItem({ main: full.main, activeLeafId: typeof full.active === "string" ? full.active : undefined });
+    item.surfaces.main.activeLeafId = resolveActiveLeafId(item.surfaces.main.root, item.surfaces.main.activeLeafId);
+    items[name] = item;
+  }
+  return items;
+}
+
 /** Returns a new document with one non-active workspace removed, or null if invalid/active. */
 export function removeInactiveWorkspaceDocument(doc: OmuxData, name: string): OmuxData | null {
   const ws = doc.workspaces;
@@ -68,6 +84,38 @@ export function removeInactiveWorkspaceDocument(doc: OmuxData, name: string): Om
   delete target.items[name];
   target.recent = recentWorkspaceNames(doc).filter((item) => item !== name);
   return next;
+}
+
+/** Plans startup workspace seeding from native items or a captured live fallback, then active selection. */
+export function planInitializeWorkspace(
+  doc: OmuxData,
+  nativeItems: Record<string, WorkspaceItem>,
+  nativeActive: string | undefined,
+  fallbackLive?: WorkspaceItem,
+): WorkspacePlan | null {
+  const hasExisting = !!doc.workspaces && Object.keys(doc.workspaces.items).length > 0;
+  if (!hasExisting) {
+    const items = nativeItems;
+    let usedFallback = false;
+    if (Object.keys(items).length === 0) {
+      if (!fallbackLive) return null;
+      items.default = fallbackLive;
+      usedFallback = true;
+    }
+    const names = Object.keys(items);
+    const active = nativeActive && hasOwn(items, nativeActive) ? nativeActive : names[0] ?? "default";
+    const next = deepClone(doc);
+    next.workspaces = {
+      active,
+      items,
+      recent: [active, ...names.filter((name) => name !== active)],
+    };
+    return { document: next, live: { activeName: active }, closedSource: usedFallback };
+  }
+  const next = deepClone(doc);
+  next.workspaces!.recent = recentWorkspaceNames(doc);
+  const active = next.workspaces!.active;
+  return { document: next, live: active && next.workspaces!.items[active] ? { activeName: active } : null };
 }
 
 /** Updates the stored snapshot of one workspace in a new document. */

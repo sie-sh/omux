@@ -5,10 +5,8 @@ import type { CapturedPaneState } from "../base/pane-state";
 import { deepClone, hasOwn, isUnsafeRecordKey, nextWorkspaceName } from "../core/utils";
 import { swapNeighbor, type SwapDirection } from "../core/order";
 import {
-  canonicalizeWorkspaceItem,
   collectWorkspaceTabEntries,
   collectWorkspaceTabs,
-  resolveActiveLeafId,
   type WorkspaceTabEntry,
 } from "../core/workspaces";
 import { CycleQueue } from "../core/cycle-queue";
@@ -16,9 +14,11 @@ import {
   planCloseTabWorkspace,
   planCreateWorkspace,
   planDeleteWorkspace,
+  planInitializeWorkspace,
   planLoadWorkspace,
   planMoveCurrentTabWorkspace,
   planMoveTabWorkspace,
+  nativeWorkspaceItems,
   recentWorkspaceNames,
   removeInactiveWorkspaceDocument,
   renameWorkspaceDocument,
@@ -36,9 +36,6 @@ function mainOf(item: WorkspaceItem) {
 }
 
 export class WorkspaceController {
-  private loading = false;
-  private layoutDirty = false;
-  private saveTimer: number | null = null;
   private readonly cycleQueue: CycleQueue;
 
   constructor(
@@ -52,11 +49,11 @@ export class WorkspaceController {
       getNames: () => this.names,
       getActive: () => this.activeName,
       run: (name) => this.load(name),
-      isBusy: () => this.loading,
+      isBusy: () => this.runtime.loading,
     });
   }
 
-  get isLoading(): boolean { return this.loading; }
+  get isLoading(): boolean { return this.runtime.loading; }
   get activeName(): string { return this.store.get().workspaces?.active ?? ""; }
   get names(): string[] { return Object.keys(this.store.get().workspaces?.items ?? {}); }
 
@@ -86,13 +83,6 @@ export class WorkspaceController {
       collectWorkspaceTabs(mainOf(current).root).length === 0;
   }
 
-  private makeItemFromRaw(rawMain: unknown, activeLeafId?: string): WorkspaceItem {
-    const item = canonicalizeWorkspaceItem({ main: rawMain, activeLeafId });
-    const main = mainOf(item);
-    main.activeLeafId = resolveActiveLeafId(main.root, main.activeLeafId);
-    return item;
-  }
-
   private operation<T>(op: OperationSpec<T>): Promise<T> {
     return this.coordinator.run(op);
   }
@@ -117,45 +107,38 @@ export class WorkspaceController {
       commit: options.deferCommit !== true,
       mirror: () => this.runtime.writeNativeCopy(this.store.get()),
       apply: async () => {
-        const state = this.store.get();
         if (options.fresh) this.runtime.reset();
-        if (!state.workspaces || Object.keys(state.workspaces.items).length === 0) {
-          const native = options.fresh ? null : await this.runtime.readNativeWorkspaces();
-          if (native?.status === "corrupt") {
-            reportError("Could not read Obsidian workspaces; using the current layout.", "workspace", "native workspaces corrupt");
-          }
-          const items: Record<string, WorkspaceItem> = {};
-          if (native?.status === "ok" && native.data.workspaces) {
-            for (const [name, raw] of Object.entries(native.data.workspaces)) {
-              if (!name || !raw || typeof raw !== "object") continue;
-              const full = raw as Record<string, unknown>;
-              if (full.main) items[name] = this.makeItemFromRaw(full.main, typeof full.active === "string" ? full.active : undefined);
-            }
-          }
-          if (Object.keys(items).length === 0) {
-            const live = this.runtime.captureLoose();
-            items.default = live.item;
-            this.runtime.bindings = live.bindings;
-          }
-          const names = Object.keys(items);
-          const active = native?.status === "ok" && typeof native.data.active === "string" && hasOwn(items, native.data.active)
-            ? native.data.active
-            : names[0] ?? "default";
-          state.workspaces = { active, items, recent: this.recentNames };
+        const native = options.fresh ? null : await this.runtime.readNativeWorkspaces();
+        if (native?.status === "corrupt") {
+          reportError("Could not read Obsidian workspaces; using the current layout.", "workspace", "native workspaces corrupt");
         }
-        const ws = state.workspaces!;
-        ws.recent = this.recentNames;
-        const active = ws.items[ws.active];
-        if (active) {
-          this.loading = true;
+        const nativeItems = native?.status === "ok" ? nativeWorkspaceItems(native.data.workspaces) : {};
+        const state = this.store.get();
+        const needsSeed = !state.workspaces || Object.keys(state.workspaces.items).length === 0;
+        const fallbackLive = needsSeed && Object.keys(nativeItems).length === 0
+          ? this.runtime.captureLoose().item
+          : undefined;
+        const plan = planInitializeWorkspace(
+          this.store.get(),
+          nativeItems,
+          native?.status === "ok" && typeof native.data.active === "string" ? native.data.active : undefined,
+          fallbackLive,
+        );
+        if (!plan) return;
+        this.store.replace(plan.document);
+        if (plan.live) {
+          const active = this.store.get().workspaces?.items[plan.live.activeName];
+          if (!active) return;
+          this.runtime.loading = true;
           try {
-            const result = await this.runtime.applyRaw(active, this.runtime.bindings);
-            this.runtime.bindings = result.bindings;
-            ws.items[ws.active] = this.runtime.captureActive().item;
+            await this.runtime.applyRaw(active, this.runtime.bindings);
+            const captured = this.runtime.captureActive();
+            const updated = setWorkspaceItemDocument(this.store.get(), plan.live.activeName, captured.item);
+            if (updated) this.store.replace(updated);
           } catch (err) {
             reportError("Failed to restore the active workspace.", "workspace", "initialize apply failed", { error: String(err) });
           } finally {
-            this.loading = false;
+            this.runtime.loading = false;
           }
         }
       },
@@ -169,12 +152,7 @@ export class WorkspaceController {
   }
 
   onLayoutChange(): void {
-    if (this.loading) { this.layoutDirty = true; return; }
-    if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
-    this.saveTimer = window.setTimeout(() => {
-      this.saveTimer = null;
-      void this.saveCurrent();
-    }, 300);
+    this.runtime.scheduleAutosave(() => { void this.saveCurrent(); });
   }
 
   private saveCurrent(): Promise<void> {
@@ -183,7 +161,7 @@ export class WorkspaceController {
       source: "workspace",
       mirror: () => this.runtime.writeNativeCopy(this.store.get()),
       apply: async () => {
-        if (this.loading) return;
+        if (this.runtime.loading) return;
         const ws = this.store.get().workspaces;
         if (!ws?.active || !hasOwn(ws.items, ws.active)) return;
         const active = ws.active;
@@ -201,15 +179,15 @@ export class WorkspaceController {
   }
 
   onUnload(): void {
-    if (this.saveTimer !== null) { window.clearTimeout(this.saveTimer); this.saveTimer = null; }
+    this.runtime.cancelSaveTimer();
     void this.saveCurrent().catch((err) => {
       reportError("Failed to save workspace on unload.", "workspace", "unload save failed", { error: String(err) });
     });
   }
 
   private endOperation(): void {
-    this.loading = false;
-    if (this.layoutDirty) { this.layoutDirty = false; this.onLayoutChange(); }
+    this.runtime.loading = false;
+    if (this.runtime.layoutDirty) { this.runtime.layoutDirty = false; this.onLayoutChange(); }
     this.onChange();
   }
 
@@ -228,9 +206,9 @@ export class WorkspaceController {
 
   private async loadOp(name: string): Promise<boolean> {
     const ws = this.store.get().workspaces;
-    if (!ws || this.loading || !hasOwn(ws.items, name)) return false;
+    if (!ws || this.runtime.loading || !hasOwn(ws.items, name)) return false;
     if (ws.active === name) { this.runtime.requestSaveLayout(); return true; }
-    if (this.saveTimer !== null) { window.clearTimeout(this.saveTimer); this.saveTimer = null; }
+    this.runtime.cancelSaveTimer();
     if (await this.closeActiveIfEmptied()) {
       if (this.store.get().workspaces?.active === name) { this.runtime.requestSaveLayout(); return true; }
       return this.loadOp(name);
@@ -239,8 +217,7 @@ export class WorkspaceController {
     if (!currentWs || !hasOwn(currentWs.items, name)) return false;
     const from = currentWs.active;
     if (name === from) return true;
-    const previousBindings = new Map(this.runtime.bindings);
-    const previousCache = this.runtime.cloneCache();
+    const previousSession = this.runtime.snapshot();
     let previousLive: WorkspaceItem | undefined;
     let capturedActive: { name: string; item: WorkspaceItem } | undefined;
     if (from && hasOwn(currentWs.items, from)) {
@@ -254,12 +231,11 @@ export class WorkspaceController {
     this.store.replace(plan.document);
     const restoreStates = this.runtime.cache.get(name);
     this.onActivePlanned?.(name);
-    this.loading = true;
+    this.runtime.loading = true;
     try {
       const target = this.store.get().workspaces?.items[name];
       if (!target) return false;
-      const result = await this.runtime.applyRaw(target, this.runtime.bindings, restoreStates);
-      this.runtime.bindings = result.bindings;
+      await this.runtime.applyRaw(target, this.runtime.bindings, restoreStates);
       this.runtime.cache.delete(name);
       const captured = this.runtime.captureActive();
       const next = setWorkspaceItemDocument(this.store.get(), name, captured.item);
@@ -267,18 +243,17 @@ export class WorkspaceController {
       return true;
     } catch (err) {
       this.onActivePlanned?.(null);
-      this.runtime.cache = previousCache;
+      this.runtime.restoreSnapshot(previousSession);
       if (from && previousLive) {
         try {
-          const restored = await this.runtime.applyRaw(previousLive, previousBindings, this.runtime.cache.get(from));
-          this.runtime.bindings = restored.bindings;
+          await this.runtime.applyRaw(previousLive, previousSession.bindings, this.runtime.cache.get(from));
         } catch (recoveryErr) {
           logError("workspace", "restore live workspace failed", () => ({ error: String(recoveryErr) }));
         }
-      } else this.runtime.bindings = previousBindings;
+      }
       throw err;
     } finally {
-      this.loading = false;
+      this.runtime.loading = false;
     }
   }
 
@@ -288,7 +263,7 @@ export class WorkspaceController {
 
   async loadMostRecent(): Promise<void> {
     const ws = this.store.get().workspaces;
-    if (!ws || this.loading) return;
+    if (!ws || this.runtime.loading) return;
     const target = this.recentNames.find((name) => name !== ws.active && hasOwn(ws.items, name));
     if (target) await this.load(target);
   }
@@ -301,7 +276,7 @@ export class WorkspaceController {
       failureResult: () => undefined,
       apply: async () => {
         const ws = this.store.get().workspaces;
-        if (!ws || this.loading || !hasOwn(ws.items, workspaceName)) return;
+        if (!ws || this.runtime.loading || !hasOwn(ws.items, workspaceName)) return;
         if (workspaceName !== ws.active) {
           if (!(await this.loadOp(workspaceName))) return;
         }
@@ -335,14 +310,13 @@ export class WorkspaceController {
     const name = rawName.trim();
     const initial = this.store.get();
     const ws = initial.workspaces;
-    if (!ws || !name || isUnsafeRecordKey(name) || this.loading) return false;
+    if (!ws || !name || isUnsafeRecordKey(name) || this.runtime.loading) return false;
     if (hasOwn(ws.items, name)) { new Notice(`Workspace "${name}" already exists.`); return false; }
-    if (this.saveTimer !== null) { window.clearTimeout(this.saveTimer); this.saveTimer = null; }
+    this.runtime.cancelSaveTimer();
     await this.closeActiveIfEmptied();
     const next = this.store.get().workspaces;
-    if (!next || this.loading || hasOwn(next.items, name)) return false;
-    const previousBindings = new Map(this.runtime.bindings);
-    const previousCache = this.runtime.cloneCache();
+    if (!next || this.runtime.loading || hasOwn(next.items, name)) return false;
+    const previousSession = this.runtime.snapshot();
     const previous = next.active;
     let previousLive: WorkspaceItem | undefined;
     let capturedActive: { name: string; item: WorkspaceItem } | undefined;
@@ -356,30 +330,28 @@ export class WorkspaceController {
     if (!plan?.live) return false;
     this.store.replace(plan.document);
     this.onActivePlanned?.(name);
-    this.loading = true;
+    this.runtime.loading = true;
     try {
       const item = this.store.get().workspaces?.items[name];
       if (!item) return false;
-      const result = await this.runtime.applyRaw(item, this.runtime.bindings);
-      this.runtime.bindings = result.bindings;
+      await this.runtime.applyRaw(item, this.runtime.bindings);
       const captured = this.runtime.captureActive();
       const updated = setWorkspaceItemDocument(this.store.get(), name, captured.item);
       if (updated) this.store.replace(updated);
       return true;
     } catch (err) {
       this.onActivePlanned?.(null);
-      this.runtime.cache = previousCache;
+      this.runtime.restoreSnapshot(previousSession);
       if (previous && previousLive) {
         try {
-          const restored = await this.runtime.applyRaw(previousLive, previousBindings, this.runtime.cache.get(previous));
-          this.runtime.bindings = restored.bindings;
+          await this.runtime.applyRaw(previousLive, previousSession.bindings, this.runtime.cache.get(previous));
         } catch (recoveryErr) {
           logError("workspace", "restore live workspace after create failed", () => ({ error: String(recoveryErr) }));
         }
-      } else this.runtime.bindings = previousBindings;
+      }
       throw err;
     } finally {
-      this.loading = false;
+      this.runtime.loading = false;
     }
   }
 
@@ -387,7 +359,7 @@ export class WorkspaceController {
     const name = rawName.trim();
     const ws = this.store.get().workspaces;
     const current = oldName ?? ws?.active;
-    if (!ws || !name || isUnsafeRecordKey(name) || this.loading || !current || !ws.items[current]) return false;
+    if (!ws || !name || isUnsafeRecordKey(name) || this.runtime.loading || !current || !ws.items[current]) return false;
     if (name === current) return true;
     if (hasOwn(ws.items, name)) { new Notice(`Workspace "${name}" already exists.`); return false; }
     const activeChanged = ws.active === current;
@@ -466,10 +438,9 @@ export class WorkspaceController {
 
   private async deleteOp(name: string): Promise<boolean> {
     const ws = this.store.get().workspaces;
-    if (!ws || !ws.items[name] || this.loading) return false;
-    if (this.saveTimer !== null) { window.clearTimeout(this.saveTimer); this.saveTimer = null; }
-    const previousBindings = new Map(this.runtime.bindings);
-    const previousCache = this.runtime.cloneCache();
+    if (!ws || !ws.items[name] || this.runtime.loading) return false;
+    this.runtime.cancelSaveTimer();
+    const previousSession = this.runtime.snapshot();
     if (ws.active !== name) {
       const next = removeInactiveWorkspaceDocument(this.store.get(), name);
       if (!next) return false;
@@ -486,12 +457,11 @@ export class WorkspaceController {
     this.store.replace(plan.document);
     const activeAfter = plan.live.activeName;
     this.onActivePlanned?.(activeAfter);
-    this.loading = true;
+    this.runtime.loading = true;
     try {
       const target = this.store.get().workspaces?.items[activeAfter];
       if (!target) return false;
-      const result = await this.runtime.applyRaw(target, this.runtime.bindings, this.runtime.cache.get(activeAfter));
-      this.runtime.bindings = result.bindings;
+      await this.runtime.applyRaw(target, this.runtime.bindings, this.runtime.cache.get(activeAfter));
       this.runtime.cache.delete(activeAfter);
       const capturedNext = this.runtime.captureActive();
       const updated = setWorkspaceItemDocument(this.store.get(), activeAfter, capturedNext.item);
@@ -500,16 +470,15 @@ export class WorkspaceController {
       return true;
     } catch (err) {
       this.onActivePlanned?.(null);
-      this.runtime.cache = previousCache;
+      this.runtime.restoreSnapshot(previousSession);
       try {
-        const restored = await this.runtime.applyRaw(rollbackItem, rollbackBindings, this.runtime.cache.get(name));
-        this.runtime.bindings = restored.bindings;
+        await this.runtime.applyRaw(rollbackItem, rollbackBindings, this.runtime.cache.get(name));
       } catch (recoveryErr) {
         logError("workspace", "restore live workspace after delete failed", () => ({ error: String(recoveryErr) }));
       }
       throw err;
     } finally {
-      this.loading = false;
+      this.runtime.loading = false;
     }
   }
 
@@ -527,9 +496,9 @@ export class WorkspaceController {
 
   private async closeTabOp(workspaceName: string, tabId: string): Promise<boolean> {
     const ws = this.store.get().workspaces;
-    if (!ws || this.loading || !ws.items[workspaceName] || !tabId) return false;
-    if (this.saveTimer !== null) { window.clearTimeout(this.saveTimer); this.saveTimer = null; }
-    const previousBindings = new Map(this.runtime.bindings);
+    if (!ws || this.runtime.loading || !ws.items[workspaceName] || !tabId) return false;
+    this.runtime.cancelSaveTimer();
+    const previousSession = this.runtime.snapshot();
     const active = ws.active;
     let previousItem = deepClone(ws.items[workspaceName]!);
     let capturedActive: { name: string; item: WorkspaceItem } | undefined;
@@ -541,13 +510,12 @@ export class WorkspaceController {
     const plan = planCloseTabWorkspace(this.store.get(), workspaceName, tabId, this.shouldCloseEmpty(), capturedActive);
     if (!plan) return false;
     this.store.replace(plan.document);
-    this.loading = true;
+    this.runtime.loading = true;
     try {
       if (plan.live) {
         const target = this.store.get().workspaces?.items[plan.live.activeName];
         if (!target) return false;
-        const applied = await this.runtime.applyRaw(target, this.runtime.bindings);
-        this.runtime.bindings = applied.bindings;
+        await this.runtime.applyRaw(target, this.runtime.bindings);
         const captured = this.runtime.captureActive();
         const updated = setWorkspaceItemDocument(this.store.get(), plan.live.activeName, captured.item);
         if (updated) this.store.replace(updated);
@@ -556,15 +524,14 @@ export class WorkspaceController {
     } catch (err) {
       if (active === workspaceName) {
         try {
-          const restored = await this.runtime.applyRaw(previousItem, previousBindings);
-          this.runtime.bindings = restored.bindings;
+          await this.runtime.applyRaw(previousItem, previousSession.bindings);
         } catch (recoveryErr) {
           logError("workspace", "restore live workspace after close tab failed", () => ({ error: String(recoveryErr) }));
         }
       }
       throw err;
     } finally {
-      this.loading = false;
+      this.runtime.loading = false;
     }
   }
 
@@ -582,10 +549,9 @@ export class WorkspaceController {
 
   private async moveTabOp(sourceName: string, tabId: string, targetName: string, targetTabId: string | null, position: "before" | "after"): Promise<boolean> {
     const ws = this.store.get().workspaces;
-    if (!ws || this.loading || !tabId || !ws.items[sourceName] || !ws.items[targetName]) return false;
-    if (this.saveTimer !== null) { window.clearTimeout(this.saveTimer); this.saveTimer = null; }
-    const previousBindings = new Map(this.runtime.bindings);
-    const previousCache = this.runtime.cloneCache();
+    if (!ws || this.runtime.loading || !tabId || !ws.items[sourceName] || !ws.items[targetName]) return false;
+    this.runtime.cancelSaveTimer();
+    const previousSession = this.runtime.snapshot();
     const active = ws.active;
     const previousActiveItem = ws.items[active] ? deepClone(ws.items[active]) : undefined;
     const affected = active === sourceName || active === targetName;
@@ -610,14 +576,13 @@ export class WorkspaceController {
     }
     if (plan.closedSource) this.runtime.cache.delete(sourceName);
     this.store.replace(plan.document);
-    this.loading = true;
+    this.runtime.loading = true;
     try {
       if (shouldApply) {
         const activeItem = this.store.get().workspaces?.items[activeAfter];
         if (!activeItem) throw new Error("omux: active workspace disappeared during tab move");
         const restoreStates = activeAfter === targetName ? this.runtime.cache.get(targetName) : this.runtime.cache.get(activeAfter);
-        const applied = await this.runtime.applyRaw(activeItem, this.runtime.bindings, restoreStates);
-        this.runtime.bindings = applied.bindings;
+        await this.runtime.applyRaw(activeItem, this.runtime.bindings, restoreStates);
         const captured = this.runtime.captureActive();
         const updated = setWorkspaceItemDocument(this.store.get(), activeAfter, captured.item);
         if (updated) this.store.replace(updated);
@@ -625,19 +590,17 @@ export class WorkspaceController {
       }
       return true;
     } catch (err) {
-      this.runtime.cache = previousCache;
-      this.runtime.bindings = previousBindings;
+      this.runtime.restoreSnapshot(previousSession);
       if (shouldApply && previousActiveItem) {
         try {
-          const restored = await this.runtime.applyRaw(previousActiveItem, previousBindings, previousCache.get(activeAfter));
-          this.runtime.bindings = restored.bindings;
+          await this.runtime.applyRaw(previousActiveItem, previousSession.bindings, previousSession.cache.get(activeAfter));
         } catch (recoveryErr) {
           logError("workspace", "restore live workspace after tab move failed", () => ({ error: String(recoveryErr) }));
         }
       }
       throw err;
     } finally {
-      this.loading = false;
+      this.runtime.loading = false;
     }
   }
 
@@ -659,14 +622,13 @@ export class WorkspaceController {
 
   private async moveCurrentTabOp(targetName: string): Promise<boolean> {
     const ws = this.store.get().workspaces;
-    if (!ws || this.loading) return false;
+    if (!ws || this.runtime.loading) return false;
     const active = ws.active;
     if (!active || targetName === active || !ws.items[targetName]) return false;
-    if (this.saveTimer !== null) { window.clearTimeout(this.saveTimer); this.saveTimer = null; }
+    this.runtime.cancelSaveTimer();
     const leaf = this.runtime.getMostRecentMainLeaf();
     if (!leaf) { new Notice("No main tab to move."); return false; }
-    const previousBindings = new Map(this.runtime.bindings);
-    const previousCache = this.runtime.cloneCache();
+    const previousSession = this.runtime.snapshot();
     const capturedSource = this.runtime.captureActive();
     const previousActiveItem = deepClone(capturedSource.item);
     let sourceLeafId = "";
@@ -685,16 +647,15 @@ export class WorkspaceController {
     }
     this.store.replace(plan.document);
     if (plan.sourceEmpty) this.onActivePlanned?.(targetName);
-    this.loading = true;
+    this.runtime.loading = true;
     try {
       const appliedItem = this.store.get().workspaces?.items[plan.live.activeName];
       if (!appliedItem) return false;
-      const result = await this.runtime.applyRaw(
+      await this.runtime.applyRaw(
         appliedItem,
         this.runtime.bindings,
         plan.sourceEmpty ? this.runtime.cache.get(targetName) : undefined,
       );
-      this.runtime.bindings = result.bindings;
       if (plan.sourceEmpty) this.runtime.cache.delete(targetName);
       const captured = this.runtime.captureActive();
       const updated = setWorkspaceItemDocument(this.store.get(), plan.live.activeName, captured.item);
@@ -702,17 +663,15 @@ export class WorkspaceController {
       return true;
     } catch (err) {
       if (plan.sourceEmpty) this.onActivePlanned?.(null);
-      this.runtime.cache = previousCache;
-      this.runtime.bindings = previousBindings;
+      this.runtime.restoreSnapshot(previousSession);
       try {
-        const restored = await this.runtime.applyRaw(previousActiveItem, previousBindings, previousCache.get(active));
-        this.runtime.bindings = restored.bindings;
+        await this.runtime.applyRaw(previousActiveItem, previousSession.bindings, previousSession.cache.get(active));
       } catch (recoveryErr) {
         logError("workspace", "restore live workspace after current tab move failed", () => ({ error: String(recoveryErr) }));
       }
       throw err;
     } finally {
-      this.loading = false;
+      this.runtime.loading = false;
     }
   }
 }

@@ -23,6 +23,7 @@ export class SidebarRuntime {
   applying = false;
   lastApplyAt = 0;
   livePreset: string | null = null;
+  saveTimer: number | null = null;
 
   constructor(private host: ObsidianHost) {
     this.bindings = host.getSidebarBindingsEmpty();
@@ -36,8 +37,28 @@ export class SidebarRuntime {
     return { left: new Map(this.bindings.left), right: new Map(this.bindings.right) };
   }
 
-  restoreBindings(bindings: SidebarBindings): void {
-    this.bindings = { left: new Map(bindings.left), right: new Map(bindings.right) };
+  scheduleAutosave(callback: () => void, delay = 150): void {
+    this.cancelSaveTimer();
+    this.saveTimer = window.setTimeout(() => {
+      this.saveTimer = null;
+      callback();
+    }, delay);
+  }
+
+  cancelSaveTimer(): void {
+    if (this.saveTimer !== null) {
+      window.clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+  }
+
+  snapshot(): { cache: LeafCache; bindings: SidebarBindings; livePreset: string | null } {
+    return { cache: this.cache.clone(), bindings: this.snapshotBindings(), livePreset: this.livePreset };
+  }
+
+  restoreSnapshot(snapshot: { cache: LeafCache; bindings: SidebarBindings }): void {
+    this.cache.replaceWith(snapshot.cache);
+    this.bindings = { left: new Map(snapshot.bindings.left), right: new Map(snapshot.bindings.right) };
   }
 
   captureCurrent(settings: OmuxSettings | undefined, deep = true): CapturedSidebar {

@@ -4,6 +4,10 @@ import type { NativeReadResult } from "../storage";
 import type { ObsidianHost, WorkspaceBindings } from "../host/obsidian-host";
 
 export type WorkspacePaneCache = Map<string, Map<string, CapturedPaneState>>;
+export interface WorkspaceSessionSnapshot {
+  bindings: WorkspaceBindings;
+  cache: WorkspacePaneCache;
+}
 
 function cloneCache(cache: WorkspacePaneCache): WorkspacePaneCache {
   const out: WorkspacePaneCache = new Map();
@@ -18,6 +22,9 @@ function cloneCache(cache: WorkspacePaneCache): WorkspacePaneCache {
 export class WorkspaceRuntime {
   bindings: WorkspaceBindings = new Map();
   cache: WorkspacePaneCache = new Map();
+  loading = false;
+  layoutDirty = false;
+  saveTimer: number | null = null;
 
   constructor(private host: ObsidianHost) {}
 
@@ -26,8 +33,32 @@ export class WorkspaceRuntime {
     this.cache = new Map();
   }
 
-  cloneCache(): WorkspacePaneCache {
-    return cloneCache(this.cache);
+  scheduleAutosave(callback: () => void, delay = 300): void {
+    if (this.loading) {
+      this.layoutDirty = true;
+      return;
+    }
+    this.cancelSaveTimer();
+    this.saveTimer = window.setTimeout(() => {
+      this.saveTimer = null;
+      callback();
+    }, delay);
+  }
+
+  cancelSaveTimer(): void {
+    if (this.saveTimer !== null) {
+      window.clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+  }
+
+  snapshot(): WorkspaceSessionSnapshot {
+    return { bindings: new Map(this.bindings), cache: cloneCache(this.cache) };
+  }
+
+  restoreSnapshot(snapshot: WorkspaceSessionSnapshot): void {
+    this.bindings = snapshot.bindings;
+    this.cache = snapshot.cache;
   }
 
   captureActive(): { item: WorkspaceItem; bindings: WorkspaceBindings } {
@@ -50,10 +81,9 @@ export class WorkspaceRuntime {
     item: WorkspaceItem,
     bindings: WorkspaceBindings,
     restoreStates?: Map<string, CapturedPaneState>,
-  ): Promise<{ bindings: WorkspaceBindings; activeLeaf: unknown }> {
+  ): Promise<void> {
     const result = await this.host.applyWorkspace(item, bindings, restoreStates);
     this.bindings = result.bindings;
-    return result;
   }
 
   async writeNativeCopy(doc: OmuxData): Promise<void> {

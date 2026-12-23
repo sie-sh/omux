@@ -5,9 +5,11 @@ import { firstLeafId } from "../../src/core/tree";
 import { emptySidebarPreset } from "../../src/core/sidebars";
 import { OMUX_DATA_VERSION, defaultOmuxSettings } from "../../src/core/migration";
 import {
+  nativeWorkspaceItems,
   planCloseTabWorkspace,
   planCreateWorkspace,
   planDeleteWorkspace,
+  planInitializeWorkspace,
   planLoadWorkspace,
   planMoveCurrentTabWorkspace,
   planMoveTabWorkspace,
@@ -20,6 +22,7 @@ import {
   planAddPane,
   planCreatePreset,
   planDeletePreset,
+  planInitializeSidebar,
   planSelectPreset,
   presetNames,
   recentPresetNames,
@@ -110,6 +113,39 @@ describe("workspace document planners", () => {
     expect(after.workspaces?.items.two).toBeUndefined();
     expect(after.workspaces?.recent).toEqual(["one", "three"]);
     expect(recentWorkspaceNames(before)).toEqual(["one", "two", "three"]);
+  });
+});
+
+describe("workspace initialization planner", () => {
+  test("seeds empty document from native or live fallback", () => {
+    const empty: OmuxData = { version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() };
+    const item = emptyWorkspaceItem();
+    const native = nativeWorkspaceItems({ main: { main: item.surfaces.main.root } });
+    const seeded = planInitializeWorkspace(empty, native, "main")!;
+    expect(seeded.document.workspaces?.items.main).toBeDefined();
+    expect(seeded.live?.activeName).toBe("main");
+    expect(empty.workspaces).toBeUndefined();
+
+    const fallback = planInitializeWorkspace(empty, {}, undefined, item)!;
+    expect(fallback.document.workspaces?.active).toBe("default");
+    expect(fallback.document.workspaces?.items.default).toBe(item);
+  });
+});
+
+describe("sidebar initialization planner", () => {
+  test("seeds missing presets and targets existing active preset", () => {
+    const empty: OmuxData = { version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() };
+    const captured = presetWithLabel("captured");
+    const seeded = planInitializeSidebar(empty, false, captured);
+    expect(seeded.document.sidebars?.active).toBe("default");
+    expect(seeded.livePreset).toBe("default");
+    expect(seeded.apply).toBeNull();
+
+    const existing = doc();
+    const target = planInitializeSidebar(existing, false, captured);
+    expect(target.apply?.name).toBe("alpha");
+    expect(target.livePreset).toBeNull();
+    expect(target.document).toBe(existing);
   });
 });
 

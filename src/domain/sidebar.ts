@@ -14,6 +14,60 @@ export interface SidebarPlan {
   live: SidebarLivePlan | null;
 }
 
+export function isPresetEmpty(preset: SidebarPreset): boolean {
+  return preset.surfaces.left.root.children.length === 0 && preset.surfaces.right.root.children.length === 0;
+}
+
+export function withPresetRecentDocument(doc: OmuxData, name: string): OmuxData {
+  const next = deepClone(doc);
+  if (next.sidebars) next.sidebars.recent = [name, ...recentPresetNames(doc).filter((item) => item !== name)];
+  return next;
+}
+
+export interface SidebarInitializePlan {
+  document: OmuxData;
+  livePreset: string | null;
+  apply: { name: string; preset: SidebarPreset } | null;
+}
+
+/** Plans first-load seeding or the existing active/mobile preset restore target. */
+export function planInitializeSidebar(
+  doc: OmuxData,
+  mobile: boolean,
+  capturedPreset: SidebarPreset,
+): SidebarInitializePlan {
+  if (mobile) {
+    const existing = doc.sidebars?.mobile;
+    if (!existing || isPresetEmpty(existing)) {
+      const next = deepClone(doc);
+      next.sidebars = {
+        active: doc.sidebars?.active ?? "",
+        presets: doc.sidebars?.presets ?? {},
+        recent: doc.sidebars?.recent,
+        mobile: capturedPreset,
+      };
+      return { document: next, livePreset: "mobile", apply: null };
+    }
+    return { document: doc, livePreset: null, apply: { name: "mobile", preset: existing } };
+  }
+  if (!doc.sidebars || !doc.sidebars.active || presetNames(doc).length === 0) {
+    const name = "default";
+    const next = deepClone(doc);
+    next.sidebars = {
+      active: name,
+      presets: { ...(doc.sidebars?.presets ?? {}), [name]: capturedPreset },
+      recent: [name],
+      ...(doc.sidebars?.mobile ? { mobile: doc.sidebars.mobile } : {}),
+    };
+    return { document: next, livePreset: name, apply: null };
+  }
+  const active = doc.sidebars.active;
+  const target = doc.sidebars.presets[active];
+  return target
+    ? { document: doc, livePreset: null, apply: { name: active, preset: target } }
+    : { document: doc, livePreset: null, apply: null };
+}
+
 export function presetNames(doc: OmuxData): string[] {
   return Object.keys(doc.sidebars?.presets ?? {});
 }
