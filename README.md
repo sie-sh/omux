@@ -36,7 +36,7 @@ Omux keeps its own workspace and sidebar-preset state in plugin `data.json`, rec
 - Product: [Workspaces](docs/product/workspaces.md), [Sidebar presets](docs/product/sidebar-presets.md), [Picker, HUD, settings, and mobile](docs/product/interface.md)
 - Architecture: [Overview](docs/architecture/overview.md), [Reconciler](docs/architecture/reconciler.md), [Obsidian interop](docs/architecture/interop.md), [Development and testing](docs/architecture/development.md)
 - Rewrite: [Rewrite documentation](docs/rewrite/README.md), [Specification](docs/rewrite/spec.md), [Implementation plan](docs/rewrite/plan.md)
-- Research: [Obsidian API support](docs/research/obsidian-api-support.md), [Sidebar plugin compatibility targets](docs/research/sidebar-plugin-targets.md), [Sidebar plugin source study](docs/research/sidebar-plugin-source-study.md)
+- Research: [Obsidian API support](docs/research/obsidian-api-support.md), [Sidebar plugin compatibility targets](docs/research/sidebar-plugin-targets.md), [Sidebar plugin source study](docs/research/sidebar-plugin-source-study.md), [Vim Motions devops and agent tooling](docs/research/vim-motions-devops.md)
 
 ## License
 
