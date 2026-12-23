@@ -22,7 +22,6 @@ import {
   isSplit,
   isTabs,
   leafViewTypeFromLive,
-  serializeWorkspaceTree,
   walkLeaves,
 } from "../core/tree";
 import {
@@ -37,6 +36,12 @@ import {
   collectWorkspaceTabEntries,
   resolveActiveLeafId,
 } from "../core/workspaces";
+import {
+  NativeWorkspaceMirror,
+  type NativeMirrorIO,
+  type NativeReadResult,
+  type StorageAdapter,
+} from "../storage";
 import { capturePaneState, restoreLeafHistory, restorePaneState } from "./pane-state";
 import { beginNoTransitions } from "./transitions";
 import { WorkspaceInterop } from "./interop";
@@ -58,15 +63,6 @@ export interface SidebarBindings {
   right: Map<string, WorkspaceLeaf>;
 }
 
-interface NativeWorkspaceData {
-  workspaces?: Record<string, unknown>;
-  active?: string;
-}
-
-type NativeRead =
-  | { status: "missing" }
-  | { status: "corrupt" }
-  | { status: "ok"; data: NativeWorkspaceData };
 
 function sideWidth(layoutSide: unknown, root: unknown): number | undefined {
   if (layoutSide && typeof layoutSide === "object" && "width" in layoutSide && typeof (layoutSide as { width?: unknown }).width === "number") {
@@ -107,6 +103,18 @@ function workspaceTreeShape(node: TreeNode): unknown {
   return ["split", node.direction, node.dimension ?? null, node.children.map(workspaceTreeShape)];
 }
 
+function omitViewType(node: TreeNode, viewType: string): TreeNode | null {
+  if (isLeaf(node)) return node.viewType === viewType ? null : node;
+  if (isTabs(node)) {
+    const children = node.children.filter((child) => child.viewType !== viewType);
+    return children.length > 0 ? { ...node, children } : null;
+  }
+  const children = node.children
+    .map((child) => omitViewType(child, viewType))
+    .filter((child): child is TreeTabsNode | TreeSplitNode => !!child);
+  return children.length > 0 ? { ...node, children } : null;
+}
+
 function filterMissingViews(
   node: TreeNode,
   failed: Set<string>,
@@ -137,10 +145,33 @@ function filterMissingViews(
 
 export class ObsidianHost {
   readonly interop: WorkspaceInterop;
-  private nativeWriteChain: Promise<void> = Promise.resolve();
+  private readonly nativeMirror: NativeWorkspaceMirror;
+  private readonly nativeIo: NativeMirrorIO;
 
   constructor(private app: App) {
     this.interop = new WorkspaceInterop(app);
+    const vault = app.vault as unknown as { configDir?: string; adapter?: StorageAdapter };
+    this.nativeIo = {
+      adapter: vault.adapter,
+      configDir: vault.configDir ?? ".obsidian",
+      syncNative: (activeName, workspaces) => this.syncNativeWorkspacePlugin(activeName, workspaces),
+    };
+    this.nativeMirror = new NativeWorkspaceMirror(this.nativeIo);
+  }
+
+  private syncNativeMirrorIo(): void {
+    const vault = this.app.vault as unknown as {
+      adapter?: StorageAdapter;
+      readConfigJson?(id: string): Promise<unknown>;
+      writeConfigJson?(id: string, data: unknown): Promise<void>;
+    };
+    this.nativeIo.adapter = vault.adapter;
+    this.nativeIo.readConfigJson = typeof vault.readConfigJson === "function"
+      ? (id) => vault.readConfigJson!(id)
+      : undefined;
+    this.nativeIo.writeConfigJson = typeof vault.writeConfigJson === "function"
+      ? (id, data) => vault.writeConfigJson!(id, data)
+      : undefined;
   }
 
   private get ws(): Workspace {
@@ -149,6 +180,10 @@ export class ObsidianHost {
 
   cancelFocusGuard(): void {
     this.interop.cancelFocusGuard();
+  }
+
+  installFocusGuard(mainLeaf: WorkspaceLeaf): void {
+    this.interop.installFocusGuard(mainLeaf);
   }
 
   hookSidebarToggle(onToggle: () => void): () => void {
@@ -291,64 +326,19 @@ export class ObsidianHost {
     return extensionTypes.includes(viewType);
   }
 
-  private async readNativeWorkspaceConfig(): Promise<NativeRead> {
-    const vault = this.app.vault as unknown as {
-      configDir?: string;
-      adapter?: { exists?(path: string): Promise<boolean>; read?(path: string): Promise<string> };
-      readConfigJson?(id: string): Promise<unknown>;
-    };
-    const configDir = vault.configDir ?? ".obsidian";
-    const path = `${configDir}/workspaces.json`;
-    try {
-      if (vault.adapter?.exists && !(await vault.adapter.exists(path))) return { status: "missing" };
-    } catch {
-      // Fall through to the read attempt.
+  async readNativeWorkspaces(): Promise<NativeReadResult> {
+    this.syncNativeMirrorIo();
+    const result = await this.nativeMirror.read();
+    if (result.status === "corrupt") {
+      logError("workspace-host", "read native workspaces failed", () => ({ error: result.error }));
     }
-    try {
-      const raw = typeof vault.readConfigJson === "function"
-        ? await vault.readConfigJson("workspaces")
-        : vault.adapter?.read
-          ? JSON.parse(await vault.adapter.read(path))
-          : null;
-      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { status: "corrupt" };
-      return { status: "ok", data: raw as NativeWorkspaceData };
-    } catch (err) {
-      logError("workspace-host", "read native workspaces failed", () => ({ error: String(err) }));
-      return { status: "corrupt" };
-    }
-  }
-
-  async readNativeWorkspaces(): Promise<NativeRead> {
-    return this.readNativeWorkspaceConfig();
+    return result;
   }
 
   async writeNativeWorkspaceCopy(activeName: string, items: Record<string, WorkspaceItem>): Promise<void> {
     debugLog("workspace-host", "write native copy", () => ({ activeName, workspaces: Object.keys(items).length }));
-    const vault = this.app.vault as unknown as {
-      configDir?: string;
-      adapter?: { write?(path: string, data: string): Promise<void> };
-      writeConfigJson?(id: string, data: unknown): Promise<void>;
-    };
-    const workspaces: Record<string, unknown> = {};
-    for (const [name, item] of Object.entries(items)) {
-      const main = item.surfaces.main;
-      workspaces[name] = {
-        main: serializeWorkspaceTree(main.root),
-        ...(main.activeLeafId ? { active: main.activeLeafId } : {}),
-      };
-    }
-    const payload = { workspaces, active: activeName };
-    const write = async (): Promise<void> => {
-      if (typeof vault.writeConfigJson === "function") {
-        await vault.writeConfigJson("workspaces", payload);
-      } else if (vault.adapter?.write) {
-        const configDir = vault.configDir ?? ".obsidian";
-        await vault.adapter.write(`${configDir}/workspaces.json`, JSON.stringify(payload, null, 2));
-      }
-      this.syncNativeWorkspacePlugin(activeName, workspaces);
-    };
-    this.nativeWriteChain = this.nativeWriteChain.then(write);
-    await this.nativeWriteChain;
+    this.syncNativeMirrorIo();
+    await this.nativeMirror.write(activeName, items);
   }
 
   private syncNativeWorkspacePlugin(activeName: string, workspaces: Record<string, unknown>): void {
@@ -465,12 +455,13 @@ export class ObsidianHost {
     try {
       await leaf.setViewState(viewState as unknown as ViewState);
     } catch (err) {
-      logError("workspace-host", "failed to open workspace leaf", () => ({ viewType: desired.viewType, error: String(err) }));
       try {
-        await leaf.setViewState({ type: "empty", state: {}, active: false });
+        leaf.detach();
       } catch {
-        // Best-effort fallback.
+        // Best-effort cleanup before propagating the mount failure.
       }
+      logError("workspace-host", "failed to open workspace leaf", () => ({ viewType: desired.viewType, error: String(err) }));
+      throw err;
     }
     if (desired.pinned) {
       try {
@@ -581,17 +572,16 @@ export class ObsidianHost {
           stateUpdates.set(desired, leaf);
           matchSource.set(desired, "viewType");
         }
-        if (stateUpdates.size > 0) {
-          await Promise.all([...stateUpdates].map(async ([desired, leaf]) => {
-            try {
-              await leaf.setViewState({
-                ...deepClone(desired.viewState ?? { type: desired.viewType, state: {} }),
-                active: false,
-              } as unknown as ViewState);
-            } catch (err) {
-              logError("workspace-host", "failed to update reused workspace leaf", () => ({ viewType: desired.viewType, error: String(err) }));
-            }
-          }));
+        for (const [desired, leaf] of stateUpdates) {
+          try {
+            await leaf.setViewState({
+              ...deepClone(desired.viewState ?? { type: desired.viewType, state: {} }),
+              active: false,
+            } as unknown as ViewState);
+          } catch (err) {
+            logError("workspace-host", "failed to update reused workspace leaf", () => ({ viewType: desired.viewType, error: String(err) }));
+            throw err;
+          }
         }
       }
       await reconcileTree({
@@ -814,9 +804,9 @@ export class ObsidianHost {
       const surface = target.surfaces[side];
       const sideRoot = side === "left" ? ws.leftSplit : ws.rightSplit;
       const desiredFiltered = filterMissingViews(surface.root, failed, (type) => this.canCreateView(type));
-      const desiredRoot = desiredFiltered
+      let desiredRoot: TreeSplitNode = desiredFiltered
         ? canonicalizeRoot(desiredFiltered, { sidebar: true })
-        : { type: "split" as const, direction: "horizontal" as const, children: [] };
+        : { type: "split", direction: "horizontal", children: [] };
       const liveLeaves = collectLiveLeaves(sideRoot);
       const liveSet = new Set(liveLeaves);
       const sideBindings = new Map<string, WorkspaceLeaf>();
@@ -824,7 +814,7 @@ export class ObsidianHost {
         if (!liveSet.has(leaf)) continue;
         sideBindings.set(id, leaf);
       }
-      const desiredLeaves = collectLeaves(desiredRoot);
+      let desiredLeaves = collectLeaves(desiredRoot);
       const matched = new Map<TreeLeafNode, WorkspaceLeaf>();
       for (const desired of desiredLeaves) {
         const bound = sideBindings.get(desired.id);
@@ -841,27 +831,51 @@ export class ObsidianHost {
         }
         matched.set(desired, bound);
       }
-      const createLeaf = (tabs: unknown, index: number, desired: TreeLeafNode) =>
-        this.createSidebarLeaf(sideRoot, desired, tabs, index);
       if (timings) {
         timings[`${side}PrepareMs`] = elapsed(sideStartedAt);
         timings[`${side}LiveLeaves`] = liveLeaves.length;
         timings[`${side}DesiredLeaves`] = desiredLeaves.length;
       }
       const reconcileStartedAt = stamp();
-      if (isMobileDrawer(sideRoot)) {
-        await this.applyMobileDrawerSide(sideRoot, desiredRoot, matched, createLeaf);
-      } else {
-        await reconcileTree({
-          workspace: ws,
-          root: sideRoot,
-          desiredRoot,
-          matchedLeaves: matched,
-          createLeaf,
-          applyDimensions: true,
-          sidedockWidth: surface.width,
-          requestResize: false,
-        });
+      for (let attempt = 0; ; attempt += 1) {
+        let failedType: string | null = null;
+        const createLeaf = async (tabs: unknown, index: number, desired: TreeLeafNode) => {
+          try {
+            return await this.createSidebarLeaf(sideRoot, desired, tabs, index);
+          } catch (err) {
+            failedType = desired.viewType;
+            throw err;
+          }
+        };
+        try {
+          if (isMobileDrawer(sideRoot)) {
+            await this.applyMobileDrawerSide(sideRoot, desiredRoot, matched, createLeaf);
+          } else {
+            await reconcileTree({
+              workspace: ws,
+              root: sideRoot,
+              desiredRoot,
+              matchedLeaves: matched,
+              createLeaf,
+              applyDimensions: true,
+              sidedockWidth: surface.width,
+              requestResize: false,
+            });
+          }
+          break;
+        } catch (err) {
+          if (!failedType || attempt >= desiredLeaves.length) throw err;
+          failed.add(failedType);
+          const omittedType = failedType;
+          for (const leaf of collectLeaves(desiredRoot)) {
+            if (leaf.viewType === omittedType) matched.delete(leaf);
+          }
+          const next = omitViewType(desiredRoot, omittedType);
+          desiredRoot = next && isSplit(next)
+            ? next
+            : { type: "split", direction: surface.root.direction, children: next && isTabs(next) ? [next] : [] };
+          desiredLeaves = collectLeaves(desiredRoot);
+        }
       }
       if (timings) timings[`${side}ReconcileMs`] = elapsed(reconcileStartedAt);
       const postStartedAt = stamp();
@@ -922,7 +936,9 @@ export class ObsidianHost {
       if (typeof surface.open === "boolean" && sideRoot.collapsed === surface.open) {
         throw new Error(`omux: sidebar ${side} open state did not match`);
       }
-      const desiredFiltered = filterMissingViews(surface.root, new Set(), (type) => this.canCreateView(type));
+      const desiredFiltered = filterMissingViews(surface.root, new Set(), (type) =>
+        this.canCreateView(type) && !failed.has(type),
+      );
       if (!desiredFiltered) continue;
       const desiredLeaves = collectLeaves(desiredFiltered);
       const bindings = nextBindings[side];

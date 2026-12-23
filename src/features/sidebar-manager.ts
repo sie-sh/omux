@@ -2,7 +2,7 @@ import { Notice, Platform } from "obsidian";
 import type { WorkspaceLeaf } from "obsidian";
 import type { OmuxData, OmuxSettings, SidebarPreset } from "../base/data";
 import type { PaneOption, SurfaceLayout } from "../base/tree";
-import { deepClone, hasOwn, swapRecordKeys, uniqueName } from "../core/utils";
+import { deepClone, hasOwn, isUnsafeRecordKey, swapRecordKeys, uniqueName } from "../core/utils";
 import { swapNeighbor, type SwapDirection } from "../core/order";
 import { collectLeaves } from "../core/tree";
 import {
@@ -306,8 +306,12 @@ export class SidebarManager {
     return bindings;
   }
 
-  async initialize(options: { deferCommit?: boolean } = {}): Promise<void> {
+  async initialize(options: { deferCommit?: boolean; fresh?: boolean } = {}): Promise<void> {
     const state = this.getState();
+    if (options.fresh) {
+      this.paneCache.clear();
+      this.bindings = this.host.getSidebarBindingsEmpty();
+    }
     this.livePreset = null;
     this.host.mergePaneVisuals(state.paneVisuals);
     this.recordPaneVisuals();
@@ -488,6 +492,7 @@ export class SidebarManager {
   }
 
   onUnload(): void {
+    this.host.cancelFocusGuard();
     this.clearSaveTimer();
     if (!this.applying && this.livePreset === this.activePresetName) this.captureActivePreset();
     void this.persist().catch((err) => console.error("omux: failed to save sidebar state on unload", err));
@@ -512,7 +517,9 @@ export class SidebarManager {
     const previousBindings = new Map(this.bindings.left);
     const previousBindingsRight = new Map(this.bindings.right);
     const previousLivePreset = this.livePreset;
+    const mainLeaf = this.host.getMostRecentMainLeaf();
     const capturePrevious = options.captureCurrent !== false && !sameActive && previousLivePreset === previousActive;
+    this.host.cancelFocusGuard();
     this.clearSaveTimer();
     const previousRaw = this.captureCurrent();
     if (previousLivePreset !== previousActive) {
@@ -532,6 +539,7 @@ export class SidebarManager {
       this.livePreset = failed.length === 0 ? name : null;
       this.touchPresetRecent(name);
       await this.persist();
+      if (mainLeaf && !Platform.isMobile) this.host.installFocusGuard(mainLeaf);
       this.onChange();
       return true;
     } catch (err) {
@@ -559,7 +567,7 @@ export class SidebarManager {
     return this.lane.run(async () => {
       const state = this.getState();
       const name = rawName.trim();
-      if (!name || !state.sidebars) return false;
+      if (!name || isUnsafeRecordKey(name) || !state.sidebars) return false;
       if (hasOwn(state.sidebars.presets, name)) {
         new Notice(`Sidebar preset "${name}" already exists.`);
         return false;
@@ -610,7 +618,7 @@ export class SidebarManager {
       const state = this.getState();
       const sidebars = state.sidebars;
       const name = rawName.trim();
-      if (!sidebars || !name || !hasOwn(sidebars.presets, oldName)) return false;
+      if (!sidebars || !name || isUnsafeRecordKey(name) || !hasOwn(sidebars.presets, oldName)) return false;
       if (name === oldName) return true;
       if (hasOwn(sidebars.presets, name)) {
         new Notice(`Sidebar preset "${name}" already exists.`);

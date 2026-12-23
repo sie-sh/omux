@@ -2,7 +2,7 @@ import { Notice } from "obsidian";
 import type { OmuxData, WorkspaceItem } from "../base/data";
 import type { WorkspaceTab } from "../base/tree";
 import type { CapturedPaneState } from "../base/pane-state";
-import { deepClone, hasOwn, nextWorkspaceName, swapRecordKeys } from "../core/utils";
+import { deepClone, hasOwn, isUnsafeRecordKey, nextWorkspaceName, swapRecordKeys } from "../core/utils";
 import { swapNeighbor, type SwapDirection } from "../core/order";
 import {
   canonicalizeWorkspaceItem,
@@ -19,7 +19,7 @@ import { CycleQueue } from "../core/cycle-queue";
 import { OperationLane } from "../state/operation-lane";
 import type { ObsidianHost, WorkspaceBindings } from "../host/obsidian-host";
 import { reportError } from "../errors";
-import { debugLog } from "../logging";
+import { debugLog, logError } from "../logging";
 
 function mainOf(item: WorkspaceItem) {
   return item.surfaces.main;
@@ -142,16 +142,20 @@ export class WorkspaceManager {
     return item;
   }
 
-  async initialize(options: { deferCommit?: boolean } = {}): Promise<void> {
+  async initialize(options: { deferCommit?: boolean; fresh?: boolean } = {}): Promise<void> {
     const state = this.getState();
     debugLog("workspace", "initialize", () => ({ active: state.workspaces?.active ?? "" }));
+    if (options.fresh) {
+      this.paneCache.clear();
+      this.bindings = new Map();
+    }
     if (!state.workspaces || Object.keys(state.workspaces.items).length === 0) {
-      const native = await this.host.readNativeWorkspaces();
-      if (native.status === "corrupt") {
+      const native = options.fresh ? null : await this.host.readNativeWorkspaces();
+      if (native?.status === "corrupt") {
         reportError("Could not read Obsidian workspaces; using the current layout.", "workspace", "native workspaces corrupt");
       }
       const items: Record<string, WorkspaceItem> = {};
-      if (native.status === "ok" && native.data.workspaces) {
+      if (native?.status === "ok" && native.data.workspaces) {
         for (const [name, raw] of Object.entries(native.data.workspaces)) {
           if (!name || !raw || typeof raw !== "object") continue;
           const full = raw as Record<string, unknown>;
@@ -165,7 +169,7 @@ export class WorkspaceManager {
         this.bindings = live.bindings;
       }
       const names = Object.keys(items);
-      const active = native.status === "ok" && typeof native.data.active === "string" && hasOwn(items, native.data.active)
+      const active = native?.status === "ok" && typeof native.data.active === "string" && hasOwn(items, native.data.active)
         ? native.data.active
         : names[0] ?? "default";
       state.workspaces = { active, items };
@@ -340,6 +344,7 @@ export class WorkspaceManager {
             latest.items[from] = this.captureActiveWorkspace().item;
           }
         } catch (recoveryErr) {
+          logError("workspace", "restore live workspace failed", () => ({ error: String(recoveryErr) }));
           console.error("omux: failed to restore workspace after load error", recoveryErr);
         }
       } else {
@@ -387,7 +392,7 @@ export class WorkspaceManager {
     const name = rawName.trim();
     let state = this.getState();
     let ws = state.workspaces;
-    if (!ws || !name || this.loading) return false;
+    if (!ws || !name || isUnsafeRecordKey(name) || this.loading) return false;
     if (hasOwn(ws.items, name)) {
       new Notice(`Workspace "${name}" already exists.`);
       return false;
@@ -459,7 +464,7 @@ export class WorkspaceManager {
     const ws = state.workspaces;
     const name = rawName.trim();
     const current = oldName ?? ws?.active;
-    if (!ws || !name || !current || !hasOwn(ws.items, current)) return false;
+    if (!ws || !name || isUnsafeRecordKey(name) || this.loading || !current || !hasOwn(ws.items, current)) return false;
     if (name === current) return true;
     if (hasOwn(ws.items, name)) {
       new Notice(`Workspace "${name}" already exists.`);
@@ -721,6 +726,11 @@ export class WorkspaceManager {
     }
   }
 
+  /**
+   * Moves one tab between workspaces, carrying session pane state and applying close-on-empty.
+   * Commit point: active workspace apply (if live), persist, and native mirror. Rollback restores
+   * the pre-move layout, cache, bindings, and live workspace on failure.
+   */
   async moveTabAcrossWorkspaces(
     sourceName: string,
     tabId: string,
@@ -735,43 +745,78 @@ export class WorkspaceManager {
       window.clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
+    // 1. Snapshot state, bindings, and cache before mutating the source/target trees.
     const snapshot = deepClone(ws);
     const previousBindings = new Map(this.bindings);
+    const previousCache = new Map<string, Map<string, CapturedPaneState>>();
+    for (const [key, entries] of this.paneCache) previousCache.set(key, new Map(entries));
     const active = ws.active;
-    const affected = active === sourceName || active === targetName;
-    if (affected) {
+    const activeWasAffected = active === sourceName || active === targetName;
+    if (activeWasAffected) {
       const captured = this.captureActiveWorkspace();
       ws.items[active] = captured.item;
     }
     const sourceItem = ws.items[sourceName];
     const targetItem = ws.items[targetName];
     if (!sourceItem || !targetItem) return false;
+    let movedState = this.paneCache.get(sourceName)?.get(tabId);
+    if (!movedState) {
+      const bound = this.bindings.get(tabId);
+      if (bound) movedState = this.host.captureWorkspacePaneStates(new Map([[tabId, bound]])).get(tabId);
+    }
     const removed = removeTabFromTree(mainOf(sourceItem).root, tabId);
     if (!removed.removed) return false;
-    if (sourceName === targetName) {
-      const next = insertTabInTree(removed.tree, removed.removed, targetTabId, position);
-      mainOf(sourceItem).root = next;
-      mainOf(sourceItem).activeLeafId = resolveActiveLeafId(next, mainOf(sourceItem).activeLeafId);
-    } else {
-      mainOf(sourceItem).root = removed.tree;
-      mainOf(sourceItem).activeLeafId = resolveActiveLeafId(removed.tree, mainOf(sourceItem).activeLeafId);
-      const nextTarget = insertTabInTree(mainOf(targetItem).root, removed.removed, targetTabId, position);
-      mainOf(targetItem).root = nextTarget;
-      mainOf(targetItem).activeLeafId = resolveActiveLeafId(nextTarget, mainOf(targetItem).activeLeafId);
-    }
+    const movedLeafId = removed.removed.id;
+    let shouldApply = false;
+    let activeAfter = active;
     this.loading = true;
     try {
-      if (affected) {
-        const activeItem = ws.items[active];
-        if (!activeItem) return false;
-        const applied = await this.host.applyWorkspace(activeItem, this.bindings);
+      // 2. Move the tree node and transfer its session state/close-empty policy.
+      if (sourceName === targetName) {
+        const next = insertTabInTree(removed.tree, removed.removed, targetTabId, position);
+        mainOf(sourceItem).root = next;
+        mainOf(sourceItem).activeLeafId = resolveActiveLeafId(next, mainOf(sourceItem).activeLeafId);
+        activeAfter = active;
+        shouldApply = active === sourceName;
+      } else {
+        mainOf(sourceItem).root = removed.tree;
+        mainOf(sourceItem).activeLeafId = resolveActiveLeafId(removed.tree, mainOf(sourceItem).activeLeafId);
+        const nextTarget = insertTabInTree(mainOf(targetItem).root, removed.removed, targetTabId, position);
+        mainOf(targetItem).root = nextTarget;
+        mainOf(targetItem).activeLeafId = resolveActiveLeafId(nextTarget, mainOf(targetItem).activeLeafId);
+        const sourceEmpty = collectWorkspaceTabs(removed.tree).length === 0;
+        const closeSource = sourceEmpty && this.shouldCloseEmptyWorkspaces();
+        if (movedState) {
+          const targetCache = new Map(this.paneCache.get(targetName) ?? []);
+          targetCache.set(movedLeafId, movedState);
+          this.paneCache.set(targetName, targetCache);
+          const sourceCache = this.paneCache.get(sourceName);
+          if (sourceCache) sourceCache.delete(tabId);
+        }
+        if (closeSource) {
+          delete ws.items[sourceName];
+          ws.recent = (ws.recent ?? []).filter((name) => name !== sourceName);
+          this.paneCache.delete(sourceName);
+          if (active === sourceName) ws.active = targetName;
+        }
+        activeAfter = ws.active;
+        shouldApply = activeAfter === sourceName || activeAfter === targetName;
+      }
+      // 3. Apply the live active workspace only when its tree changed.
+      if (shouldApply) {
+        const activeItem = activeAfter ? ws.items[activeAfter] : undefined;
+        if (!activeItem) throw new Error("omux: active workspace disappeared during tab move");
+        const restoreStates = activeAfter === targetName ? this.paneCache.get(targetName) : this.paneCache.get(activeAfter);
+        const applied = await this.host.applyWorkspace(activeItem, this.bindings, restoreStates);
         this.bindings = applied.bindings;
-        ws.items[active] = this.captureActiveWorkspace().item;
+        ws.items[activeAfter] = this.captureActiveWorkspace().item;
+        if (activeAfter === targetName && sourceName !== targetName) this.paneCache.delete(targetName);
         this.host.requestSaveLayout();
       }
       await this.persistAndMirror();
       return true;
     } catch (err) {
+      // 4. Roll back memory/cache and reapply the previous active workspace snapshot.
       const latest = this.getState().workspaces;
       if (latest) {
         latest.items = snapshot.items;
@@ -779,14 +824,22 @@ export class WorkspaceManager {
         if (snapshot.recent) latest.recent = snapshot.recent;
         else delete latest.recent;
       }
-      if (affected) {
-        const activeItem = snapshot.items[active];
+      this.paneCache = previousCache;
+      this.bindings = previousBindings;
+      if (shouldApply) {
+        const activeItem = snapshot.items[snapshot.active];
         if (activeItem) {
           try {
-            const restored = await this.host.applyWorkspace(activeItem, previousBindings);
+            const restored = await this.host.applyWorkspace(
+              activeItem,
+              previousBindings,
+              previousCache.get(snapshot.active),
+            );
             this.bindings = restored.bindings;
-            const latest = this.getState().workspaces;
-            if (latest && hasOwn(latest.items, active)) latest.items[active] = this.captureActiveWorkspace().item;
+            const latestNow = this.getState().workspaces;
+            if (latestNow && hasOwn(latestNow.items, snapshot.active)) {
+              latestNow.items[snapshot.active] = this.captureActiveWorkspace().item;
+            }
           } catch (recoveryErr) {
             console.error("omux: failed to restore workspace after tab move error", recoveryErr);
           }

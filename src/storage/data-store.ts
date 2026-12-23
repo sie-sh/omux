@@ -1,6 +1,6 @@
 import { OMUX_DATA_VERSION, defaultOmuxSettings, migrateOmuxData } from "../core/migration";
 import { canonicalizeSidebarPreset } from "../core/sidebars";
-import { hasOwn } from "../core/utils";
+import { hasOwn, isUnsafeRecordKey } from "../core/utils";
 import { canonicalizeWorkspaceItem } from "../core/workspaces";
 import type {
   OmuxData,
@@ -58,6 +58,7 @@ function canonicalizeWorkspaces(raw: unknown): WorkspacesState | undefined {
   const items: Record<string, WorkspaceItem> = {};
   for (const [name, value] of Object.entries(raw.items)) {
     if (!name) continue;
+    if (isUnsafeRecordKey(name)) throw new Error("omux: unsafe workspace key");
     if (!isPlainObject(value)) throw new Error(`omux: workspaces.items.${name} must be an object`);
     items[name] = canonicalizeWorkspaceItem(value);
   }
@@ -81,6 +82,7 @@ function canonicalizeSidebars(raw: unknown): SidebarsState | undefined {
   const presets: Record<string, SidebarPreset> = {};
   for (const [name, value] of Object.entries(raw.presets)) {
     if (!name) continue;
+    if (isUnsafeRecordKey(name)) throw new Error("omux: unsafe sidebar preset key");
     if (!isPlainObject(value)) throw new Error(`omux: sidebars.presets.${name} must be an object`);
     presets[name] = canonicalizeSidebarPreset(value);
   }

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { migrateOmuxData } from "../../src/core/migration";
 import { swapRecordKeys } from "../../src/core/utils";
-import type { OmuxData } from "../../src/types";
+import type { OmuxData } from "../../src/base/data";
 
 /** Treats an object as safe only when its prototype is the ordinary or null prototype. */
 function protoSafe(value: object): boolean {

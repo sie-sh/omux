@@ -2,7 +2,8 @@ import { Notice, Platform, Plugin } from "obsidian";
 import type { OmuxData, OmuxSettings } from "./base/data";
 import type { PickerKeybindAction, PickerSymbolAction } from "./base/picker-ids";
 import { nextWorkspaceName } from "./core/utils";
-import { migrateOmuxData, OMUX_DATA_VERSION, defaultOmuxSettings } from "./core/migration";
+import { OMUX_DATA_VERSION, defaultOmuxSettings } from "./core/migration";
+import { DataStore, type DataStoreLoadResult, type StorageAdapter } from "./storage";
 import { normalizePickerSymbol, pickerSymbolDefault } from "./picker/symbols";
 import { WorkspaceManager } from "./features/workspace-manager";
 import { SidebarManager } from "./features/sidebar-manager";
@@ -17,11 +18,6 @@ import { StatusBarController } from "./ui/status-bar";
 import { NavigationHud } from "./ui/navigation-hud";
 import { reportError } from "./errors";
 import { debugLog, logger, logError, setDebugLogging } from "./logging";
-import { OperationLane } from "./state/operation-lane";
-
-type StartupLoadResult =
-  | { ok: true; loaded: unknown }
-  | { ok: false; error: unknown };
 
 interface RibbonItemState {
   id: string;
@@ -50,7 +46,9 @@ function isLeftRibbonState(value: unknown): value is LeftRibbonState {
 export default class OmuxPlugin extends Plugin {
   state: OmuxData = { version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() };
   initialized = false;
-  private prefetchedDataLoad: Promise<StartupLoadResult> | null = null;
+  private prefetchedDataLoad: Promise<DataStoreLoadResult> | null = null;
+  private dataStore!: DataStore;
+  private persistenceBlocked = false;
   workspaces!: WorkspaceManager;
   sidebars!: SidebarManager;
   private host!: ObsidianHost;
@@ -59,7 +57,6 @@ export default class OmuxPlugin extends Plugin {
   private unhookSearch: (() => void) | null = null;
   private unhookSidebarToggle: (() => void) | null = null;
   private unhookSidebarOpenTracing: (() => void) | null = null;
-  private dataLane = new OperationLane();
   private readyListeners = new Set<() => void>();
   private commandController!: CommandController;
   private ribbonController!: RibbonController;
@@ -95,15 +92,17 @@ export default class OmuxPlugin extends Plugin {
 
   onload(): void {
     const adapter = (this.app.vault as unknown as { adapter?: unknown }).adapter;
+    const pluginDir = this.manifest.dir ?? ".obsidian/plugins/omux";
     logger.configure({
       adapter: adapter as never,
-      dir: this.manifest.dir ?? ".obsidian/plugins/omux",
+      dir: pluginDir,
       metadata: {
         plugin: this.manifest.id,
         version: this.manifest.version,
         platform: Platform.isMobile ? "mobile" : "desktop",
        },
     });
+    this.dataStore = new DataStore(adapter as StorageAdapter, pluginDir);
     this.startDataPrefetch();
     debugLog("lifecycle", "onload", () => ({ platform: Platform.isMobile ? "mobile" : "desktop" }));
     this.navigationHud = new NavigationHud(this.app);
@@ -203,102 +202,46 @@ export default class OmuxPlugin extends Plugin {
     })();
   }
 
-  private async backupDataFile(): Promise<void> {
-    // Obsidian's public Vault typing omits the adapter used for data.json backups.
-    const vault = this.app.vault as unknown as {
-      adapter?: {
-        read?(path: string): Promise<string>;
-        write?(path: string, data: string): Promise<void>;
-        exists?(path: string): Promise<boolean>;
-      };
-    };
-    const adapter = vault.adapter;
-    if (!adapter?.read || !adapter.write) return;
-    const dir = this.manifest.dir ?? ".obsidian/plugins/omux";
-    const path = `${dir}/data.json`;
-    let raw: string;
-    try {
-      raw = await adapter.read(path);
-    } catch {
-      return;
-    }
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    let backup = `${path}.backup-${stamp}`;
-    if (typeof adapter.exists === "function") {
-      let index = 1;
-      while (await adapter.exists(backup)) {
-        backup = `${path}.backup-${stamp}-${index}`;
-        index += 1;
-      }
-    }
-    await adapter.write(backup, raw);
-  }
-
-  private async backupCorruptData(): Promise<void> {
-    try {
-      await this.backupDataFile();
-    } catch (err) {
-      logError("lifecycle", "backup corrupt data failed", () => ({ error: String(err) }));
-      reportError("Could not back up corrupted Omux data.", "lifecycle", "backup failed", { error: String(err) });
-    }
-  }
-
-  private async dataFileExists(): Promise<boolean> {
-    const adapter = (this.app.vault as unknown as {
-      adapter?: { exists?(path: string): Promise<boolean> };
-    }).adapter;
-    if (typeof adapter?.exists !== "function") return false;
-    const dir = this.manifest.dir ?? ".obsidian/plugins/omux";
-    try {
-      return await adapter.exists(`${dir}/data.json`);
-    } catch {
-      return false;
-    }
-  }
-
   private startDataPrefetch(): void {
     if (this.prefetchedDataLoad) return;
-    try {
-      this.prefetchedDataLoad = this.loadData().then(
-        (loaded): StartupLoadResult => ({ ok: true, loaded }),
-        (error): StartupLoadResult => ({ ok: false, error }),
-      );
-    } catch (error) {
-      this.prefetchedDataLoad = Promise.resolve({ ok: false, error });
-    }
+    this.prefetchedDataLoad = this.dataStore.load().catch((error): DataStoreLoadResult => ({
+      status: "corrupt",
+      data: { version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() },
+      error: String(error),
+      backupError: String(error),
+    }));
   }
 
+  /**
+   * Loads and migrates persisted state once, aborts before overwrite if corrupt data cannot be
+   * backed up, then initializes workspaces/sidebars and commits the fresh snapshot.
+   * Commit point: managers persist; rollback/abort leaves data.json untouched and persistence blocked.
+   */
   private async initialize(): Promise<void> {
+    // 1. Load persisted state; a failed corrupt backup aborts before any overwrite.
     if (!this.prefetchedDataLoad) this.startDataPrefetch();
-    const loadResult = await this.prefetchedDataLoad!;
+    const loaded = await this.prefetchedDataLoad!;
     this.prefetchedDataLoad = null;
-    let loaded: unknown = null;
-    let corrupt = false;
-    if (!loadResult.ok) {
-      corrupt = true;
-      logError("lifecycle", "loadData failed", () => ({ error: String(loadResult.error) }));
-    } else {
-      loaded = loadResult.loaded;
-      if ((loaded === null || loaded === undefined) && await this.dataFileExists()) {
-        corrupt = true;
-        logError("lifecycle", "data file exists but could not be parsed");
-      }
+    if (loaded.status === "corrupt" && (!loaded.backupPath || loaded.backupError)) {
+      this.persistenceBlocked = true;
+      reportError(
+        "Could not back up corrupted Omux data; reset cancelled.",
+        "lifecycle",
+        "backup failed",
+        { error: loaded.backupError ?? loaded.error },
+      );
+      return;
     }
-    let migrated: OmuxData;
-    if (corrupt) {
-      await this.backupCorruptData();
-      reportError("Omux data was corrupted; backed it up and regenerated from the current layout.", "lifecycle", "corrupt data");
-      migrated = { version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() };
-    } else {
-      try {
-        migrated = migrateOmuxData(loaded);
-      } catch (err) {
-        await this.backupCorruptData();
-        reportError("Omux data was corrupted; backed it up and regenerated from the current layout.", "lifecycle", "corrupt data", { error: String(err) });
-        migrated = { version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() };
-      }
+    // 2. Report recovered corruption and install the validated document.
+    if (loaded.status === "corrupt") {
+      reportError(
+        "Omux data was corrupted; backed it up and regenerated from the current layout.",
+        "lifecycle",
+        "corrupt data",
+        { error: loaded.error },
+      );
     }
-    this.state = migrated;
+    this.state = loaded.data;
     setDebugLogging(this.state.settings?.debugLogging === true);
     const timings: Record<string, number> | null = logger.isDebugEnabled() ? {} : null;
     const stamp = (): number => (timings ? performance.now() : 0);
@@ -355,7 +298,10 @@ export default class OmuxPlugin extends Plugin {
   }
 
   private persistData(): Promise<void> {
-    const attempt = this.dataLane.run(() => this.saveData(this.state));
+    if (this.persistenceBlocked) {
+      return Promise.reject(new Error("Omux data persistence is blocked until corrupted data can be backed up."));
+    }
+    const attempt = this.dataStore.save(this.state);
     void attempt.catch((err) => {
       logError("persist", "save failed", () => ({ error: String(err) }));
     });
@@ -635,7 +581,7 @@ export default class OmuxPlugin extends Plugin {
 
   private async performResetPluginState(): Promise<void> {
     try {
-      await this.backupDataFile();
+      await this.dataStore.backupCurrent();
     } catch (err) {
       logError("lifecycle", "reset backup failed", () => ({ error: String(err) }));
       reportError("Could not back up Omux data; reset cancelled.", "lifecycle", "reset backup failed", { error: String(err) });
@@ -653,12 +599,12 @@ export default class OmuxPlugin extends Plugin {
       return;
     }
     try {
-      await this.workspaces.initialize();
+      await this.workspaces.initialize({ fresh: true });
     } catch (err) {
       reportError("Failed to initialize workspaces after reset.", "lifecycle", "reset workspace initialize failed", { error: String(err) });
     }
     try {
-      await this.sidebars.initialize();
+      await this.sidebars.initialize({ fresh: true });
     } catch (err) {
       reportError("Failed to initialize sidebar presets after reset.", "lifecycle", "reset sidebar initialize failed", { error: String(err) });
     }

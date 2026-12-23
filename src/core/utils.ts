@@ -7,7 +7,12 @@ export function deepClone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+export function isUnsafeRecordKey(key: string): boolean {
+  return key === "__proto__";
+}
+
 export function swapRecordKeys<T>(record: Record<string, T>, a: string, b: string): Record<string, T> {
+  if (isUnsafeRecordKey(a) || isUnsafeRecordKey(b)) throw new Error("omux: unsafe object key");
   if (a === b || !hasOwn(record, a) || !hasOwn(record, b)) return record;
   const keys = Object.keys(record);
   const first = keys.indexOf(a);

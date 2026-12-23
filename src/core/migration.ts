@@ -6,7 +6,7 @@ import type {
   WorkspaceItem,
   WorkspacesState,
 } from "../base/data";
-import { hasOwn } from "./utils";
+import { hasOwn, isUnsafeRecordKey } from "./utils";
 import { canonicalizeSidebarPreset } from "./sidebars";
 import { canonicalizeWorkspaceItem } from "./workspaces";
 import { defaultOmuxSettings, normalizeSettings } from "../settings/model";
@@ -32,6 +32,7 @@ function migrateWorkspaces(raw: unknown): WorkspacesState | undefined {
   const items: Record<string, WorkspaceItem> = {};
   for (const [name, item] of Object.entries(rawItems)) {
     if (!name) continue;
+    if (isUnsafeRecordKey(name)) throw new Error("omux: unsafe workspace key");
     items[name] = canonicalizeWorkspaceItem(item);
   }
   const names = Object.keys(items);
@@ -54,7 +55,9 @@ function migrateSidebars(
     : {};
   const presets: Record<string, SidebarPreset> = {};
   for (const [name, preset] of Object.entries(rawPresets)) {
-    if (name) presets[name] = canonicalizeSidebarPreset(preset);
+    if (!name) continue;
+    if (isUnsafeRecordKey(name)) throw new Error("omux: unsafe sidebar preset key");
+    presets[name] = canonicalizeSidebarPreset(preset);
   }
   const names = Object.keys(presets);
   const active = typeof src.active === "string" && hasOwn(presets, src.active)

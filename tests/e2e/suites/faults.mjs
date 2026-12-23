@@ -158,7 +158,11 @@ async function workspaceViewMountFailure(ctx) {
   assert.equal(result.targetStateAfter, result.targetStateBefore, "failed load must not overwrite saved target item in memory");
   assert.equal(result.savedTargetAfter, result.savedTargetBefore, "failed load must not overwrite saved target item in data.json");
   assert.equal(result.savedActiveAfter, result.savedActiveBefore, "failed load must not persist a new active workspace");
-  assert.deepEqual(result.liveAfter, result.liveBefore, "failed load must leave the live main layout unchanged");
+  assert.deepEqual(
+    result.liveAfter,
+    result.liveBefore,
+    `failed load must leave the live main layout unchanged (before=${JSON.stringify(result.liveBefore)}, after=${JSON.stringify(result.liveAfter)}, errors=${JSON.stringify(result.errorEntries)})`,
+  );
   assert.ok(result.errorsAfter > result.errorsBefore, "failed load must report an error");
 }
 
