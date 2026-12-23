@@ -6,7 +6,7 @@ All private/unofficial Obsidian access is confined to host modules.
 - Runtime checks guard optional/private APIs at the call site (`canCreateView`, optional `requestResize`/`getLeafById`/`saveLayout`, reconcile method checks). Structurally required methods throw a logged apply failure rather than silently updating only the model. Public/unofficial usage is documented in [Obsidian API support](../research/obsidian-api-support.md).
 - Public methods are wrapped only where needed to observe behavior Obsidian does not emit events for, notably `WorkspaceSidedock.collapse()`/`expand()` and global search. Wrappers restore originals and check identity before restoring.
 - Sidebar-open tracing wraps the workspace leaf-creation methods only for diagnostics; it is gated by debug logging so disabled runs skip stack capture, tree scans, and session-log writes. It observes opens and does not perform the preset prune.
-- `src/host/switch-motion.ts` installs temporary wrappers on main-area tab scroll/geometry/WAAPI methods for one workspace apply and restores them in `finally`; `beginNoTransitions()` in `src/host/transitions.ts` temporarily adds `.app-container.no-transition`. These are scoped apply guards, not persistent event hooks.
+- `src/host/switch-motion.ts` installs temporary wrappers on main-area tab scroll/geometry/WAAPI methods for one workspace apply and restores them in `finally`; `beginNoTransitions()` in `src/host/transitions.ts` temporarily adds `.app-container.no-transition`; `withInstantSidedockAnimation` temporarily overrides one desktop sidedock's `containerEl.animate` for a single `expand()`/`collapse()` call and restores it in `finally`. These are scoped apply guards, not persistent event hooks.
 
 ## Focus guard
 

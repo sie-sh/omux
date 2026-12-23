@@ -312,7 +312,7 @@ Artifacts:
   open-apply mean 30.5 vs 36.4 ms (stress 28.2 vs 29.9 ms method, 41.2 vs 43.0 ms open apply).
   `finish` open-settle was ~5 ms lower on standard but ~4 ms higher on stress (within run
   variance); overall total open-step work is similar and `animate-null` has fewer moving parts.
-  Recommended production change is localized to desktop `WorkspaceSidedock` open-state
+  Production implementation is localized to desktop `WorkspaceSidedock` open-state
   application (same wrapper as overlay `__omuxBenchWrapSidedockToggles("animate-null")`):
   before calling `sideRoot.expand()/collapse()` in `applySidebarPresetInner`, save whether
   `sideRoot.containerEl` has own `animate`, set `containerEl.animate = () => null`, call
@@ -327,6 +327,17 @@ Artifacts:
   (`disableCssTransition` pointer lifecycle) and programmatic plugin toggles remain outside
   this fixture; production should scope and restore the override per call and retain the
   existing mobile branch.
-- **Verification:** `node --check` on `renderer.js`, `run.mjs`, `fixture.mjs`, `strategies.js`,
-  and `experiments/experimental-strategies.mjs` passes; `bun run verify:fast` passes build,
-  `check:tests`, `check:config`, and unit tests (91 pass, 0 fail, 541 expect calls).
+ - **Verification:** `node --check` on `renderer.js`, `run.mjs`, `fixture.mjs`, `strategies.js`,
+   and `experiments/experimental-strategies.mjs` passes; `bun run verify:fast` passes build,
+   `check:tests`, `check:config`, and unit tests (91 pass, 0 fail, 541 expect calls).
+
+### Production implementation
+
+The recommended guard is now in `src/host/transitions.ts` (`withInstantSidedockAnimation`) and
+called from `ObsidianHost.applySidebarPresetInner` around desktop sidedock `expand()/collapse()`;
+the mobile drawer path is unchanged. Re-measured production baseline (`--method baseline
+--fixture standard/stress --runs 1 --warmup 0`): both fixtures pass with `waapi rootCalls=0`,
+`openAnimBlockedMed=0`, and open settle means 60.0ms standard / 53.6ms stress (previously
+~187/180ms baseline), while all DOM/focus/pane/persisted/width/hook checks pass with 0
+errors/leaks. `bun run verify:fast` passes 93 unit tests; core E2E passes 37 tests; fault E2E
+passes 11 tests.

@@ -43,7 +43,7 @@ import {
   type StorageAdapter,
 } from "../storage";
 import { capturePaneState, restoreLeafHistory, restorePaneState } from "./pane-state";
-import { beginNoTransitions } from "./transitions";
+import { beginNoTransitions, withInstantSidedockAnimation } from "./transitions";
 import { beginSwitchMotionGuards, type SwitchMotionGuard } from "./switch-motion";
 import { WorkspaceInterop } from "./interop";
 import {
@@ -1043,11 +1043,15 @@ export class ObsidianHost {
       }
       nextBindings[side] = sideBindings;
       if (typeof surface.open === "boolean") {
+        const runToggle = (toggle: () => void): void => {
+          if (mobile) toggle();
+          else withInstantSidedockAnimation(sideRoot, toggle);
+        };
         if (surface.open && sideRoot.collapsed) {
-          sideRoot.expand();
+          runToggle(() => sideRoot.expand());
           layoutChanged = true;
         } else if (!surface.open && !sideRoot.collapsed) {
-          sideRoot.collapse();
+          runToggle(() => sideRoot.collapse());
           layoutChanged = true;
         }
       }

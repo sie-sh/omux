@@ -32,7 +32,7 @@ src/host/
   obsidian-host.ts         Obsidian private-API facade and live capture/apply/verify implementation
   interop.ts               scoped focus/search/sidebar hooks and resize requests
   switch-motion.ts         scoped main-workspace switch motion guards
-  transitions.ts           scoped .app-container.no-transition toggle
+  transitions.ts           scoped .app-container.no-transition and sidedock WAAPI toggle guard
   pane-state.ts            session pane capture/restore (ephemeral, scroll, history, explorer)
   reconcile/               in-place live tree mutation
 src/storage/
@@ -90,9 +90,9 @@ Obsidian host code (`src/host/obsidian-host.ts`) remains the private-API boundar
 - Tab-container `scrollTo`/`scrollIntoView` smooth calls become `auto`.
 - `WorkspaceTabs.updateSlidingTabs` and `onContainerScroll` are suppressed during reconciliation; `finalize()` runs geometry refresh and stacked-tab scroll once before verification.
 - Header `Element.animate` calls are finished immediately to suppress tab-header churn.
-- `src/host/transitions.ts` adds `.app-container.no-transition` for the apply window and removes it 500 ms after the last release.
+- `src/host/transitions.ts` adds `.app-container.no-transition` for the apply window and removes it 500 ms after the last release. `withInstantSidedockAnimation` also temporarily makes one desktop sidedock's `containerEl.animate` return `null` during `expand()`/`collapse()`, forcing Obsidian's synchronous final-style/resize fallback, then restores the property in `finally`.
 
-Sidebar apply uses `beginNoTransitions()` only; workspace reconcile owns motion and geometry finalization.
+Sidebar apply uses `beginNoTransitions()` plus the desktop sidedock animation guard; workspace reconcile owns motion and geometry finalization. The mobile drawer keeps its existing open/close path.
 
 ## Tests
 

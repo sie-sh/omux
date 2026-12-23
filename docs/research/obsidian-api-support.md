@@ -16,7 +16,7 @@ Classification follows the public `obsidian` declarations (`node_modules/obsidia
 | `Workspace.setActiveLeaf()` | Focus restoration and sidebar activation suppression/guard (wrapped during scoped operations) |
 | `Workspace.leftSplit` / `rightSplit` / `rootSplit` | Sidebar and main roots |
 | `Workspace.activeLeaf` | Focus/origin checks (checked for null) |
-| `WorkspaceSidedock.collapsed` / `expand()` / `collapse()` | Capture and restore open sidebars |
+| `WorkspaceSidedock.collapsed` / `expand()` / `collapse()` | Capture and restore open sidebars; desktop toggle WAAPI is suppressed by a scoped `containerEl.animate` guard during apply |
 | `WorkspaceItem.getRoot()` | Determine whether a leaf is in main/left/right |
 | `WorkspaceLeaf.getViewState()` / `setViewState()` | Preserve and restore workspace pane state; create/update leaves |
 | `WorkspaceLeaf.getEphemeralState()` / `setEphemeralState()` | Session cursor/selection/view ephemeral state |
@@ -38,7 +38,7 @@ These are present in `obsidian-typings` (or the live runtime prototype) but not 
 | `Workspace.activeTabGroup` | Clear a stale active-tab-group reference before activation | Optional |
 | `Workspace.rootSplit` internals (`containerEl`, child tree, constructors) | Traverse/reconcile the live tree and create empty containers | Required for structural apply |
 | `WorkspaceSidedock.collapsed` / `size` / `setSize()` | Sidebar open state and width | Width is optional; only used when **Save Sidebar Width** is enabled |
-| `WorkspaceItem.containerEl` | DOM child ordering and tab-header cleanup | Optional; DOM sync skipped if absent |
+| `WorkspaceItem.containerEl` | DOM child ordering, tab-header cleanup, and scoped sidedock `animate` override | Optional; DOM sync/animation suppression skipped if absent |
 | `WorkspaceItem.dimension` / `setDimension()` | Flex-grow dimensions on split/tabs/container nodes | Required when captured dimensions are applied |
 | `WorkspaceItem.setParent()` | Keep live parent links consistent during moves | Optional fallback |
 | `WorkspaceParent.children` / `insertChild()` / `removeChild()` / `recomputeChildrenDimensions()` | In-place tree reconciliation | Required for structural apply |
@@ -68,5 +68,6 @@ Workspace switch motion is scoped to the main root during one apply: smooth `scr
 - Workspace leaf-creation methods listed in `hookSidebarOpenTracing` (`ensureSideLeaf`, `getLeftLeaf`, `getRightLeaf`, `getLeaf`, `getUnpinnedLeaf`, `createLeafInParent`, `createLeafInTabGroup`, `createLeafBySplit`, `splitActiveLeaf`, `splitLeafOrActive`, `duplicateLeaf`): wrapped for sidebar-open diagnostics only when debug logging is enabled.
 - Global search plugin `openGlobalSearch()`: wrapped to route search to a preset containing Search.
 - Temporary workspace-apply wrappers (`src/host/switch-motion.ts`): tab-container `scrollTo`/`scrollIntoView`, tab `updateSlidingTabs`/`onContainerScroll`/`scrollIntoView`, and header `animate`. Installed for one apply and restored in `finally`.
+- Temporary desktop sidedock animation guard (`src/host/transitions.ts`): during one `WorkspaceSidedock.expand()`/`collapse()` call, that dock root's `containerEl.animate` returns `null` so Obsidian takes its immediate style/completion fallback (its native width animation is 140 ms WAAPI, unaffected by `.no-transition`); restored/deleted in `finally`. Mobile drawer toggles are unchanged.
 
 All wrappers restore the original method on cleanup/unload and check identity before restoring.
