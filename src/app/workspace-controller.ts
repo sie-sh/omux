@@ -2,7 +2,7 @@ import { Notice } from "obsidian";
 import type { WorkspaceItem } from "../base/data";
 import type { WorkspaceTab } from "../base/tree";
 import type { CapturedPaneState } from "../base/pane-state";
-import { deepClone, hasOwn, isUnsafeRecordKey, nextWorkspaceName, swapRecordKeys } from "../core/utils";
+import { deepClone, hasOwn, isUnsafeRecordKey, nextWorkspaceName } from "../core/utils";
 import { swapNeighbor, type SwapDirection } from "../core/order";
 import {
   canonicalizeWorkspaceItem,
@@ -16,6 +16,12 @@ import {
   type WorkspaceTabEntry,
 } from "../core/workspaces";
 import { CycleQueue } from "../core/cycle-queue";
+import {
+  recentWorkspaceNames,
+  removeInactiveWorkspaceDocument,
+  renameWorkspaceDocument,
+  reorderWorkspaceDocument,
+} from "../domain/workspace";
 import type { WorkspaceRuntime } from "../runtime/workspace-runtime";
 import type { DocumentStore } from "../app/document-store";
 import type { OperationCoordinator, OperationSpec } from "../app/operation-coordinator";
@@ -52,14 +58,7 @@ export class WorkspaceController {
   get names(): string[] { return Object.keys(this.store.get().workspaces?.items ?? {}); }
 
   get recentNames(): string[] {
-    const ws = this.store.get().workspaces;
-    if (!ws) return [];
-    const names = Object.keys(ws.items);
-    const stored = Array.isArray(ws.recent) ? ws.recent : [];
-    const out: string[] = [];
-    for (const name of stored) if (hasOwn(ws.items, name) && !out.includes(name)) out.push(name);
-    for (const name of names) if (!out.includes(name)) out.push(name);
-    return out;
+    return recentWorkspaceNames(this.store.get());
   }
 
   getTabs(name: string): WorkspaceTab[] {
@@ -393,11 +392,9 @@ export class WorkspaceController {
       mirror: () => this.runtime.writeNativeCopy(this.store.get()),
       failureResult: () => false,
       apply: async () => {
-        const items: Record<string, WorkspaceItem> = {};
-        for (const [key, value] of Object.entries(ws.items)) items[key === current ? name : key] = value;
-        ws.items = items;
-        if (ws.active === current) ws.active = name;
-        ws.recent = this.recentNames.map((item) => (item === current ? name : item));
+        const next = renameWorkspaceDocument(this.store.get(), current, name);
+        if (!next) return false;
+        this.store.replace(next);
         cached = this.runtime.cache.get(current);
         if (cached) { this.runtime.cache.delete(current); this.runtime.cache.set(name, cached); }
         if (activeChanged) this.onActivePlanned?.(name);
@@ -440,15 +437,9 @@ export class WorkspaceController {
   }
 
   private async reorderOp(name: string, neighborName: string, onPlanned?: () => void): Promise<boolean> {
-    const ws = this.store.get().workspaces;
-    if (!ws || name === neighborName || !ws.items[name] || !ws.items[neighborName]) return false;
-    const recent = this.recentNames;
-    const first = recent.indexOf(name), second = recent.indexOf(neighborName);
-    if (first >= 0 && second >= 0) {
-      [recent[first], recent[second]] = [recent[second] as string, recent[first] as string];
-      ws.recent = recent;
-    }
-    ws.items = swapRecordKeys(ws.items, name, neighborName);
+    const next = reorderWorkspaceDocument(this.store.get(), name, neighborName);
+    if (!next) return false;
+    this.store.replace(next);
     onPlanned?.();
     return true;
   }
@@ -473,8 +464,9 @@ export class WorkspaceController {
     const previousBindings = new Map(this.runtime.bindings);
     const previousCache = this.runtime.cloneCache();
     if (ws.active !== name) {
-      delete ws.items[name];
-      ws.recent = this.recentNames.filter((item) => item !== name);
+      const next = removeInactiveWorkspaceDocument(this.store.get(), name);
+      if (!next) return false;
+      this.store.replace(next);
       this.runtime.cache.delete(name);
       return true;
     }

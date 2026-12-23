@@ -1,7 +1,7 @@
 import { Notice, Platform } from "obsidian";
 import type { OmuxSettings, SidebarPreset } from "../base/data";
 import type { PaneOption, SurfaceLayout } from "../base/tree";
-import { deepClone, hasOwn, isUnsafeRecordKey, swapRecordKeys, uniqueName } from "../core/utils";
+import { hasOwn, isUnsafeRecordKey, uniqueName } from "../core/utils";
 import { swapNeighbor, type SwapDirection } from "../core/order";
 import {
   appendSidebarPane,
@@ -14,6 +14,14 @@ import {
   type SidebarSideId,
 } from "../core/sidebars";
 import { CycleQueue } from "../core/cycle-queue";
+import {
+  presetNames as presetNamesFromDocument,
+  recentPresetNames as recentPresetNamesFromDocument,
+  removeInactivePresetDocument,
+  renamePresetDocument,
+  reorderPaneDocument,
+  reorderPresetDocument,
+} from "../domain/sidebar";
 import type { DocumentStore } from "../app/document-store";
 import type { OperationCoordinator } from "../app/operation-coordinator";
 import type { SidebarBindings } from "../host/obsidian-host";
@@ -52,16 +60,10 @@ export class SidebarController {
   get isApplying(): boolean { return this.runtime.applying; }
   get bindings(): SidebarBindings { return this.runtime.bindings; }
   get activePresetName(): string { return Platform.isMobile ? "mobile" : this.store.get().sidebars?.active ?? ""; }
-  get presetNames(): string[] { return Object.keys(this.store.get().sidebars?.presets ?? {}); }
+  get presetNames(): string[] { return presetNamesFromDocument(this.store.get()); }
 
   get recentPresetNames(): string[] {
-    const state = this.store.get();
-    const names = this.presetNames;
-    const stored = Array.isArray(state.sidebars?.recent) ? state.sidebars.recent : [];
-    const out: string[] = [];
-    for (const name of stored) if (names.includes(name) && !out.includes(name)) out.push(name);
-    for (const name of names) if (!out.includes(name)) out.push(name);
-    return out;
+    return recentPresetNamesFromDocument(this.store.get());
   }
 
   getPreset(name: string): SidebarPreset | undefined { return this.store.get().sidebars?.presets[name]; }
@@ -148,12 +150,8 @@ export class SidebarController {
       description: "reorder panes",
       source: "sidebar",
       apply: () => {
-        const state = this.store.get();
-        const ordered = this.recentPaneTypes();
-        const first = ordered.indexOf(type), second = ordered.indexOf(neighborType);
-        if (first < 0 || second < 0) return;
-        [ordered[first], ordered[second]] = [ordered[second] as string, ordered[first] as string];
-        state.paneRecency = ordered;
+        const next = reorderPaneDocument(this.store.get(), this.recentPaneTypes(), type, neighborType);
+        if (next) this.store.replace(next);
       },
       onSuccess: () => this.onChange(),
     });
@@ -450,12 +448,9 @@ export class SidebarController {
       source: "sidebar",
       failureResult: () => false,
       apply: () => {
-        const latest = this.store.get().sidebars!;
-        const renamed: Record<string, SidebarPreset> = {};
-        for (const [key, value] of Object.entries(latest.presets)) renamed[key === oldName ? name : key] = value;
-        latest.presets = renamed;
-        if (latest.active === oldName) latest.active = name;
-        latest.recent = this.recentPresetNames.map((item) => (item === oldName ? name : item));
+        const next = renamePresetDocument(this.store.get(), oldName, name);
+        if (!next) return false;
+        this.store.replace(next);
         if (wasActive) this.onActivePlanned?.(name);
         if (wasLive) this.runtime.livePreset = name;
         return true;
@@ -493,15 +488,9 @@ export class SidebarController {
   }
 
   private async reorderPresetOp(name: string, neighborName: string, onPlanned?: () => void): Promise<boolean> {
-    const sidebars = this.store.get().sidebars;
-    if (!sidebars || !sidebars.presets[name] || !sidebars.presets[neighborName]) return false;
-    const recent = this.recentPresetNames;
-    const first = recent.indexOf(name), second = recent.indexOf(neighborName);
-    if (first >= 0 && second >= 0) {
-      [recent[first], recent[second]] = [recent[second] as string, recent[first] as string];
-      sidebars.recent = recent;
-    }
-    sidebars.presets = swapRecordKeys(sidebars.presets, name, neighborName);
+    const next = reorderPresetDocument(this.store.get(), name, neighborName);
+    if (!next) return false;
+    this.store.replace(next);
     onPlanned?.();
     return true;
   }
@@ -516,9 +505,9 @@ export class SidebarController {
         source: "sidebar",
         failureResult: () => false,
         apply: () => {
-          const latest = this.store.get().sidebars!;
-          delete latest.presets[name];
-          latest.recent = this.recentPresetNames.filter((item) => item !== name);
+          const next = removeInactivePresetDocument(this.store.get(), name);
+          if (!next) return false;
+          this.store.replace(next);
           return true;
         },
         onSuccess: () => this.onChange(),
