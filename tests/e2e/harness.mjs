@@ -64,8 +64,11 @@ export async function createE2EHarness(options = {}) {
     ELECTRON_FORCE_IS_PACKAGED: "true",
   };
   const platformArgs = ["--ozone-platform=headless", "--disable-gpu"];
+  const extraLaunchArgs = Array.isArray(options.launchArgs)
+    ? options.launchArgs.filter((arg) => typeof arg === "string" && arg.length > 0)
+    : [];
   const logFd = fs.openSync(logPath, "a");
-  const child = spawn(ELECTRON, [APP_ASAR, `--user-data-dir=${profile}`, ...platformArgs], {
+  const child = spawn(ELECTRON, [APP_ASAR, `--user-data-dir=${profile}`, ...platformArgs, ...extraLaunchArgs], {
     env: childEnv,
     detached: true,
     stdio: ["ignore", logFd, logFd],
@@ -244,5 +247,7 @@ export async function createE2EHarness(options = {}) {
     timings,
     cleanup,
     fixture,
+    profile,
+    childPid: child.pid,
   };
 }
