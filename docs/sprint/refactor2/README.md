@@ -35,6 +35,21 @@ Some docs are stale or contradictory (for example `docs/sprint/refactor2/rewrite
 
 Wave 2 (workspace/sidebar domain/host/controller slices) gets specs after the orchestrator lands the shared `src/state/**` contracts.
 
+## Post-merge lane quality retrospective
+
+The first-wave agents produced useful behavior and test coverage, but the output was not uniformly minimal, integrated, or legible enough to merge without substantial owner review.
+
+| Lane | Strong | Fell short |
+| --- | --- | --- |
+| Storage boundary | Clean ownership split, thorough tests, failure/backup cases covered | Not wired into `main.ts`; style doc arrived after; had to replace a duplicate queue helper and adapt imports |
+| Fault regressions | Good acceptance suite; all ten scenarios became real assertions and passed after fixes | 1,511-line E2E file; stale `src/types` import; duplicate-agent leftovers; style only partly applied |
+| Benchmark round 2 | Broad metrics, fixtures, sidebar/cleanup checks; baseline smoke passed | Very heavy: 4,261-line `renderer.js`, 1,208-line `run.mjs`; stress/cold/throttle results remain agent-reported; only baseline was independently verified |
+| Picker cleanup | Closest to brief: met line targets, tests passed, clean merge | Review was mostly diff-level; style compliance was not uniformly audited |
+
+Pattern: agents were good at finding and enforcing behavior and writing tests, but less disciplined at minimal code, self-contained integration, and legibility. Part of that was dispatch: the style doc arrived late, and lane acceptance had no strict size/self-review gate. Treat subagent output as a solid draft requiring owner review, not as merge-ready.
+
+Details to enforce next: require a self-review pass against `code-style.md` and the lane’s size budget, require the lane to wire/verify its own boundary where the spec allows it, check imports against current `src/base/**`, and inspect generated code volume before merge. Current `src` baseline after first-wave integration is **9,983 lines** against the **8,100-line** ceiling; Wave 2 must reduce duplication rather than add more.
+
 ## Worktree protocol
 
 - Worktree agents work **only** in the worktree path named in their spec and only in the base commit recorded by the orchestrator. Do not edit the main checkout.
