@@ -76,12 +76,6 @@ export class WorkspaceController {
 
   suggestName(): string { return nextWorkspaceName(this.names); }
 
-  private touchRecent(name: string): void {
-    const ws = this.store.get().workspaces;
-    if (!ws || !hasOwn(ws.items, name)) return;
-    ws.recent = [name, ...this.recentNames.filter((item) => item !== name)];
-  }
-
   private shouldCloseEmpty(): boolean {
     return this.store.get().settings?.closeEmptyWorkspaces !== false;
   }
@@ -111,7 +105,8 @@ export class WorkspaceController {
     const previous = ws.items[active];
     const captured = this.runtime.captureActive();
     if (!this.becameEmpty(previous, captured.item)) return false;
-    ws.items[active] = captured.item;
+    const next = setWorkspaceItemDocument(this.store.get(), active, captured.item);
+    if (next) this.store.replace(next);
     return this.deleteOp(active);
   }
 

@@ -69,6 +69,31 @@ export function removeInactivePresetDocument(doc: OmuxData, name: string): OmuxD
 }
 
 /** Returns a new document with pane recency swapped between two known pane types. */
+export function withPaneRecentDocument(doc: OmuxData, ordered: string[], type: string): OmuxData {
+  const next = deepClone(doc);
+  const recency = ordered.includes(type) ? ordered : [type, ...ordered];
+  next.paneRecency = [type, ...recency.filter((item) => item !== type)];
+  return next;
+}
+
+/** Stores a freshly captured live preset back into the active desktop/mobile slot. */
+export function setCapturedPresetDocument(
+  doc: OmuxData,
+  preset: SidebarPreset,
+  mobile: boolean,
+  activeName: string,
+): OmuxData | null {
+  if (!doc.sidebars) return null;
+  const next = deepClone(doc);
+  if (mobile) {
+    next.sidebars!.mobile = preset;
+    return next;
+  }
+  if (!activeName || !next.sidebars!.presets[activeName]) return null;
+  next.sidebars!.presets[activeName] = preset;
+  return next;
+}
+
 export function reorderPaneDocument(
   doc: OmuxData,
   ordered: string[],

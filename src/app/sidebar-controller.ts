@@ -23,6 +23,8 @@ import {
   renamePresetDocument,
   reorderPaneDocument,
   reorderPresetDocument,
+  setCapturedPresetDocument,
+  withPaneRecentDocument,
 } from "../domain/sidebar";
 import type { DocumentStore } from "../app/document-store";
 import type { OperationCoordinator } from "../app/operation-coordinator";
@@ -114,10 +116,7 @@ export class SidebarController {
 
   private touchPaneRecent(type: string): void {
     if (!type) return;
-    const state = this.store.get();
-    const ordered = this.recentPaneTypes();
-    if (!ordered.includes(type)) ordered.unshift(type);
-    state.paneRecency = [type, ...ordered.filter((item) => item !== type)];
+    this.store.replace(withPaneRecentDocument(this.store.get(), this.recentPaneTypes(), type));
   }
 
   private touchPresetRecent(name: string): void {
@@ -190,11 +189,8 @@ export class SidebarController {
   private captureActivePreset(): SidebarPreset {
     const captured = this.captureCurrent();
     const state = this.store.get();
-    if (Platform.isMobile) {
-      if (state.sidebars) state.sidebars.mobile = captured.preset;
-    } else if (state.sidebars?.active) {
-      state.sidebars.presets[state.sidebars.active] = captured.preset;
-    }
+    const next = setCapturedPresetDocument(state, captured.preset, Platform.isMobile, state.sidebars?.active ?? "");
+    if (next) this.store.replace(next);
     return captured.preset;
   }
 
@@ -319,8 +315,8 @@ export class SidebarController {
         if (!state.sidebars) return;
         const target = Platform.isMobile ? state.sidebars.mobile : state.sidebars.presets[active];
         if (JSON.stringify(target) === JSON.stringify(current.preset)) return;
-        if (Platform.isMobile) state.sidebars.mobile = current.preset;
-        else state.sidebars.presets[active] = current.preset;
+        const next = setCapturedPresetDocument(state, current.preset, Platform.isMobile, active);
+        if (next) this.store.replace(next);
       },
     });
   }
@@ -628,8 +624,7 @@ export class SidebarController {
 
   async openPaneInPreset(presetName: string, viewType: string): Promise<boolean> {
     if (Platform.isMobile) return false;
-    const preset = this.getPreset(presetName);
-    if (!preset) return false;
+    if (!this.getPreset(presetName)) return false;
     const previousCache = this.runtime.cache.clone();
     const previousBindings = this.runtime.bindings;
     const previousLivePreset = this.runtime.livePreset;
@@ -641,6 +636,8 @@ export class SidebarController {
       onSuccess: () => this.onChange(),
       apply: async () => {
         if (presetName !== this.activePresetName && !(await this.selectOp(presetName))) return false;
+        const preset = this.getPreset(presetName);
+        if (!preset) return false;
         const preferred = (["left", "right"] as const).filter((side) => sidebarTreeContainsType(preset.surfaces[side].root, viewType));
         const sides = [...preferred, ...this.getOrderedSides().filter((side) => !preferred.includes(side))];
         if (await this.runtime.revealSidebarPane(viewType, sides)) {
