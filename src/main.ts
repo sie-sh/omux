@@ -5,8 +5,10 @@ import { nextWorkspaceName } from "./core/utils";
 import { OMUX_DATA_VERSION, defaultOmuxSettings } from "./core/migration";
 import { DataStore, type DataStoreLoadResult, type StorageAdapter } from "./storage";
 import { normalizePickerSymbol, pickerSymbolDefault } from "./picker/symbols";
-import { WorkspaceManager } from "./features/workspace-manager";
-import { SidebarManager } from "./features/sidebar-manager";
+import { WorkspaceController } from "./app/workspace-controller";
+import { SidebarController } from "./app/sidebar-controller";
+import { DocumentStore } from "./app/document-store";
+import { OperationCoordinator } from "./app/operation-coordinator";
 import { ObsidianHost } from "./host/obsidian-host";
 import { actionById, actionToggle, type PickerActionId } from "./core/actions";
 import { CommandController } from "./features/command-controller";
@@ -18,7 +20,6 @@ import { StatusBarController } from "./ui/status-bar";
 import { NavigationHud } from "./ui/navigation-hud";
 import { reportError } from "./errors";
 import { debugLog, logger, logError, setDebugLogging } from "./logging";
-import { OperationLane } from "./state/operation-lane";
 
 interface RibbonItemState {
   id: string;
@@ -45,13 +46,16 @@ function isLeftRibbonState(value: unknown): value is LeftRibbonState {
 }
 
 export default class OmuxPlugin extends Plugin {
-  state: OmuxData = { version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() };
+  private readonly documentStore = new DocumentStore({ version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() });
+  private coordinator!: OperationCoordinator;
   initialized = false;
   private prefetchedDataLoad: Promise<DataStoreLoadResult> | null = null;
   private dataStore!: DataStore;
   private persistenceBlocked = false;
-  workspaces!: WorkspaceManager;
-  sidebars!: SidebarManager;
+  workspaces!: WorkspaceController;
+  sidebars!: SidebarController;
+  get state(): OmuxData { return this.documentStore.get(); }
+  set state(next: OmuxData) { this.documentStore.replace(next); }
   private host!: ObsidianHost;
   private statusBar!: StatusBarController;
   private navigationHud!: NavigationHud;
@@ -59,7 +63,6 @@ export default class OmuxPlugin extends Plugin {
   private unhookSidebarToggle: (() => void) | null = null;
   private unhookSidebarOpenTracing: (() => void) | null = null;
   private readyListeners = new Set<() => void>();
-  private readonly documentLane = new OperationLane();
   private commandController!: CommandController;
   private ribbonController!: RibbonController;
 
@@ -105,28 +108,31 @@ export default class OmuxPlugin extends Plugin {
        },
     });
     this.dataStore = new DataStore(adapter as StorageAdapter, pluginDir);
+    this.coordinator = new OperationCoordinator(
+      this.documentStore,
+      { save: () => this.persistData() },
+      (message, source, event, details) => reportError(message, source, event, details),
+    );
     this.startDataPrefetch();
     debugLog("lifecycle", "onload", () => ({ platform: Platform.isMobile ? "mobile" : "desktop" }));
     this.navigationHud = new NavigationHud(this.app);
     this.host = new ObsidianHost(this.app);
     const host = this.host;
     this.unhookSidebarOpenTracing = host.hookSidebarOpenTracing();
-    this.workspaces = new WorkspaceManager(
+    this.workspaces = new WorkspaceController(
       host,
-      () => this.state,
-      () => this.persistData(),
+      this.documentStore,
+      this.coordinator,
       () => this.updateStatusBar(),
       (name) => this.statusBar?.setPlanned("workspace", name),
-      this.documentLane,
     );
-    this.sidebars = new SidebarManager(
+    this.sidebars = new SidebarController(
       host,
-      () => this.state,
-      () => this.persistData(),
+      this.documentStore,
+      this.coordinator,
       () => this.updateStatusBar(),
       () => this.initialized,
       (name) => this.statusBar?.setPlanned("sidebar", name),
-      this.documentLane,
     );
     this.statusBar = new StatusBarController(this, {
       openAllPicker: () => this.openAllPicker(),
@@ -222,7 +228,7 @@ export default class OmuxPlugin extends Plugin {
    * Commit point: managers persist; rollback/abort leaves data.json untouched and persistence blocked.
    */
   private initialize(): Promise<void> {
-    return this.documentLane.run(() => this.initializeUnlocked());
+    return this.initializeUnlocked();
   }
 
   private async initializeUnlocked(): Promise<void> {
@@ -274,15 +280,12 @@ export default class OmuxPlugin extends Plugin {
     }
     if (timings) timings.sidebarMs = elapsed(sidebarStart);
     const commitStart = stamp();
-    const commit = this.workspaces.commitInitialize();
-    void commit.then(
-      () => {
-        if (timings) {
-          debugLog("lifecycle", "startup commit complete", () => ({ ms: elapsed(commitStart) }));
-        }
-      },
-      (err) => reportError("Failed to save Omux startup state.", "lifecycle", "startup save failed", { error: String(err) }),
-    );
+    try {
+      await this.workspaces.commitInitialize();
+      if (timings) debugLog("lifecycle", "startup commit complete", () => ({ ms: elapsed(commitStart) }));
+    } catch (err) {
+      reportError("Failed to save Omux startup state.", "lifecycle", "startup save failed", { error: String(err) });
+    }
     const readyStart = stamp();
     this.markReady();
     this.statusBar.setup(this.getMinimalStatusBarEnabled());
@@ -465,17 +468,16 @@ export default class OmuxPlugin extends Plugin {
   }
 
   async setDebugLoggingEnabled(value: boolean): Promise<void> {
-    const previous = this.state.settings;
-    this.state.settings = { ...(this.state.settings ?? {}), debugLogging: value };
-    setDebugLogging(value);
-    try {
-      await this.persistData();
-    } catch (err) {
-      if (previous) this.state.settings = previous;
-      else delete this.state.settings;
-      setDebugLogging(this.getDebugLoggingEnabled());
-      reportError("Failed to save debug logging setting.", "settings", "debug persist failed", { error: String(err) });
-    }
+    await this.coordinator.run({
+      description: "save debug logging setting",
+      source: "settings",
+      failureResult: () => undefined,
+      apply: () => {
+        this.state.settings = { ...(this.state.settings ?? {}), debugLogging: value };
+        setDebugLogging(value);
+      },
+      restore: () => setDebugLogging(this.getDebugLoggingEnabled()),
+    });
   }
 
   getCloseEmptyWorkspacesEnabled(): boolean {
@@ -566,17 +568,14 @@ export default class OmuxPlugin extends Plugin {
   }
 
   private updateSetting(patch: Partial<OmuxSettings>): Promise<void> {
-    return this.documentLane.run(async () => {
-      const previous = this.state.settings;
-      this.state.settings = { ...(this.state.settings ?? {}), ...patch };
-      try {
-        await this.persistData();
-      } catch (err) {
-        if (previous) this.state.settings = previous;
-        else delete this.state.settings;
-        reportError("Failed to save Omux setting.", "settings", "setting persist failed", { error: String(err) });
-      }
-    });
+    return this.coordinator.run({
+      description: "save Omux setting",
+      source: "settings",
+      failureResult: () => undefined,
+      apply: () => {
+        this.state.settings = { ...(this.state.settings ?? {}), ...patch };
+      },
+    }).then(() => undefined);
   }
 
   resetPluginState(): void {
@@ -590,7 +589,7 @@ export default class OmuxPlugin extends Plugin {
   }
 
   private performResetPluginState(): Promise<void> {
-    return this.documentLane.run(() => this.performResetUnlocked());
+    return this.performResetUnlocked();
   }
 
   private async performResetUnlocked(): Promise<void> {
@@ -601,31 +600,36 @@ export default class OmuxPlugin extends Plugin {
       reportError("Could not back up Omux data; reset cancelled.", "lifecycle", "reset backup failed", { error: String(err) });
       return;
     }
-    const previous = this.state;
-    this.state = { version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() };
-    setDebugLogging(false);
-    try {
-      await this.persistData();
-    } catch (err) {
-      this.state = previous;
-      setDebugLogging(this.getDebugLoggingEnabled());
-      reportError("Failed to save reset Omux data.", "lifecycle", "reset save failed", { error: String(err) });
-      return;
-    }
+    const resetSaved = await this.coordinator.run({
+      description: "reset Omux state",
+      source: "lifecycle",
+      failureResult: () => false,
+      apply: () => {
+        this.state = { version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() };
+        setDebugLogging(false);
+        return true;
+      },
+      restore: () => setDebugLogging(this.getDebugLoggingEnabled()),
+    });
+    if (!resetSaved) return;
+    let rebuilt = true;
     try {
       await this.workspaces.initialize({ fresh: true });
     } catch (err) {
+      rebuilt = false;
       reportError("Failed to initialize workspaces after reset.", "lifecycle", "reset workspace initialize failed", { error: String(err) });
     }
     try {
       await this.sidebars.initialize({ fresh: true });
     } catch (err) {
+      rebuilt = false;
       reportError("Failed to initialize sidebar presets after reset.", "lifecycle", "reset sidebar initialize failed", { error: String(err) });
     }
     this.commandController?.sync();
     this.ribbonController?.sync();
     this.updateStatusBar();
-    new Notice("Omux state was reset from the current layout.");
+    if (rebuilt) new Notice("Omux state was reset from the current layout.");
+    else new Notice("Omux reset incomplete; see the error report.");
   }
 
   getErrorBundle(): string {
