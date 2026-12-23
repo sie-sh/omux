@@ -8,7 +8,7 @@
 
 ## Read first
 
-1. `docs/architecture/development.md`, `docs/architecture/overview.md`, `docs/architecture/interop.md`, `docs/rewrite/spec.md` (fallback; note stale/conflicting lines).
+1. `docs/architecture/development.md`, `docs/architecture/overview.md`, `docs/architecture/interop.md`, `docs/sprint/refactor2/rewrite/spec.md` (fallback; note stale/conflicting lines).
 2. Existing tests: `tests/e2e/harness.mjs`, `tests/e2e/run.mjs`, `tests/e2e/suites/core.mjs`, `tests/e2e/suites/startup.mjs`, `tests/unit/*.test.ts`.
 3. Current source for target APIs: `src/main.ts`, `src/features/workspace-manager.ts`, `src/features/sidebar-manager.ts`, `src/host/obsidian-host.ts`, `src/host/interop.ts`, `src/core/migration.ts`, `src/core/utils.ts`.
 

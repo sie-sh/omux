@@ -20,9 +20,9 @@ This sprint removes whole classes of state, persistence, apply, and UI-lifecycle
 1. The lane's own spec in this directory.
 2. Current tests and runtime behavior not intentionally changed by the spec.
 3. Current source code.
-4. Local docs as fallback reference: `docs/architecture/development.md`, `docs/architecture/overview.md`, `docs/architecture/interop.md`, `docs/architecture/reconciler.md`, `docs/product/*.md`, `docs/rewrite/spec.md`, `docs/research/obsidian-api-support.md`.
+4. Local docs as fallback reference: `docs/architecture/development.md`, `docs/architecture/overview.md`, `docs/architecture/interop.md`, `docs/architecture/reconciler.md`, `docs/product/*.md`, `docs/sprint/refactor2/rewrite/spec.md`, `docs/research/obsidian-api-support.md`, `docs/sprint/refactor2/architecture.md`.
 
-Some docs are stale or contradictory (for example `docs/rewrite/spec.md` conflicts on sidebar leaf preservation and docs reference removed module folders). Report discrepancies; do not rewrite docs in a code lane.
+Some docs are stale or contradictory (for example `docs/sprint/refactor2/rewrite/spec.md` conflicts on sidebar leaf preservation and docs reference removed module folders). Report discrepancies; do not rewrite docs in a code lane.
 
 ## Lane map (initial wave)
 
