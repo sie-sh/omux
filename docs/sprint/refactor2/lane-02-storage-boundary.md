@@ -10,7 +10,7 @@
 
 1. `docs/sprint/refactor2/rewrite/spec.md` sections Initialization and recovery, Persistence, Native Obsidian workspaces file.
 2. `docs/architecture/overview.md` and `docs/architecture/development.md`; `docs/research/obsidian-api-support.md`.
-3. Current code: `src/main.ts` (`backupDataFile`, `backupCorruptData`, `startDataPrefetch`, `initialize`, `performResetPluginState`), `src/core/migration.ts`, `src/core/workspaces.ts`, `src/core/sidebars.ts`, `src/core/tree.ts` (`serializeWorkspaceTree`), `src/host/obsidian-host.ts` native read/write area, `src/types.ts`.
+3. Current code: `src/main.ts` (`backupDataFile`, `backupCorruptData`, `startDataPrefetch`, `initialize`, `performResetPluginState`), `src/core/migration.ts`, `src/core/workspaces.ts`, `src/core/sidebars.ts`, `src/core/tree.ts` (`serializeWorkspaceTree`), `src/host/obsidian-host.ts` native read/write area, `src/base/data.ts`.
 
 Local docs are fallback; this spec wins where docs are stale.
 

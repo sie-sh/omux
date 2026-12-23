@@ -4,7 +4,7 @@ This document records module boundaries and design decisions that are not obviou
 
 ## Shared tree model
 
-Workspaces and sidebar presets use the normalized `split` / `tabs` / `leaf` tree in `src/types.ts` and `src/core/tree.ts`.
+Workspaces and sidebar presets use the normalized `split` / `tabs` / `leaf` tree in `src/base/tree.ts` and `src/core/tree.ts`.
 
 - A `leaf` carries a stable `id`, `viewType`, optional Obsidian `viewState`, and `pinned`.
 - A `tabs` node carries ordered leaf children, `currentTab`, optional `stacked`, and optional flex `dimension`.

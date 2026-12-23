@@ -55,7 +55,7 @@ Wave 2 (workspace/sidebar domain/host/controller slices) gets specs after the or
 
 Unless a lane spec explicitly grants a file, lanes must not edit:
 
-- `src/state/**`, shared schema/types (`src/types.ts`), `src/main.ts`;
+- `src/state/**`, shared schema/types (`src/base/**`), `src/main.ts`;
 - `src/features/workspace-manager.ts` / `workspace-controller.ts`, `src/features/sidebar-manager.ts` / `sidebar-controller.ts`;
 - host adapters/controllers (`src/host/obsidian-host.ts`, `src/host/adapter.ts`, `workspace-host.ts`, `sidebar-host.ts`, `hooks.ts`);
 - `src/core/migration.ts`, `src/support/fixtures.mjs`, and benchmark/research files under `tests/bench/workspace-switch/`.
