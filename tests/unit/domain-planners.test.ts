@@ -152,7 +152,8 @@ describe("sidebar initialization planner", () => {
 describe("workspace tab move planners", () => {
   test("cross-workspace tab move plans source cleanup and live target", () => {
     const before = doc();
-    const leafId = firstLeafId(before.workspaces!.items.one.surfaces.main.root)!;
+    const item = before.workspaces!.items.one!;
+    const leafId = firstLeafId(item.surfaces.main.root)!;
     const plan = planMoveTabWorkspace(before, "one", leafId, "two", null, "after", true)!;
     expect(plan.movedLeafId).toBe(leafId);
     expect(plan.sourceEmpty).toBe(true);
@@ -162,8 +163,8 @@ describe("workspace tab move planners", () => {
 
   test("current-tab move planner switches active workspace when source empties", () => {
     const before = doc();
-    const leafId = firstLeafId(before.workspaces!.items.one.surfaces.main.root)!;
-    const item = before.workspaces!.items.one;
+    const item = before.workspaces!.items.one!;
+    const leafId = firstLeafId(item.surfaces.main.root)!;
     const plan = planMoveCurrentTabWorkspace(before, "two", leafId, true, { name: "one", item })!;
     expect(before.workspaces?.active).toBe("one");
     expect(plan.document.workspaces?.active).toBe("two");
@@ -176,7 +177,7 @@ describe("workspace close-tab planner", () => {
   test("returns null for an unknown leaf and closes empty active workspace when enabled", () => {
     const before = doc();
     expect(planCloseTabWorkspace(before, "one", "missing", true)).toBeNull();
-    const leafId = firstLeafId(before.workspaces!.items.one.surfaces.main.root)!;
+    const leafId = firstLeafId(before.workspaces!.items.one!.surfaces.main.root)!;
     const closed = planCloseTabWorkspace(before, "one", leafId, true);
     expect(closed?.live?.activeName).toBe("two");
   });
