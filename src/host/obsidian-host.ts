@@ -48,9 +48,11 @@ import { beginSwitchMotionGuards, type SwitchMotionGuard } from "./switch-motion
 import { WorkspaceInterop } from "./interop";
 import {
   activateLeaf,
+  applySidedockWidth,
   collectLiveLeaves,
   createLeafInTabs,
   reconcileTree,
+  type LiveNodeLike,
 } from "./reconcile";
 import { debugLog, logger, logError } from "../logging";
 
@@ -812,6 +814,95 @@ export class ObsidianHost {
     live.recomputeChildrenDimensions?.();
   }
 
+  /**
+   * Maps target sidebar leaf IDs onto live leaves by stable ID first, then view-type
+   * occurrence, so unchanged panes can stay mounted across preset switches.
+   */
+  private bindSidebarLeavesByOccurrence(target: SidebarPreset, currentBindings: SidebarBindings): SidebarBindings {
+    const ws = this.ws;
+    const bindings: SidebarBindings = { left: new Map(), right: new Map() };
+    for (const side of ["left", "right"] as const) {
+      const split = side === "left" ? ws.leftSplit : ws.rightSplit;
+      const liveLeaves = collectLiveLeaves(split);
+      const liveSet = new Set(liveLeaves);
+      const used = new Set<WorkspaceLeaf>();
+      const targetLeaves = collectLeaves(target.surfaces[side].root);
+      for (const targetLeaf of targetLeaves) {
+        const exact = currentBindings[side].get(targetLeaf.id);
+        if (!exact || !liveSet.has(exact) || used.has(exact)) continue;
+        if (leafViewTypeFromLive(exact) !== targetLeaf.viewType) continue;
+        bindings[side].set(targetLeaf.id, exact);
+        used.add(exact);
+      }
+      const queues = new Map<string, WorkspaceLeaf[]>();
+      for (const leaf of liveLeaves) {
+        if (used.has(leaf)) continue;
+        const type = leafViewTypeFromLive(leaf);
+        const queue = queues.get(type) ?? [];
+        queue.push(leaf);
+        queues.set(type, queue);
+      }
+      for (const targetLeaf of targetLeaves) {
+        if (bindings[side].has(targetLeaf.id)) continue;
+        const match = queues.get(targetLeaf.viewType)?.shift();
+        if (!match) continue;
+        bindings[side].set(targetLeaf.id, match);
+        used.add(match);
+      }
+      for (const leaf of liveLeaves) {
+        if (used.has(leaf)) continue;
+        bindings[side].set(randomId(), leaf);
+        used.add(leaf);
+      }
+    }
+    return bindings;
+  }
+
+  /** Checks whether a live sidebar side already matches the desired tree and matched leaves. */
+  private sidebarTreeMatches(
+    desired: TreeNode,
+    live: unknown,
+    matched: Map<TreeLeafNode, WorkspaceLeaf>,
+  ): boolean {
+    const node = live as {
+      type?: string;
+      children?: unknown[];
+      currentTab?: number;
+      isStacked?: boolean;
+      stacked?: boolean;
+      direction?: string;
+      dimension?: number | null;
+    } | null;
+    if (isLeaf(desired)) {
+      if (!node || Array.isArray(node.children)) return false;
+      if (matched.get(desired) !== (live as WorkspaceLeaf)) return false;
+      return leafViewTypeFromLive(live as WorkspaceLeaf) === desired.viewType;
+    }
+    if (!node || !Array.isArray(node.children)) return false;
+    if (isTabs(desired)) {
+      if (node.type !== "tabs" || desired.children.length !== node.children.length) return false;
+      const desiredCurrent = Math.max(0, Math.min(desired.children.length - 1, desired.currentTab ?? 0));
+      const liveCurrent = Math.max(0, Math.min(node.children.length - 1, typeof node.currentTab === "number" ? node.currentTab : 0));
+      if (desiredCurrent !== liveCurrent) return false;
+      const liveStacked = !!(node.isStacked !== undefined ? node.isStacked : node.stacked);
+      if ((desired.stacked === true) !== liveStacked) return false;
+      if (typeof desired.dimension === "number") {
+        if (typeof node.dimension !== "number" || Math.abs(node.dimension - desired.dimension) >= 0.01) return false;
+      }
+      return desired.children.every((child, index) =>
+        this.sidebarTreeMatches(child, node.children![index], matched),
+      );
+    }
+    if (node.type !== "split" || desired.children.length !== node.children.length) return false;
+    if ((desired.direction ?? "horizontal") !== node.direction) return false;
+    if (typeof desired.dimension === "number") {
+      if (typeof node.dimension !== "number" || Math.abs(node.dimension - desired.dimension) >= 0.01) return false;
+    }
+    return desired.children.every((child, index) =>
+      this.sidebarTreeMatches(child, node.children![index], matched),
+    );
+  }
+
   /** Applies both sidebar surfaces with transition suppression; callers own rollback and persistence. */
   async applySidebarPreset(
     preset: SidebarPreset,
@@ -844,12 +935,15 @@ export class ObsidianHost {
     const elapsed = (since: number): number => Math.round((performance.now() - since) * 100) / 100;
     const applyStartedAt = stamp();
     const ws = this.ws;
+    const mobile = isMobileDrawer(ws.leftSplit) || isMobileDrawer(ws.rightSplit);
     const target = canonicalizeSidebarPreset(preset);
+    const sourceBindings = mobile ? currentBindings : this.bindSidebarLeavesByOccurrence(target, currentBindings);
     const failed = new Set<string>();
     const nextBindings: SidebarBindings = { left: new Map(), right: new Map() };
     const oldActive = ws.activeLeaf;
     const oldActiveRoot = oldActive?.getRoot?.();
     const oldActiveMain = !!oldActive && oldActiveRoot === ws.rootSplit;
+    let layoutChanged = false;
     // 1. Reconcile each side, skipping a failed view creator and retrying the rest of the tree.
     for (const side of ["left", "right"] as const) {
       const sideStartedAt = stamp();
@@ -862,7 +956,7 @@ export class ObsidianHost {
       const liveLeaves = collectLiveLeaves(sideRoot);
       const liveSet = new Set(liveLeaves);
       const sideBindings = new Map<string, WorkspaceLeaf>();
-      for (const [id, leaf] of currentBindings[side]) {
+      for (const [id, leaf] of sourceBindings[side]) {
         if (!liveSet.has(leaf)) continue;
         sideBindings.set(id, leaf);
       }
@@ -879,50 +973,55 @@ export class ObsidianHost {
         }
         matched.set(desired, bound);
       }
+      const structural = !mobile && this.sidebarTreeMatches(desiredRoot, sideRoot, matched);
       if (timings) {
         timings[`${side}PrepareMs`] = elapsed(sideStartedAt);
         timings[`${side}LiveLeaves`] = liveLeaves.length;
         timings[`${side}DesiredLeaves`] = desiredLeaves.length;
+        timings[`${side}StructuralMatch`] = structural ? 1 : 0;
       }
       const reconcileStartedAt = stamp();
-      for (let attempt = 0; ; attempt += 1) {
-        let failedType: string | null = null;
-        const createLeaf = async (tabs: unknown, index: number, desired: TreeLeafNode) => {
+      if (!structural) {
+        layoutChanged = true;
+        for (let attempt = 0; ; attempt += 1) {
+          let failedType: string | null = null;
+          const createLeaf = async (tabs: unknown, index: number, desired: TreeLeafNode) => {
+            try {
+              return await this.createSidebarLeaf(sideRoot, desired, tabs, index);
+            } catch (err) {
+              failedType = desired.viewType;
+              throw err;
+            }
+          };
           try {
-            return await this.createSidebarLeaf(sideRoot, desired, tabs, index);
+            if (isMobileDrawer(sideRoot)) {
+              await this.applyMobileDrawerSide(sideRoot, desiredRoot, matched, createLeaf);
+            } else {
+              await reconcileTree({
+                workspace: ws,
+                root: sideRoot,
+                desiredRoot,
+                matchedLeaves: matched,
+                createLeaf,
+                applyDimensions: true,
+                sidedockWidth: surface.width,
+                requestResize: false,
+              });
+            }
+            break;
           } catch (err) {
-            failedType = desired.viewType;
-            throw err;
+            if (!failedType || attempt >= desiredLeaves.length) throw err;
+            failed.add(failedType);
+            const omittedType = failedType;
+            for (const leaf of collectLeaves(desiredRoot)) {
+              if (leaf.viewType === omittedType) matched.delete(leaf);
+            }
+            const next = omitViewType(desiredRoot, omittedType);
+            desiredRoot = next && isSplit(next)
+              ? next
+              : { type: "split", direction: surface.root.direction, children: next && isTabs(next) ? [next] : [] };
+            desiredLeaves = collectLeaves(desiredRoot);
           }
-        };
-        try {
-          if (isMobileDrawer(sideRoot)) {
-            await this.applyMobileDrawerSide(sideRoot, desiredRoot, matched, createLeaf);
-          } else {
-            await reconcileTree({
-              workspace: ws,
-              root: sideRoot,
-              desiredRoot,
-              matchedLeaves: matched,
-              createLeaf,
-              applyDimensions: true,
-              sidedockWidth: surface.width,
-              requestResize: false,
-            });
-          }
-          break;
-        } catch (err) {
-          if (!failedType || attempt >= desiredLeaves.length) throw err;
-          failed.add(failedType);
-          const omittedType = failedType;
-          for (const leaf of collectLeaves(desiredRoot)) {
-            if (leaf.viewType === omittedType) matched.delete(leaf);
-          }
-          const next = omitViewType(desiredRoot, omittedType);
-          desiredRoot = next && isSplit(next)
-            ? next
-            : { type: "split", direction: surface.root.direction, children: next && isTabs(next) ? [next] : [] };
-          desiredLeaves = collectLeaves(desiredRoot);
         }
       }
       if (timings) timings[`${side}ReconcileMs`] = elapsed(reconcileStartedAt);
@@ -944,8 +1043,20 @@ export class ObsidianHost {
       }
       nextBindings[side] = sideBindings;
       if (typeof surface.open === "boolean") {
-        if (surface.open && sideRoot.collapsed) sideRoot.expand();
-        else if (!surface.open && !sideRoot.collapsed) sideRoot.collapse();
+        if (surface.open && sideRoot.collapsed) {
+          sideRoot.expand();
+          layoutChanged = true;
+        } else if (!surface.open && !sideRoot.collapsed) {
+          sideRoot.collapse();
+          layoutChanged = true;
+        }
+      }
+      if (structural && typeof surface.width === "number") {
+        const splitState = sideRoot as unknown as { size?: number };
+        if (typeof splitState.size !== "number" || Math.abs(splitState.size - surface.width) >= 0.5) {
+          applySidedockWidth(sideRoot as unknown as LiveNodeLike, surface.width, "root split");
+          layoutChanged = true;
+        }
       }
       if (timings) {
         timings[`${side}PostMs`] = elapsed(postStartedAt);
@@ -1010,13 +1121,15 @@ export class ObsidianHost {
       }
     }
     if (timings) timings.verifyMs = elapsed(verifyStartedAt);
-    const resizeStartedAt = stamp();
-    this.interop.requestResize();
-    if (timings) timings.resizeMs = elapsed(resizeStartedAt);
-    const saveStartedAt = stamp();
-    await this.saveNativeLayout();
+    if (layoutChanged) {
+      const resizeStartedAt = stamp();
+      this.interop.requestResize();
+      if (timings) timings.resizeMs = elapsed(resizeStartedAt);
+      const saveStartedAt = stamp();
+      await this.saveNativeLayout();
+      if (timings) timings.saveNativeLayoutMs = elapsed(saveStartedAt);
+    }
     if (timings) {
-      timings.saveNativeLayoutMs = elapsed(saveStartedAt);
       timings.totalMs = elapsed(applyStartedAt);
       debugLog("sidebar-host", "apply timings", () => ({ ...timings }));
     }

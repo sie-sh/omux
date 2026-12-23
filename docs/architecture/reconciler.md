@@ -21,7 +21,8 @@ The reconciler is shared by workspace and sidebar appliers. It is split by respo
 - **Sidedock width is explicit.** Width is not a tree property. The applier passes `sidedockWidth` from the side wrapper; the reconciler calls `setSize` only when provided.
 - **DOM order matches the model.** `syncChildDomOrder`, `reorderTabLeaves`, and `reorderChildContainers` repair live `children` and container DOM order instead of assuming model order is visible.
 - **Stacked-tab cleanup.** Obsidian's stacked-tab update can leave stale headers in the header strip. `cleanupStaleTabHeaders` removes headers not belonging to current children.
-- **Motion stays with the host.** Selection and `setStacked` may trigger their own scroll/geometry work; `reconcileTree` does not suppress motion itself. Workspace apply wraps the reconcile in `beginSwitchMotionGuards` and calls `finalize()` once before verification; sidebar apply disables per-side resize and the host requests one resize after both sides.
+- **Skip unchanged tabs work.** When a tabs group's child order, `currentTab`, and stacked state did not change, tab recompute and header cleanup are skipped. Deferred loading calls `loadIfDeferred()` only for selected leaves that report `isDeferred`.
+- **Motion stays with the host.** Selection and `setStacked` may trigger their own scroll/geometry work; `reconcileTree` does not suppress motion itself. Workspace apply wraps the reconcile in `beginSwitchMotionGuards` and calls `finalize()` once before verification; sidebar apply disables per-side resize and the host requests one resize and saves the native layout only when a side changed.
 - **No silent model-only success.** Missing required methods throw a logged apply failure instead of updating only the in-memory model.
 
 ## Focus and open-state ordering

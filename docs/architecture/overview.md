@@ -12,7 +12,7 @@ Workspaces and sidebar presets use the normalized `split` / `tabs` / `leaf` tree
 
 The tree is the persisted model. Obsidian's live workspace tree is an execution target, not the source of truth. Host adapters translate between the two.
 
-Workspace leaves keep stable IDs and full `viewState` across captures. Sidebar preset leaves keep stable IDs and `viewType` only (placement, not plugin view state). When a target preset uses a different leaf ID for a pane, `SidebarRuntime.bindLiveToTarget` maps it onto a live leaf by view-type occurrence; the host then matches bound leaves by stable ID. Session pane state is cached by stable leaf ID, including for sidebar panes. Tree editing helpers (`src/core/workspaces.ts`, `src/core/sidebars.ts`) stay pure and synchronous.
+Workspace leaves keep stable IDs and full `viewState` across captures. Sidebar preset leaves keep stable IDs and `viewType` only (placement, not plugin view state). When a target preset uses a different leaf ID for a pane, sidebar apply binds target IDs onto live leaves by stable ID first, then view-type occurrence; the host then matches bound leaves by stable ID. Session pane state is cached by stable leaf ID, including for sidebar panes. Tree editing helpers (`src/core/workspaces.ts`, `src/core/sidebars.ts`) stay pure and synchronous.
 
 ## Operation ownership
 
@@ -67,9 +67,9 @@ Current migration covers: settings defaults and `autoSelectSidebarWithPane` -> `
 
 - **Versioned preset schema.** `SidebarPreset` stores `left` and `right` `SurfaceLayout` values (root tree, optional `open`, optional `width`, active leaf id). Sidedock width belongs to the side; flex `dimension` belongs to tree containers.
 - **Capture policy.** Capture may strip dimensions/open state according to sidebar settings; apply verification ignores missing optional fields where policy allows.
-- **Stable leaf identity.** Preset leaves persist stable IDs and view type only (no plugin `viewState`). `SidebarRuntime.bindLiveToTarget` maps target IDs onto live leaves by view-type occurrence when they differ; host apply matches bound leaves by stable ID.
+- **Stable leaf identity.** Preset leaves persist stable IDs and view type only (no plugin `viewState`). `ObsidianHost.bindSidebarLeavesByOccurrence` maps target IDs onto live leaves by stable ID first, then view-type occurrence; host apply matches bound leaves by stable ID. The mobile drawer keeps the existing binding path.
 - **Session pane cache.** `LeafCache` is keyed by stable leaf ID and lives only in `SidebarRuntime`; it stores ephemeral/cursor state, DOM scroll snapshots, native leaf history, and file-explorer expansion/scroll. It is restored onto matched or moved pane leaves without entering `data.json`.
-- **Host apply.** `applySidebarPreset` reconciles both surfaces in place (including the mobile drawer), skips and reports a view type whose creator fails while retrying the rest of the tree, restores focus/cache/history, and verifies represented leaves, no extras, and open state before returning. Sidebar application saves the native layout after verification.
+- **Host apply.** `applySidebarPreset` compares each canonical side tree against its matched live leaves. Unchanged sides skip `reconcileTree`; changed sides reconcile in place (including the mobile drawer), skip and report a view type whose creator fails while retrying the rest of the tree, restore focus/cache/history, and verify represented leaves, no extras, and open state before returning. Resize requests and native layout saves run only when structure, open state, or width changed.
 - **Startup failure safety.** A failed startup preset apply restores the current live layout but never rewrites the saved preset with the fallback layout; the live/saved mismatch is left for a later successful selection.
 
 ## Workspace model

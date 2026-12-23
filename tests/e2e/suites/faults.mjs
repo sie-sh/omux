@@ -190,20 +190,23 @@ async function sidebarOnePaneFailure(ctx) {
       });
       return out;
     };
-    // 1. Build a target preset with two valid panes and one failing outline pane.
+    // 1. Build a target preset with two valid panes and one failing pane of a type not live yet.
     const original = p.sidebars.activePresetName;
     const target = "omux-fault-sidebar-target";
+    const liveBefore = new Set(sidebarTypes());
+    const failingType = ["outline", "tag", "all-properties", "backlink", "outgoing-link", "localgraph"]
+      .find((type) => !liveBefore.has(type)) ?? "tag";
     if (p.sidebars.presetNames.includes(target)) await p.sidebars.delete(target);
     const created = await p.sidebars.create(target);
     await p.sidebars.addPane("left", "search");
-    await p.sidebars.addPane("left", "outline");
+    await p.sidebars.addPane("left", failingType);
     await p.sidebars.addPane("right", "bookmarks");
     await p.sidebars.select(original);
     await wait(150);
     const savedBefore = JSON.parse(await adapter.read(dataPath));
     const targetBefore = JSON.stringify(p.state.sidebars?.presets?.[target]);
     const savedTargetBefore = JSON.stringify(savedBefore.sidebars?.presets?.[target]);
-    // 2. Apply the target with one outline view failure; restore the prototype in finally.
+    // 2. Apply the target with one failing pane view failure; restore the prototype in finally.
     const anyLeaf = app.workspace.getLeaf(false);
     let proto = Object.getPrototypeOf(anyLeaf);
     while (proto && !Object.prototype.hasOwnProperty.call(proto, "setViewState")) proto = Object.getPrototypeOf(proto);
@@ -211,9 +214,9 @@ async function sidebarOnePaneFailure(ctx) {
     const originalSet = proto.setViewState;
     let failArmed = true;
     proto.setViewState = async function (state, ...rest) {
-      if (failArmed && state?.type === "outline") {
+      if (failArmed && state?.type === failingType) {
         failArmed = false;
-        throw new Error("injected outline view failure");
+        throw new Error("injected sidebar pane failure");
       }
       return originalSet.apply(this, [state, ...rest]);
     };
@@ -246,7 +249,8 @@ async function sidebarOnePaneFailure(ctx) {
       targetSavedAfter: JSON.stringify(savedAfter.sidebars?.presets?.[target]),
       targetBefore,
       savedTargetBefore,
-      reportedOutline: reportText.includes("outline"),
+      failingType,
+      reportedFailing: reportText.includes(failingType),
       errors: entryList.map((entry) => ({ scope: entry.scope, event: entry.event })),
       notices,
     };
@@ -265,8 +269,8 @@ async function sidebarOnePaneFailure(ctx) {
   assert.equal(result.activeAfter, result.target, "target preset must become active");
   assert.ok(result.liveTypesAfter.includes("search"), `live sidebar types: ${JSON.stringify(result.liveTypesAfter)}`);
   assert.ok(result.liveTypesAfter.includes("bookmarks"), `live sidebar types: ${JSON.stringify(result.liveTypesAfter)}`);
-  assert.ok(!result.liveTypesAfter.includes("outline"), "failing pane should be skipped");
-  assert.equal(result.reportedOutline, true, "failing pane type must be reported");
+  assert.ok(!result.liveTypesAfter.includes(result.failingType), "failing pane should be skipped");
+  assert.equal(result.reportedFailing, true, "failing pane type must be reported");
   assert.equal(result.targetMemoryAfter, result.targetBefore, "target preset configuration must stay unchanged");
   assert.equal(result.targetSavedAfter, result.savedTargetBefore, "saved target preset configuration must stay unchanged");
 }

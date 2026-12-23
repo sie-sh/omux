@@ -7,12 +7,11 @@ import esbuild from "esbuild";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "../../../..");
 const HOST_PATH = path.join(ROOT, "src/host/obsidian-host.ts");
-const RECONCILE_APPLY_PATH = path.join(ROOT, "src/host/reconcile/apply.ts");
 
 // Benchmark-only source overlay. It injects an explicit strategy entrypoint into
-// ObsidianHost and adds a `minimal` guard to reconcileTree; production source is
-// never edited. Baseline code paths remain unchanged unless the benchmark method
-// calls host.__omuxBenchSidebarStrategy(strategy, ...).
+// ObsidianHost; production source is never edited. Minimal reconcile guards are now
+// production defaults, so reconcileTree stays unchanged. Baseline code paths remain
+// unchanged unless the benchmark method calls host.__omuxBenchSidebarStrategy(strategy, ...).
 const HOST_ANCHOR = "  getSidebarBindingsEmpty(): SidebarBindings {";
 
 const HOST_INJECTION = `
@@ -374,39 +373,10 @@ function transformHost(source) {
   return source.replace(HOST_ANCHOR, `${HOST_INJECTION}${HOST_ANCHOR}`);
 }
 
-function transformReconcileApply(source) {
-  const replacements = [
-    [
-      "  const applyDimensions = options.applyDimensions !== false;",
-      "  const applyDimensions = options.applyDimensions !== false;\n  const minimalPlan = (options as { minimal?: boolean }).minimal === true;",
-    ],
-    [
-      "  for (const tabsPlan of plans.tabs) {\n    const tabs = tabsPlan.live;\n    if (!tabs) continue;\n    const desiredActual: WorkspaceLeaf[] = [];",
-      "  for (const tabsPlan of plans.tabs) {\n    const tabs = tabsPlan.live;\n    if (!tabs) continue;\n    const tabChildrenBefore = Array.isArray(tabs.children) ? tabs.children.slice() : [];\n    const tabCurrentBefore = tabs.currentTab;\n    const tabStackedBefore = tabs.isStacked === true;\n    const desiredActual: WorkspaceLeaf[] = [];",
-    ],
-    [
-      "    // Selection and setStacked already request their own scroll; the motion guard\n    // converts those smooth calls to instant and finalizes geometry once.\n    if (typeof tabs.recomputeChildrenDimensions === \"function\") tabs.recomputeChildrenDimensions();\n    else tabs.updateTabDisplay?.();\n    cleanupStaleTabHeaders(tabs, desiredActual);",
-      "    // Selection and setStacked already request their own scroll; the motion guard\n    // converts those smooth calls to instant and finalizes geometry once.\n    const tabOrderChanged = tabChildrenBefore.length !== desiredActual.length ||\n      desiredActual.some((leaf, index) => tabChildrenBefore[index] !== (leaf as unknown as LiveNodeLike));\n    const tabSelectionChanged = tabCurrentBefore !== desiredCurrent || tabs.currentTab !== desiredCurrent;\n    const tabStackedChanged = tabStackedBefore !== (tabs.isStacked === true);\n    if (!minimalPlan || tabOrderChanged || tabSelectionChanged || tabStackedChanged) {\n      if (typeof tabs.recomputeChildrenDimensions === \"function\") tabs.recomputeChildrenDimensions();\n      else tabs.updateTabDisplay?.();\n      cleanupStaleTabHeaders(tabs, desiredActual);\n    }",
-    ],
-    [
-      "      const current = tabs.children[index];\n      if (current && typeof current.loadIfDeferred === \"function\") {\n        loads.push(Promise.resolve(current.loadIfDeferred()).catch((err) => {",
-      "      const current = tabs.children[index];\n      const shouldLoad = !!current && typeof current.loadIfDeferred === \"function\" &&\n        (!minimalPlan || (current as unknown as { isDeferred?: boolean }).isDeferred === true);\n      if (shouldLoad && current) {\n        loads.push(Promise.resolve(current.loadIfDeferred()).catch((err) => {",
-    ],
-  ];
-  let out = source;
-  for (const [from, to] of replacements) {
-    if (!out.includes(from)) {
-      throw new Error(`sidebar experiment overlay: reconcile anchor not found: ${from.slice(0, 60)}`);
-    }
-    out = out.replace(from, to);
-  }
-  return out;
-}
-
 /**
  * Builds a separate benchmark-only bundle from the current src tree, injecting the
- * experimental strategy entrypoint and minimal reconcile guards in memory. Does not
- * modify tracked source or the normal main.js bundle.
+ * experimental strategy entrypoint in memory. Does not modify tracked source or the
+ * normal main.js bundle.
  */
 export async function buildExperimentalMain(outPath) {
   const experimentalPlugin = {
@@ -415,10 +385,6 @@ export async function buildExperimentalMain(outPath) {
       build.onLoad({ filter: /src\/host\/obsidian-host\.ts$/ }, async (args) => {
         const source = await fs.promises.readFile(args.path, "utf8");
         return { contents: transformHost(source), loader: "ts" };
-      });
-      build.onLoad({ filter: /src\/host\/reconcile\/apply\.ts$/ }, async (args) => {
-        const source = await fs.promises.readFile(args.path, "utf8");
-        return { contents: transformReconcileApply(source), loader: "ts" };
       });
     },
   };

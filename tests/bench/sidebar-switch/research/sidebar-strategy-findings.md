@@ -7,6 +7,12 @@ No production source was modified in the worktree; candidate code lives in
 `tests/bench/sidebar-switch/experiments/experimental-strategies.mjs` and is bundled into a
 temporary benchmark-only `main.js` by the runner (baseline always runs the normal build).
 
+> **Implementation status:** recommendations 1–3 are now production defaults in
+> `src/host/obsidian-host.ts` and `src/host/reconcile/apply.ts`. Re-measured production
+> baseline: standard apply median 25.2 ms with 27/7/7 leaf reuse and no-op step 0.8 ms
+> (0 resize/save); stress apply median 24.9 ms with pane restoration passing. The tables
+> below are the pre-implementation comparison that drove the change.
+
 ## Recommendation
 
 **Bake occurrence-based live-leaf reuse and the per-side structural no-op fast path into the

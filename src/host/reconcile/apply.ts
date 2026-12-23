@@ -87,6 +87,9 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
   for (const tabsPlan of plans.tabs) {
     const tabs = tabsPlan.live;
     if (!tabs) continue;
+    const tabChildrenBefore = Array.isArray(tabs.children) ? tabs.children.slice() : [];
+    const tabCurrentBefore = tabs.currentTab;
+    const tabStackedBefore = tabs.isStacked === true;
     const desiredActual: WorkspaceLeaf[] = [];
     for (const entry of tabsPlan.leaves) {
       let leaf = matched.get(entry.desired);
@@ -146,9 +149,15 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
     }
     // Selection and setStacked already request their own scroll; the motion guard
     // converts those smooth calls to instant and finalizes geometry once.
-    if (typeof tabs.recomputeChildrenDimensions === "function") tabs.recomputeChildrenDimensions();
-    else tabs.updateTabDisplay?.();
-    cleanupStaleTabHeaders(tabs, desiredActual);
+    const tabOrderChanged = tabChildrenBefore.length !== desiredActual.length ||
+      desiredActual.some((leaf, index) => tabChildrenBefore[index] !== (leaf as unknown as LiveNodeLike));
+    const tabSelectionChanged = tabCurrentBefore !== desiredCurrent || tabs.currentTab !== desiredCurrent;
+    const tabStackedChanged = tabStackedBefore !== (tabs.isStacked === true);
+    if (tabOrderChanged || tabSelectionChanged || tabStackedChanged) {
+      if (typeof tabs.recomputeChildrenDimensions === "function") tabs.recomputeChildrenDimensions();
+      else tabs.updateTabDisplay?.();
+      cleanupStaleTabHeaders(tabs, desiredActual);
+    }
   }
 
   // 3. Close unmatched live leaves and remove unused containers.
@@ -216,7 +225,8 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
       if (!tabs || !Array.isArray(tabs.children) || tabs.children.length === 0) continue;
       const index = Math.max(0, Math.min(tabs.children.length - 1, tabs.currentTab ?? 0));
       const current = tabs.children[index];
-      if (current && typeof current.loadIfDeferred === "function") {
+      if (current && typeof current.loadIfDeferred === "function" &&
+        (current as unknown as { isDeferred?: boolean }).isDeferred === true) {
         loads.push(Promise.resolve(current.loadIfDeferred()).catch((err) => {
           debugLog("reconcile", "deferred leaf load failed", () => ({ error: String(err) }));
         }));

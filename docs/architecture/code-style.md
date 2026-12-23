@@ -27,7 +27,7 @@ Do not restate the signature, narrate each line, or explain obvious mechanics. A
 In a long orchestration function, mark the meaningful phases with short numbered comments. Use the shared vocabulary: **capture**, **plan/reconcile**, **apply**, **restore cache/history**, **activate/focus**, **verify**, **commit**, **persist/mirror**, **settle/rollback**.
 
 ```ts
-// 1. Match desired leaves by stable identity; never reuse by occurrence or position.
+// 1. Match desired leaves by stable identity first; reuse remaining sidebar leaves by view-type occurrence.
 // 2. Reconcile tabs/splits and create only views with no live match.
 // 3. Restore pane cache/history, activate the target leaf, then verify live state.
 // Commit point: active record/store fields change only after verification.
