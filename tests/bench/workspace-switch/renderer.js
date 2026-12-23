@@ -207,6 +207,658 @@
     try { return 1 + root.querySelectorAll("*").length; } catch { return 0; }
   }
 
+  function documentElementCount() {
+    try { return document.getElementsByTagName("*").length; } catch { return 0; }
+  }
+
+  function viewportSnapshot(ws) {
+    let rootRect = null;
+    try {
+      const rect = mainRootEl(ws)?.getBoundingClientRect?.();
+      if (rect) rootRect = { x: round(rect.x, 1), y: round(rect.y, 1), width: round(rect.width, 1), height: round(rect.height, 1) };
+    } catch {}
+    return {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      devicePixelRatio: window.devicePixelRatio,
+      rootRect,
+    };
+  }
+
+  function readRendererCpuUsage() {
+    try {
+      if (typeof process !== "undefined" && typeof process.cpuUsage === "function") {
+        return process.cpuUsage();
+      }
+    } catch {}
+    return null;
+  }
+
+  function cpuDelta(start, end) {
+    if (!start || !end) return { supported: false };
+    const userUs = (end.user ?? 0) - (start.user ?? 0);
+    const systemUs = (end.system ?? 0) - (start.system ?? 0);
+    const totalUs = userUs + systemUs;
+    return {
+      supported: true,
+      userMs: round(userUs / 1000, 3),
+      systemMs: round(systemUs / 1000, 3),
+      totalMs: round(totalUs / 1000, 3),
+      userUs,
+      systemUs,
+      totalUs,
+    };
+  }
+
+  function collectTabsNodes(root) {
+    const out = [];
+    const walk = (node) => {
+      if (!node || typeof node !== "object") return;
+      if (node.type === "tabs") out.push(node);
+      for (const child of Array.isArray(node.children) ? node.children : []) walk(child);
+    };
+    walk(root);
+    return out;
+  }
+
+  function sidebarRoot(ws, side) {
+    return side === "left" ? ws.leftSplit : side === "right" ? ws.rightSplit : null;
+  }
+
+  function emptyMutationBucket() {
+    return {
+      records: 0,
+      addedElements: 0,
+      removedElements: 0,
+      attributeChanges: 0,
+      characterDataChanges: 0,
+    };
+  }
+
+  function sidebarSideForRecord(ws, record) {
+    const leftRoot = ws.leftSplit?.containerEl ?? null;
+    const rightRoot = ws.rightSplit?.containerEl ?? null;
+    const elementSide = (el) => {
+      if (!el || el.nodeType !== 1) return null;
+      try {
+        if (leftRoot && (el === leftRoot || leftRoot.contains(el))) return "left";
+        if (rightRoot && (el === rightRoot || rightRoot.contains(el))) return "right";
+        const dock = el.closest?.(".workspace-split.mod-sidedock") ?? (el.matches?.(".workspace-split.mod-sidedock") ? el : null);
+        if (dock) {
+          if (dock.classList.contains("mod-left-split") || dock.classList.contains("mod-primary-split")) return "left";
+          if (dock.classList.contains("mod-right-split") || dock.classList.contains("mod-secondary-split")) return "right";
+        }
+      } catch {}
+      return null;
+    };
+    const targetEl = record.target?.nodeType === 1 ? record.target : record.target?.parentElement;
+    const direct = elementSide(targetEl);
+    if (direct) return direct;
+    if (record.type === "childList") {
+      for (const node of [...(record.addedNodes ?? []), ...(record.removedNodes ?? [])]) {
+        const side = elementSide(node);
+        if (side) return side;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Reads one sidebar's live/DOM state into a raw capture (for identity/rect comparison) plus a
+   * serializable summary. Read-only; a missing split returns exists:false without throwing.
+   */
+  function captureSidebarRaw(ws, side) {
+    const split = sidebarRoot(ws, side);
+    if (!split) return { exists: false, side, raw: null, summary: { exists: false, side } };
+    const el = split.containerEl ?? null;
+    const leaves = collectLiveLeaves(split);
+    const leafEls = el ? Array.from(el.querySelectorAll(".workspace-leaf")) : [];
+    const headerEls = el ? Array.from(el.querySelectorAll(".workspace-tab-header")) : [];
+    const tabsNodes = collectTabsNodes(split);
+    const activeHeaderEls = headerEls.filter((header) => header.classList.contains("is-active") || header.classList.contains("mod-active"));
+    const leafInfoList = leaves.map((leaf) => {
+      const info = leafInfo(leaf);
+      const parent = leaf.parent;
+      const children = Array.isArray(parent?.children) ? parent.children : [];
+      const index = children.indexOf(leaf);
+      return {
+        id: leafId(leaf),
+        type: info.type,
+        file: info.file,
+        active: ws.activeLeaf === leaf,
+        selected: parent?.type === "tabs" ? parent.currentTab === index : true,
+        headerClass: leaf.tabHeaderEl?.className ?? "",
+        headerEl: leaf.tabHeaderEl ?? null,
+        containerEl: leaf.containerEl ?? null,
+      };
+    });
+    const rect = el?.getBoundingClientRect?.() ?? null;
+    const tabsState = tabsNodes.map((tabs) => ({
+      id: tabs.id ?? "",
+      currentTab: typeof tabs.currentTab === "number" ? tabs.currentTab : null,
+      stacked: !!(tabs.isStacked ?? tabs.stacked),
+      leafIds: (Array.isArray(tabs.children) ? tabs.children : []).map(leafId),
+    }));
+    const summary = {
+      exists: true,
+      side,
+      type: split.type ?? null,
+      collapsed: split.collapsed === true,
+      open: split.collapsed !== true,
+      size: typeof split.size === "number" ? round(split.size, 2) : null,
+      direction: split.direction ?? null,
+      rect: rect ? {
+        x: round(rect.x, 1),
+        y: round(rect.y, 1),
+        width: round(rect.width, 1),
+        height: round(rect.height, 1),
+      } : null,
+      leafCount: leaves.length,
+      headerCount: headerEls.length,
+      leafContainerCount: leafEls.length,
+      activeHeaderCount: activeHeaderEls.length,
+      activeHeaderTexts: activeHeaderEls.map((header) => (header.textContent ?? "").trim().slice(0, 60)),
+      leaves: leafInfoList.map(({ headerEl, containerEl, ...rest }) => rest),
+      tabs: tabsState,
+    };
+    return {
+      exists: true,
+      side,
+      summary,
+      raw: {
+        split,
+        el,
+        leafIds: leaves.map(leafId),
+        leafEls: new Set(leafEls),
+        headerEls: new Set(headerEls),
+        leafElsByLeaf: new Map(leafInfoList.map((leaf) => [leaf.id, leaf.containerEl])),
+        headerElsByLeaf: new Map(leafInfoList.map((leaf) => [leaf.id, leaf.headerEl])),
+        activeHeaderEls: new Set(activeHeaderEls),
+        tabsState,
+      },
+    };
+  }
+
+  function captureSidebarState(ws) {
+    return { left: captureSidebarRaw(ws, "left"), right: captureSidebarRaw(ws, "right") };
+  }
+
+  function summarizeSidebarState(state) {
+    return {
+      left: state?.left?.summary ?? { exists: false, side: "left" },
+      right: state?.right?.summary ?? { exists: false, side: "right" },
+    };
+  }
+
+  function identityStats(initialSet, finalSet) {
+    return {
+      initial: initialSet.size,
+      final: finalSet.size,
+      reused: [...finalSet].filter((item) => initialSet.has(item)).length,
+      created: [...finalSet].filter((item) => !initialSet.has(item)).length,
+      removed: [...initialSet].filter((item) => !finalSet.has(item)).length,
+    };
+  }
+
+  /**
+   * Compares before/after sidebar raw captures for structural preservation: leaf/header/container
+   * identity and order, active header/tabs, collapsed/open, size, and rounded rect (1.5px tolerance).
+   * Pure; returns preserved=false on any structural or layout mismatch.
+   */
+  function compareSidebarSurface(before, after) {
+    if (!before?.raw || !after?.raw) {
+      const bothMissing = !before?.raw && !after?.raw;
+      return {
+        existsBefore: !!before?.raw,
+        existsAfter: !!after?.raw,
+        preserved: bothMissing,
+        leaves: { initial: 0, final: 0, reused: 0, created: 0, removed: 0 },
+        headers: { initial: 0, final: 0, reused: 0, created: 0, removed: 0 },
+        leafContainers: { initial: 0, final: 0, reused: 0, created: 0, removed: 0 },
+      };
+    }
+    const b = before.raw;
+    const a = after.raw;
+    const leafIdentity = identityStats(new Set(b.leafIds), new Set(a.leafIds));
+    const leafContainers = identityStats(
+      new Set([...b.leafElsByLeaf.values()].filter(Boolean)),
+      new Set([...a.leafElsByLeaf.values()].filter(Boolean)),
+    );
+    const headers = identityStats(b.headerEls, a.headerEls);
+    const leafOrderPreserved = arraysEqual(b.leafIds, a.leafIds);
+    const activeHeaderPreserved = arraysEqual([...b.activeHeaderEls], [...a.activeHeaderEls]);
+    const tabsPreserved = JSON.stringify(b.tabsState) === JSON.stringify(a.tabsState);
+    const collapsedBefore = before.summary.collapsed;
+    const collapsedAfter = after.summary.collapsed;
+    const collapsedPreserved = collapsedBefore === collapsedAfter;
+    const sizeBefore = before.summary.size;
+    const sizeAfter = after.summary.size;
+    const sizePreserved = sizeBefore == null && sizeAfter == null
+      ? true
+      : Math.abs((sizeBefore ?? 0) - (sizeAfter ?? 0)) <= 1;
+    const rectBefore = before.summary.rect;
+    const rectAfter = after.summary.rect;
+    const dimensionsPreserved = !rectBefore && !rectAfter
+      ? true
+      : !!rectBefore && !!rectAfter && ["x", "y", "width", "height"].every((key) => Math.abs(rectBefore[key] - rectAfter[key]) <= 1.5);
+    const preserved = leafOrderPreserved &&
+      leafIdentity.created === 0 && leafIdentity.removed === 0 &&
+      leafContainers.created === 0 && leafContainers.removed === 0 &&
+      headers.created === 0 && headers.removed === 0 &&
+      activeHeaderPreserved && tabsPreserved && collapsedPreserved && sizePreserved && dimensionsPreserved;
+    return {
+      existsBefore: true,
+      existsAfter: true,
+      preserved,
+      leafOrderPreserved,
+      activeHeaderPreserved,
+      tabsPreserved,
+      collapsedPreserved,
+      sizePreserved,
+      dimensionsPreserved,
+      leaves: leafIdentity,
+      headers,
+      leafContainers,
+      addedLeafIds: a.leafIds.filter((id) => !b.leafIds.includes(id)),
+      removedLeafIds: b.leafIds.filter((id) => !a.leafIds.includes(id)),
+      collapsedBefore,
+      collapsedAfter,
+      sizeBefore,
+      sizeAfter,
+      rectBefore,
+      rectAfter,
+    };
+  }
+
+  function compareSidebars(beforeState, afterState, sidebarMutations) {
+    const left = compareSidebarSurface(beforeState?.left, afterState?.left);
+    const right = compareSidebarSurface(beforeState?.right, afterState?.right);
+    return {
+      left,
+      right,
+      preserved: left.preserved === true && right.preserved === true,
+      mutations: sidebarMutations ?? null,
+    };
+  }
+
+  function captureHookSnapshot(ws, appInstance) {
+    const entries = [];
+    const add = (label, target, names) => {
+      if (!target) return;
+      for (const name of names) {
+        let hadOwn = false;
+        let value;
+        try {
+          hadOwn = Object.prototype.hasOwnProperty.call(target, name);
+          value = target[name];
+        } catch {}
+        entries.push({ label: `${label}.${name}`, target, name, hadOwn, value });
+      }
+    };
+    const root = mainRootEl(ws) ?? document.documentElement;
+    add("scrollTo", findMethodOwner(root, "scrollTo"), ["scrollTo"]);
+    add("scrollIntoView", findMethodOwner(root, "scrollIntoView"), ["scrollIntoView"]);
+    add("animate", findMethodOwner(root, "animate"), ["animate"]);
+    add("app", appInstance, ["disableCssTransition", "enableCssTransition"]);
+    add("workspace", ws ?? appInstance?.workspace, ["changeLayout", "setActiveLeaf", "revealLeaf", "getLayout", "requestSaveLayout"]);
+    const tabs = collectTabsNodes(ws?.rootSplit)[0] ?? null;
+    if (tabs) {
+      const tabsOwner = findMethodOwner(tabs, "scrollIntoView");
+      add("tabs", tabsOwner, ["scrollIntoView", "updateTabDisplay", "selectTabIndex", "setStacked"]);
+    }
+    const leaf = collectLiveLeaves(ws?.rootSplit)[0] ?? null;
+    if (leaf) {
+      const leafOwner = findMethodOwner(leaf, "setViewState");
+      add("leaf", leafOwner, ["setViewState", "detach"]);
+    }
+    return entries;
+  }
+
+  function diffHookSnapshot(before, after) {
+    const afterMap = new Map((after ?? []).map((entry) => [entry.label, entry]));
+    const changed = [];
+    for (const entry of before ?? []) {
+      const next = afterMap.get(entry.label);
+      if (!next) {
+        changed.push(`${entry.label}:missing`);
+        continue;
+      }
+      if (next.hadOwn !== entry.hadOwn || next.value !== entry.value) changed.push(entry.label);
+    }
+    return changed;
+  }
+
+  function appContainerSnapshot() {
+    const el = document.querySelector(".app-container");
+    if (!el) return { exists: false, className: "", noTransition: false };
+    return {
+      exists: true,
+      className: String(el.className ?? ""),
+      noTransition: el.classList.contains("no-transition"),
+    };
+  }
+
+  function parseAnimationDurationMs(value) {
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value !== "string") return null;
+    const trimmed = value.trim();
+    if (trimmed.endsWith("ms")) return Number.parseFloat(trimmed) || 0;
+    if (trimmed.endsWith("s")) return (Number.parseFloat(trimmed) || 0) * 1000;
+    const parsed = Number.parseFloat(trimmed);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  /**
+   * Snapshots document.getAnimations() affecting the main root: counts running/finite/WAAPI/CSS
+   * animations and a bounded item list. Read-only; unsupported APIs yield { supported:false }.
+   */
+  function runningAnimationsSnapshot(ws) {
+    const root = mainRootEl(ws);
+    const out = {
+      supported: false,
+      total: 0,
+      running: 0,
+      finiteRunning: 0,
+      waapiRunning: 0,
+      cssAnimationRunning: 0,
+      cssTransitionRunning: 0,
+      finiteTotal: 0,
+      infiniteTotal: 0,
+      items: [],
+    };
+    if (!root) return out;
+    let list = [];
+    try {
+      if (typeof document.getAnimations === "function") {
+        list = document.getAnimations();
+      } else if (typeof root.getAnimations === "function") {
+        list = root.getAnimations({ subtree: true });
+      } else {
+        return out;
+      }
+      out.supported = true;
+    } catch {
+      return out;
+    }
+    for (const animation of list) {
+      let target = null;
+      try { target = animation?.effect?.target ?? null; } catch {}
+      if (!target || (target !== root && !root.contains(target))) continue;
+      out.total += 1;
+      const ctor = animation?.constructor?.name ?? "";
+      let timing = null;
+      try { timing = animation?.effect?.getComputedTiming?.() ?? null; } catch {}
+      const endTime = timing?.endTime;
+      const finite = typeof endTime === "number" && Number.isFinite(endTime);
+      if (finite) out.finiteTotal += 1;
+      else out.infiniteTotal += 1;
+      const running = animation?.playState === "running" || animation?.playState === "pending";
+      if (!running) continue;
+      out.running += 1;
+      if (finite) out.finiteRunning += 1;
+      if (ctor === "CSSAnimation") out.cssAnimationRunning += 1;
+      else if (ctor === "CSSTransition") out.cssTransitionRunning += 1;
+      else out.waapiRunning += 1;
+      if (out.items.length < 20) {
+        out.items.push({
+          type: ctor || "Animation",
+          playState: animation.playState,
+          targetClass: String(target.className ?? target.tagName ?? "").slice(0, 80),
+          durationMs: typeof timing?.duration === "number" ? round(timing.duration, 2) : null,
+          endTime: typeof endTime === "number" && Number.isFinite(endTime) ? round(endTime, 2) : null,
+          name: animation.animationName ?? animation.transitionProperty ?? "",
+        });
+      }
+    }
+    return out;
+  }
+
+  /** Reads file, selection/cursor/ephemeral state, and scroll metrics from a leaf; read-only, nulls on unavailable APIs. */
+  function readEditorState(leaf) {
+    const view = leaf?.view ?? null;
+    const editor = view?.editor ?? null;
+    const scroller = leaf?.containerEl?.querySelector?.(".cm-scroller") ?? null;
+    let selection = null;
+    let ephemeral = null;
+    let lineCount = null;
+    let cursor = null;
+    try { if (typeof editor?.getSelection === "function") selection = editor.getSelection(); } catch {}
+    try { if (typeof leaf?.getEphemeralState === "function") ephemeral = leaf.getEphemeralState(); } catch {}
+    try { if (typeof editor?.getCursor === "function") cursor = editor.getCursor(); } catch {}
+    try { if (typeof editor?.lineCount === "function") lineCount = editor.lineCount(); } catch {}
+    let scrollTop = null;
+    let scrollHeight = null;
+    let clientHeight = null;
+    if (scroller) {
+      scrollTop = Number.isFinite(scroller.scrollTop) ? round(scroller.scrollTop, 2) : null;
+      scrollHeight = Number.isFinite(scroller.scrollHeight) ? scroller.scrollHeight : null;
+      clientHeight = Number.isFinite(scroller.clientHeight) ? scroller.clientHeight : null;
+    }
+    return {
+      leafId: leafId(leaf),
+      file: leaf?.getViewState?.()?.state?.file ?? leaf?.view?.file?.path ?? null,
+      viewType: view?.getViewType?.() ?? null,
+      editor: !!editor,
+      lineCount,
+      cursor,
+      selection,
+      ephemeralCursor: ephemeral?.cursor ?? null,
+      scrollTop,
+      scrollHeight,
+      clientHeight,
+      scrollMax: scrollTop != null && scrollHeight != null && clientHeight != null ? Math.max(0, scrollHeight - clientHeight) : null,
+    };
+  }
+
+  function findFileExplorerLeaf(ws) {
+    const leaves = [];
+    for (const side of ["left", "right"]) {
+      const split = sidebarRoot(ws, side);
+      if (split) for (const leaf of collectLiveLeaves(split)) leaves.push({ side, leaf });
+    }
+    for (const entry of leaves) {
+      try {
+        if (entry.leaf?.view?.getViewType?.() === "file-explorer") return entry;
+      } catch {}
+    }
+    return null;
+  }
+
+  function readFileExplorerState(ws) {
+    const found = findFileExplorerLeaf(ws);
+    if (!found) return { applicable: false, reason: "no file-explorer leaf" };
+    const { side, leaf } = found;
+    const view = leaf.view;
+    const scroller = leaf.containerEl?.querySelector?.(".nav-files-container") ?? view?.navFileContainerEl ?? null;
+    const fileItems = view?.fileItems && typeof view.fileItems === "object" ? view.fileItems : {};
+    const expandedFolders = [];
+    let folderCount = 0;
+    for (const [itemPath, item] of Object.entries(fileItems)) {
+      if (item?.collapsible === true) {
+        folderCount += 1;
+        if (item.collapsed === false) expandedFolders.push(itemPath);
+      }
+    }
+    expandedFolders.sort();
+    return {
+      applicable: true,
+      side,
+      leafId: leafId(leaf),
+      fileExplorerReady: view?.ready !== false,
+      scrollTop: scroller && Number.isFinite(scroller.scrollTop) ? round(scroller.scrollTop, 2) : null,
+      scrollHeight: scroller && Number.isFinite(scroller.scrollHeight) ? scroller.scrollHeight : null,
+      clientHeight: scroller && Number.isFinite(scroller.clientHeight) ? scroller.clientHeight : null,
+      scrollMax: scroller && Number.isFinite(scroller.scrollHeight) && Number.isFinite(scroller.clientHeight) ? Math.max(0, scroller.scrollHeight - scroller.clientHeight) : null,
+      expandedFolders,
+      folderCount,
+      fileItemCount: Object.keys(fileItems).length,
+    };
+  }
+
+  function capturePaneStateSnapshot(ws) {
+    return {
+      main: readEditorState(ws.activeLeaf),
+      fileExplorer: readFileExplorerState(ws),
+    };
+  }
+
+  /**
+   * Pre-sample pane baseline: selects a deterministic non-empty line/range, waits for CodeMirror's
+   * cursor reveal to settle, then imposes explicit editor and file-explorer scroll positions.
+   * Waits frames and returns the post-setup expected snapshot + applicability. Only scroll/selection
+   * state is changed; missing markdown/explorer views are recorded as non-applicable, never errors.
+   */
+  async function setupPaneState(ws) {
+    const leaf = ws.activeLeaf;
+    const setup = {
+      attempted: true,
+      mainApplicable: false,
+      mainScrollable: false,
+      fileExplorerApplicable: false,
+    };
+    const view = leaf?.view ?? null;
+    const editor = view?.editor ?? null;
+    const scroller = leaf?.containerEl?.querySelector?.(".cm-scroller") ?? null;
+    if (view?.getViewType?.() === "markdown" && editor && scroller) {
+      setup.mainApplicable = true;
+      let lineCount = 1;
+      try { if (typeof editor.lineCount === "function") lineCount = Math.max(1, editor.lineCount()); } catch {}
+      let line = Math.min(Math.max(1, Math.floor(lineCount * 0.35)), Math.max(0, lineCount - 1));
+      let lineText = "";
+      const readLine = (candidate) => {
+        try { return typeof editor.getLine === "function" ? editor.getLine(candidate) ?? "" : ""; } catch { return ""; }
+      };
+      lineText = readLine(line);
+      if (!lineText) {
+        for (let delta = 1; delta <= 20 && !lineText; delta += 1) {
+          const next = line + delta;
+          if (next >= lineCount) break;
+          lineText = readLine(next);
+          if (lineText) line = next;
+        }
+      }
+      const fromCh = Math.min(4, Math.max(0, lineText.length));
+      const toCh = Math.min(Math.max(fromCh + 3, 6), Math.max(fromCh, lineText.length));
+      try {
+        if (typeof editor.setSelection === "function") editor.setSelection({ line, ch: fromCh }, { line, ch: toCh });
+        else if (typeof editor.setCursor === "function") editor.setCursor({ line, ch: fromCh });
+      } catch {}
+      // CodeMirror reveals the cursor into view asynchronously; settle that before
+      // imposing the explicit scroll position we expect to survive the round trip.
+      await waitFrame(80);
+      await waitFrame(80);
+      const maxScroll = Math.max(0, (scroller.scrollHeight ?? 0) - (scroller.clientHeight ?? 0));
+      setup.mainScrollable = maxScroll > 0;
+      const targetScrollTop = maxScroll > 0 ? Math.min(420, Math.max(1, Math.round(maxScroll * 0.25))) : 0;
+      setup.targetScrollTop = targetScrollTop;
+      setup.targetSelection = { from: { line, ch: fromCh }, to: { line, ch: toCh } };
+      try { scroller.scrollTop = targetScrollTop; } catch {}
+      await waitFrame(80);
+      try { scroller.scrollTop = targetScrollTop; } catch {}
+    }
+    const fe = findFileExplorerLeaf(ws);
+    if (fe) {
+      const feScroller = fe.leaf.containerEl?.querySelector?.(".nav-files-container") ?? fe.leaf.view?.navFileContainerEl ?? null;
+      if (feScroller) {
+        setup.fileExplorerApplicable = true;
+        const maxScroll = Math.max(0, (feScroller.scrollHeight ?? 0) - (feScroller.clientHeight ?? 0));
+        setup.fileExplorerScrollable = maxScroll > 0;
+        const targetScrollTop = maxScroll > 0 ? Math.min(240, Math.max(1, Math.round(maxScroll * 0.35))) : 0;
+        setup.fileExplorerTargetScrollTop = targetScrollTop;
+        try { feScroller.scrollTop = targetScrollTop; } catch {}
+      }
+    }
+    await waitFrame(80);
+    await waitFrame(80);
+    const expected = capturePaneStateSnapshot(ws);
+    return {
+      ...setup,
+      expected,
+      mainScrollable: setup.mainApplicable ? (expected.main.scrollMax ?? 0) > 0 : false,
+      fileExplorerScrollable: setup.fileExplorerApplicable ? (expected.fileExplorer.scrollMax ?? 0) > 0 : false,
+    };
+  }
+
+  function cursorEqual(a, b) {
+    if (!a || !b) return a === b;
+    const aFrom = a.from ?? a;
+    const bFrom = b.from ?? b;
+    const aTo = a.to ?? a;
+    const bTo = b.to ?? b;
+    return !!aFrom && !!bFrom && !!aTo && !!bTo &&
+      aFrom.line === bFrom.line && aFrom.ch === bFrom.ch &&
+      aTo.line === bTo.line && aTo.ch === bTo.ch;
+  }
+
+  /**
+   * Compares the post-sequence pane snapshot against the setup baseline (file, editor scroll within
+   * 2px, cursor equality, explorer scroll within 2px, expanded folders). Pure; non-applicable
+   * criteria are null and excluded from `restored`.
+   */
+  function comparePaneState(setup, actual) {
+    if (!setup) return { applied: false, restored: null };
+    const expected = setup.expected ?? {};
+    const expMain = expected.main ?? {};
+    const actMain = actual?.main ?? {};
+    const expFe = expected.fileExplorer ?? {};
+    const actFe = actual?.fileExplorer ?? {};
+    const mainFileMatches = !!expMain.file && expMain.file === actMain.file;
+    const mainScrollApplicable = setup.mainApplicable === true && setup.mainScrollable === true;
+    const mainScrollRestored = mainScrollApplicable
+      ? mainFileMatches && expMain.scrollTop != null && actMain.scrollTop != null && Math.abs(actMain.scrollTop - expMain.scrollTop) <= 2
+      : null;
+    const mainCursorApplicable = setup.mainApplicable === true;
+    const expCursor = expMain.ephemeralCursor ?? expMain.selection ?? null;
+    const actCursor = actMain.ephemeralCursor ?? actMain.selection ?? null;
+    const mainCursorRestored = mainCursorApplicable
+      ? mainFileMatches && cursorEqual(expCursor, actCursor)
+      : null;
+    const feScrollApplicable = setup.fileExplorerApplicable === true && setup.fileExplorerScrollable === true;
+    const feScrollRestored = feScrollApplicable
+      ? expFe.scrollTop != null && actFe.scrollTop != null && Math.abs(actFe.scrollTop - expFe.scrollTop) <= 2
+      : null;
+    const feFoldersApplicable = setup.fileExplorerApplicable === true;
+    const feFoldersRestored = feFoldersApplicable
+      ? JSON.stringify(expFe.expandedFolders ?? []) === JSON.stringify(actFe.expandedFolders ?? [])
+      : null;
+    const checks = [];
+    if (mainScrollApplicable) checks.push(mainScrollRestored === true);
+    if (mainCursorApplicable) checks.push(mainCursorRestored === true);
+    if (feScrollApplicable) checks.push(feScrollRestored === true);
+    if (feFoldersApplicable) checks.push(feFoldersRestored === true);
+    const applicable = checks.length > 0;
+    return {
+      applied: true,
+      applicable,
+      restored: applicable ? checks.every(Boolean) : null,
+      main: {
+        applicable: setup.mainApplicable === true,
+        file: expMain.file,
+        fileAfter: actMain.file,
+        scrollable: setup.mainScrollable === true,
+        targetScrollTop: setup.targetScrollTop ?? null,
+        expectedScrollTop: expMain.scrollTop ?? null,
+        actualScrollTop: actMain.scrollTop ?? null,
+        scrollRestored: mainScrollRestored,
+        targetSelection: setup.targetSelection ?? null,
+        expectedCursor: expCursor,
+        actualCursor: actCursor,
+        cursorRestored: mainCursorRestored,
+      },
+      fileExplorer: {
+        applicable: setup.fileExplorerApplicable === true,
+        scrollable: setup.fileExplorerScrollable === true,
+        targetScrollTop: setup.fileExplorerTargetScrollTop ?? null,
+        expectedScrollTop: expFe.scrollTop ?? null,
+        actualScrollTop: actFe.scrollTop ?? null,
+        scrollRestored: feScrollRestored,
+        expectedExpandedFolders: expFe.expandedFolders ?? [],
+        actualExpandedFolders: actFe.expandedFolders ?? [],
+        foldersRestored: feFoldersRestored,
+      },
+    };
+  }
+
   function rectOf(el) {
     try {
       const rect = el.getBoundingClientRect();
@@ -324,6 +976,10 @@
     return state;
   }
 
+  /**
+   * Computes per-frame tab/header strip geometry, scroll, and transform deltas against the previous
+   * motion snapshot. Pure; a missing previous frame yields zero changes and never mutates snapshots.
+   */
   function diffMotionState(previous, next) {
     const out = {
       geometry: { changedCount: 0, maxDelta: 0, totalDelta: 0 },
@@ -390,6 +1046,11 @@
     }
   }
 
+  /**
+   * Captures one observational rAF frame: composed signature, live leaves, visible DOM headers/leaves,
+   * focus, motion deltas, and active-model expectations. Read-only; unexpected errors are returned in
+   * `frame.error` with fallback fields so observation can continue without breaking the switch.
+   */
   function captureDetailedFrame(ws, tokens, previousMotion) {
     try {
       const root = mainRootEl(ws);
@@ -566,6 +1227,10 @@
     }
   }
 
+  /**
+   * Captures live main tree/leaves/focus/DOM/sidebar signatures for validation and churn; returns a
+   * JSON-safe snapshot. Read-only; unexpected errors are returned in `snapshot.error` with minimal fallback.
+   */
   function captureSnapshot(ws, tokens) {
     let error = null;
     try {
@@ -726,6 +1391,11 @@
     return a.length === b.length && a.every((value, index) => value === b[index]);
   }
 
+  /**
+   * Validates live workspace + snapshot against a pristine Omux workspace item: structure, active
+   * leaf/tab selection, DOM active classes/order, and optionally focus. Pure; returns match booleans
+   * and bounded human-readable diffs (max 25) without mutating state.
+   */
   function validateAgainst(ws, item, snapshot, opts = {}) {
     const includeFocus = opts.includeFocus !== false;
     const expected = expectedFromItem(item);
@@ -834,6 +1504,7 @@
     };
   }
 
+  /** Wraps a method module (export-default rewrite, no imports) as an AsyncFunction receiving `api`; throws if no default export. */
   function compileMethod(source) {
     const transformed = source.replace(/^\s*export\s+default\s+/m, "return ");
     if (transformed === source) throw new Error("Method script must have an `export default` function");
@@ -981,6 +1652,12 @@
     };
   }
 
+  /**
+   * Creates one switch's observational session: installs MutationObserver/rAF sampling, animation
+   * and scroll listeners, WAAPI/scroll/method spies, and error capture. Returns { start,
+   * markMethodResolved, waitForSettle, finish }; start() arms measurement and finish() is the
+   * idempotent restore boundary that disconnects/restores all instrumentation.
+   */
   function createObservation(ws, opts) {
     const initialSnapshot = opts.initialSnapshot;
     const tokens = opts.tokens;
@@ -1034,6 +1711,8 @@
       targetFocusCompleteMs: null,
       methodSettledMs: null,
       visualStableMs: null,
+      visualSettleAfterMethodMs: null,
+      quietSettledMs: null,
       settleAfterMethodMs: null,
     };
     const targetLeafSigs = new Set((targetExpected?.leaves ?? []).map((leaf) => `${leaf.type}|${leaf.file}`));
@@ -1063,7 +1742,52 @@
     };
     const activeAnimations = new Map();
     const activeTransitions = new Map();
-    const scrollIntoViewStats = { calls: 0, entries: [] };
+    const sidebarMutations = {
+      left: emptyMutationBucket(),
+      right: emptyMutationBucket(),
+      total: emptyMutationBucket(),
+    };
+    const scrollIntoViewStats = { calls: 0, entries: [], smoothCalls: 0 };
+    const waapi = {
+      calls: 0,
+      candidates: 0,
+      durationMsTotal: 0,
+      byDurationMs: {},
+      byTargetClass: {},
+      callsByMethod: { play: 0, pause: 0, finish: 0, cancel: 0 },
+      entries: [],
+    };
+    const nativeScroll = {
+      scrollToCalls: 0,
+      smoothScrollToCalls: 0,
+      instantScrollToCalls: 0,
+      byBehavior: {},
+      entries: [],
+      tabsScrollIntoCalls: 0,
+      tabsScrollIntoViewSmoothCalls: 0,
+      tabsScrollIntoViewEntries: [],
+      scrollEvents: 0,
+      scrollEventEntries: [],
+      scrollTargets: {},
+    };
+    const trackedAnimations = new Set();
+    const animationTrace = {
+      framesWithAnyRunning: 0,
+      framesWithFiniteRunning: 0,
+      framesWithWaapiRunning: 0,
+      maxConcurrentRunning: 0,
+      maxConcurrentFinite: 0,
+      maxConcurrentWaapi: 0,
+      lastFiniteAnimationAtMs: null,
+      lastScrollActivityAtMs: null,
+    };
+    const lateMutations = {
+      afterMethod: 0,
+      afterVisualStable: 0,
+      firstAfterMethodAtMs: null,
+      lastAfterMethodAtMs: null,
+      lastAfterVisualStableAtMs: null,
+    };
     const geometryStats = { framesChanged: 0, changes: 0, maxDeltaPx: 0, totalAbsDeltaPx: 0 };
     const scrollStats = { framesChanged: 0, changes: 0, leftChanges: 0, topChanges: 0, totalAbsDeltaPx: 0, maxAbsDeltaPx: 0 };
     const transformStats = { framesChanged: 0, changes: 0 };
@@ -1083,6 +1807,15 @@
     let previousFrameAt = t0;
     let methodResolved = false;
     let methodResolvedAt = null;
+    let visualStableAt = null;
+    let quietSettledAt = null;
+    let quietSettled = false;
+    let animationQuiet = false;
+    let scrollIdle = false;
+    let settledWhileAnimating = false;
+    let pendingAtVisualStable = null;
+    let lastFiniteAnimationAt = null;
+    let lastScrollActivityAt = null;
     let framesAtResolve = 0;
     let stableFramesSinceResolve = 0;
     let maxLeafCount = initialSnapshot.leaves.length;
@@ -1145,6 +1878,11 @@
       return "other";
     }
 
+    /**
+     * Classifies DOM mutation records into main-churn stats, sidebar mutation buckets, and
+     * leaf/header phase timestamps; records before start() or outside both workspace areas are ignored.
+     * Observational only; does not mutate workspace state.
+     */
     function processMutationRecords(records) {
       if (!started || !records || records.length === 0) return;
       const now = performance.now();
@@ -1160,13 +1898,40 @@
             }
           }
         }
-        if (!inMain) continue;
+        if (!inMain) {
+          const side = sidebarSideForRecord(ws, record);
+          if (side) {
+            const bucket = sidebarMutations[side];
+            const total = sidebarMutations.total;
+            for (const target of [bucket, total]) {
+              target.records += 1;
+              if (record.type === "childList") {
+                for (const node of record.addedNodes ?? []) if (node.nodeType === 1) target.addedElements += 1;
+                for (const node of record.removedNodes ?? []) if (node.nodeType === 1) target.removedElements += 1;
+              } else if (record.type === "attributes") {
+                target.attributeChanges += 1;
+              } else if (record.type === "characterData") {
+                target.characterDataChanges += 1;
+              }
+            }
+          }
+          continue;
+        }
         mutationStats.records += 1;
         if (firstMutationAt === null) {
           firstMutationAt = now;
           if (phases.firstDomMutationMs === null) phases.firstDomMutationMs = round(now - t0, 2);
         }
         lastMutationAt = now;
+        if (methodResolvedAt !== null) {
+          lateMutations.afterMethod += 1;
+          if (lateMutations.firstAfterMethodAtMs === null) lateMutations.firstAfterMethodAtMs = round(now - t0, 2);
+          lateMutations.lastAfterMethodAtMs = round(now - t0, 2);
+          if (visualStableAt !== null) {
+            lateMutations.afterVisualStable += 1;
+            lateMutations.lastAfterVisualStableAtMs = round(now - t0, 2);
+          }
+        }
         const category = categoryOf(record.target);
         mutationStats.byCategory[category] = (mutationStats.byCategory[category] ?? 0) + 1;
         if (record.type === "childList") {
@@ -1227,6 +1992,11 @@
       addEvent("observation.error", { message: String(err?.message ?? err) });
     }
 
+    /**
+     * Replaces target[name] with an observational wrapper and registers its exact restore in the
+     * LIFO restore list. If another owner replaces the wrapper before finish(), restoration records
+     * a conflict instead of overwriting the external change.
+     */
     function patchMethod(target, name, makeWrapper, label) {
       if (!target || typeof target[name] !== "function") return;
       const original = target[name];
@@ -1320,16 +2090,175 @@
     const scrollIntoViewOwner = findMethodOwner(mainRootEl(ws) ?? document.documentElement, "scrollIntoView");
     patchMethod(scrollIntoViewOwner, "scrollIntoView", (original) => function wrappedScrollIntoView(...args) {
       if (started && eventInMain(this)) {
+        const now = performance.now();
+        const firstArg = args[0];
+        const behavior = firstArg && typeof firstArg === "object" && typeof firstArg.behavior === "string"
+          ? firstArg.behavior
+          : "auto";
+        const smooth = behavior === "smooth";
         scrollIntoViewStats.calls += 1;
+        if (smooth) scrollIntoViewStats.smoothCalls += 1;
         const token = motionToken(tokens, this);
         const className = String(this.className || "").slice(0, 80);
         if (scrollIntoViewStats.entries.length < 50) {
-          scrollIntoViewStats.entries.push({ t: round(performance.now() - t0, 2), token, className });
+          scrollIntoViewStats.entries.push({ t: round(now - t0, 2), token, className, behavior });
         }
-        addEvent("dom.scrollIntoView", { token, className });
+        addEvent("dom.scrollIntoView", { token, className, behavior });
+        lastScrollActivityAt = now;
       }
       return Reflect.apply(original, this, args);
     }, "Element.scrollIntoView");
+
+    const scrollToOwner = findMethodOwner(mainRootEl(ws) ?? document.documentElement, "scrollTo");
+    patchMethod(scrollToOwner, "scrollTo", (original) => function wrappedScrollTo(...args) {
+      if (started && this && this.nodeType === 1 && eventInMain(this)) {
+        const now = performance.now();
+        let behavior = "auto";
+        let left = null;
+        let top = null;
+        let callKind = "positional";
+        const first = args[0];
+        if (first && typeof first === "object") {
+          callKind = "options";
+          behavior = typeof first.behavior === "string" ? first.behavior : "auto";
+          if (typeof first.left === "number") left = first.left;
+          if (typeof first.top === "number") top = first.top;
+        } else {
+          if (typeof first === "number") left = first;
+          if (typeof args[1] === "number") top = args[1];
+        }
+        nativeScroll.scrollToCalls += 1;
+        nativeScroll.byBehavior[behavior] = (nativeScroll.byBehavior[behavior] ?? 0) + 1;
+        if (behavior === "smooth") nativeScroll.smoothScrollToCalls += 1;
+        else nativeScroll.instantScrollToCalls += 1;
+        const beforeLeft = typeof this.scrollLeft === "number" ? round(this.scrollLeft, 2) : null;
+        const beforeTop = typeof this.scrollTop === "number" ? round(this.scrollTop, 2) : null;
+        const targetClass = String(this.className || this.tagName || "").slice(0, 80);
+        nativeScroll.scrollTargets[targetClass] = (nativeScroll.scrollTargets[targetClass] ?? 0) + 1;
+        if (nativeScroll.entries.length < 60) {
+          nativeScroll.entries.push({ t: round(now - t0, 2), targetClass, behavior, left, top, beforeLeft, beforeTop, callKind });
+        }
+        addEvent("dom.scrollTo", { targetClass, behavior, left, top });
+        lastScrollActivityAt = now;
+      }
+      return Reflect.apply(original, this, args);
+    }, "Element.scrollTo");
+
+    const tabsForScroll = collectTabsNodes(ws.rootSplit)[0] ?? null;
+    const tabsScrollOwner = tabsForScroll ? findMethodOwner(tabsForScroll, "scrollIntoView") : null;
+    patchMethod(tabsScrollOwner, "scrollIntoView", (original) => function wrappedTabsScrollIntoView(...args) {
+      if (!started) return Reflect.apply(original, this, args);
+      const now = performance.now();
+      const index = typeof args[0] === "number" ? args[0] : null;
+      const stacked = !!(this?.isStacked ?? this?.stacked);
+      const container = this?.tabsContainerEl ?? null;
+      const beforeLeft = container && typeof container.scrollLeft === "number" ? round(container.scrollLeft, 2) : null;
+      nativeScroll.tabsScrollIntoCalls += 1;
+      if (stacked) nativeScroll.tabsScrollIntoViewSmoothCalls += 1;
+      lastScrollActivityAt = now;
+      let result;
+      let error = null;
+      const start = performance.now();
+      try {
+        result = Reflect.apply(original, this, args);
+        return result;
+      } catch (err) {
+        error = String(err?.message ?? err);
+        throw err;
+      } finally {
+        const afterLeft = container && typeof container.scrollLeft === "number" ? round(container.scrollLeft, 2) : null;
+        if (nativeScroll.tabsScrollIntoViewEntries.length < 60) {
+          nativeScroll.tabsScrollIntoViewEntries.push({
+            t: round(now - t0, 2),
+            index,
+            stacked,
+            currentTab: typeof this?.currentTab === "number" ? this.currentTab : null,
+            beforeScrollLeft: beforeLeft,
+            afterScrollLeft: afterLeft,
+            durationMs: round(performance.now() - start, 3),
+            ...(error ? { error } : {}),
+          });
+        }
+        addEvent("tabs.scrollIntoView", { index, stacked, beforeScrollLeft: beforeLeft, afterScrollLeft: afterLeft });
+      }
+    }, "WorkspaceTabs.scrollIntoView");
+
+    const animateOwner = findMethodOwner(mainRootEl(ws) ?? document.documentElement, "animate");
+    patchMethod(animateOwner, "animate", (original) => function wrappedAnimate(...args) {
+      const animation = Reflect.apply(original, this, args);
+      if (!started) return animation;
+      try {
+        const target = this;
+        const inMain = eventInMain(target) || (target?.nodeType === 1 && (target.matches?.(".workspace-tab-header") || !!target.closest?.(".workspace-tab-header")));
+        if (inMain) {
+          const now = performance.now();
+          const timingArg = args[1] && typeof args[1] === "object"
+            ? args[1]
+            : (args[0] && typeof args[0] === "object" && !Array.isArray(args[0]) ? args[0] : {});
+          const durationMs = parseAnimationDurationMs(timingArg.duration);
+          waapi.calls += 1;
+          if (durationMs != null) {
+            waapi.durationMsTotal += durationMs;
+            waapi.byDurationMs[String(durationMs)] = (waapi.byDurationMs[String(durationMs)] ?? 0) + 1;
+          }
+          const targetClass = String(target.className || target.tagName || "").slice(0, 80);
+          waapi.byTargetClass[targetClass] = (waapi.byTargetClass[targetClass] ?? 0) + 1;
+          if (waapi.entries.length < 60) {
+            const keyframes = args[0];
+            let keyframeProps = [];
+            try {
+              if (Array.isArray(keyframes) && keyframes[0] && typeof keyframes[0] === "object") keyframeProps = Object.keys(keyframes[0]).slice(0, 12);
+              else if (keyframes && typeof keyframes === "object") keyframeProps = Object.keys(keyframes).slice(0, 12);
+            } catch {}
+            waapi.entries.push({
+              t: round(now - t0, 2),
+              targetClass,
+              durationMs,
+              easing: typeof timingArg.easing === "string" ? timingArg.easing : null,
+              keyframeProps,
+            });
+          }
+          addEvent("waapi.animate", { targetClass, durationMs });
+          lastFiniteAnimationAt = now;
+          if (animation) {
+            trackedAnimations.add(animation);
+            for (const method of ["play", "pause", "finish", "cancel"]) {
+              if (typeof animation[method] === "function") {
+                try {
+                  const originalMethod = animation[method];
+                  const wrappedMethod = function instrumentedAnimationMethod(...methodArgs) {
+                    waapi.callsByMethod[method] = (waapi.callsByMethod[method] ?? 0) + 1;
+                    lastFiniteAnimationAt = performance.now();
+                    return Reflect.apply(originalMethod, animation, methodArgs);
+                  };
+                  Object.defineProperty(animation, method, { value: wrappedMethod, configurable: true, writable: true });
+                } catch {}
+              }
+            }
+          }
+        }
+      } catch {}
+      return animation;
+    }, "Element.animate");
+
+    const onScrollCapture = (event) => {
+      if (!started) return;
+      const target = event.target;
+      if (!target || target.nodeType !== 1 || !eventInMain(target)) return;
+      nativeScroll.scrollEvents += 1;
+      const now = performance.now();
+      lastScrollActivityAt = now;
+      const targetClass = String(target.className || target.tagName || "").slice(0, 80);
+      if (nativeScroll.scrollEventEntries.length < 60) {
+        nativeScroll.scrollEventEntries.push({
+          t: round(now - t0, 2),
+          targetClass,
+          scrollLeft: typeof target.scrollLeft === "number" ? round(target.scrollLeft, 2) : null,
+          scrollTop: typeof target.scrollTop === "number" ? round(target.scrollTop, 2) : null,
+        });
+      }
+    };
+    document.addEventListener("scroll", onScrollCapture, true);
 
     let layoutRef = null;
     let activeRef = null;
@@ -1435,6 +2364,10 @@
       if (condition && phases[name] === null) phases[name] = round(now - t0, 2);
     }
 
+    /**
+     * rAF sampler for one frame: computes dt, captures structural/motion signature, updates transient
+     * frame health and animation/scroll traces. Only runs while sampling is armed; read-only.
+     */
     function sampleFrame() {
       if (!sampling) return;
       const now = performance.now();
@@ -1443,6 +2376,18 @@
       frameIntervals.push(dt);
       const frame = captureDetailedFrame(ws, tokens, previousMotion);
       previousMotion = frame.motionNext ?? previousMotion;
+      const runningAnimations = runningAnimationsSnapshot(ws);
+      if (runningAnimations.running > 0) {
+        animationTrace.framesWithAnyRunning += 1;
+        if (runningAnimations.finiteRunning > 0) {
+          animationTrace.framesWithFiniteRunning += 1;
+          lastFiniteAnimationAt = now;
+        }
+        if (runningAnimations.waapiRunning > 0) animationTrace.framesWithWaapiRunning += 1;
+        if (runningAnimations.running > animationTrace.maxConcurrentRunning) animationTrace.maxConcurrentRunning = runningAnimations.running;
+        if (runningAnimations.finiteRunning > animationTrace.maxConcurrentFinite) animationTrace.maxConcurrentFinite = runningAnimations.finiteRunning;
+        if (runningAnimations.waapiRunning > animationTrace.maxConcurrentWaapi) animationTrace.maxConcurrentWaapi = runningAnimations.waapiRunning;
+      }
       const changed = frame.sig !== previousSig;
       if (changed) {
         changedFrameCount += 1;
@@ -1489,6 +2434,7 @@
           scrollStats.topChanges += frame.motion.scroll.topChanges;
           scrollStats.totalAbsDeltaPx += frame.motion.scroll.totalAbsDelta;
           if (frame.motion.scroll.maxAbsDelta > scrollStats.maxAbsDeltaPx) scrollStats.maxAbsDeltaPx = frame.motion.scroll.maxAbsDelta;
+          lastScrollActivityAt = now;
         }
         if (frame.motion.transform.changes > 0) {
           transformStats.framesChanged += 1;
@@ -1529,6 +2475,9 @@
           tr: frame.motion?.transform.changes ?? 0,
           gc: frame.motion?.geometry.changedCount ?? 0,
           g: round(frame.motion?.geometry.maxDelta ?? 0, 2),
+          ar: runningAnimations.running,
+          af: runningAnimations.finiteRunning,
+          aw: runningAnimations.waapiRunning,
         });
       } else {
         framesDropped += 1;
@@ -1545,6 +2494,10 @@
       previousFrameAt = startAt;
       lastChangeAt = startAt;
       lastMutationAt = startAt;
+      lastFiniteAnimationAt = null;
+      lastScrollActivityAt = null;
+      animationTrace.lastFiniteAnimationAtMs = null;
+      animationTrace.lastScrollActivityAtMs = null;
       sampling = true;
       rafHandle = requestAnimationFrame(sampleFrame);
       return t0;
@@ -1574,26 +2527,85 @@
       });
     }
 
+    /**
+     * Waits on rAF until visual stability (structural stable + mutation quiet) and then finite-animation
+     * and scroll quiescence, bounded by settleTimeoutMs. Records visual/quiet settle phase times and
+     * flags; never restores instrumentation (finish() owns cleanup).
+     */
     async function waitForSettle(settleOpts) {
+      const animationQuietMs = settleOpts.animationQuietMs ?? 50;
+      const scrollIdleMs = settleOpts.scrollIdleMs ?? 80;
       const deadline = performance.now() + settleOpts.settleTimeoutMs;
+      let visualMet = false;
       while (performance.now() < deadline) {
         const remaining = deadline - performance.now();
         await waitForNextFrame(Math.min(100, Math.max(8, remaining)));
         const now = performance.now();
-        if (stableFramesSinceResolve >= settleOpts.stableFrames && (now - lastMutationAt) >= settleOpts.quietMs) {
+        const visualReady = stableFramesSinceResolve >= settleOpts.stableFrames && (now - lastMutationAt) >= settleOpts.quietMs;
+        if (visualReady && !visualMet) {
+          visualMet = true;
+          visualStableAt = now;
           phases.visualStableMs = round(now - t0, 2);
-          if (methodResolvedAt !== null) phases.settleAfterMethodMs = round(now - methodResolvedAt, 2);
-          return { settled: true, timedOut: false, settledAt: now };
+          phases.visualSettleAfterMethodMs = methodResolvedAt !== null ? round(now - methodResolvedAt, 2) : null;
+          pendingAtVisualStable = runningAnimationsSnapshot(ws);
+          const recentScroll = lastScrollActivityAt !== null && (now - lastScrollActivityAt) < scrollIdleMs;
+          settledWhileAnimating = pendingAtVisualStable.finiteRunning > 0 ||
+            pendingAtVisualStable.waapiRunning > 0 ||
+            recentScroll;
+        }
+        if (!visualMet || !visualReady) continue;
+        const animIdle = lastFiniteAnimationAt === null || (now - lastFiniteAnimationAt) >= animationQuietMs;
+        const scrollIsIdle = lastScrollActivityAt === null || (now - lastScrollActivityAt) >= scrollIdleMs;
+        const mutationQuiet = (now - lastMutationAt) >= settleOpts.quietMs;
+        if (animIdle && scrollIsIdle && mutationQuiet) {
+          quietSettled = true;
+          quietSettledAt = now;
+          animationQuiet = true;
+          scrollIdle = true;
+          phases.visualStableMs = phases.visualStableMs ?? round((visualStableAt ?? now) - t0, 2);
+          phases.quietSettledMs = round(now - t0, 2);
+          phases.settleAfterMethodMs = methodResolvedAt !== null ? round(now - methodResolvedAt, 2) : null;
+          return {
+            settled: true,
+            quietSettled: true,
+            timedOut: false,
+            settledAt: now,
+            visualSettledAt: visualStableAt ?? now,
+            animationQuiet: true,
+            scrollIdle: true,
+          };
         }
       }
       const now = performance.now();
-      phases.visualStableMs = round(now - t0, 2);
+      if (!visualMet) {
+        visualStableAt = null;
+        phases.visualStableMs = round(now - t0, 2);
+      }
+      quietSettled = false;
+      quietSettledAt = now;
+      animationQuiet = lastFiniteAnimationAt === null || (now - lastFiniteAnimationAt) >= animationQuietMs;
+      scrollIdle = lastScrollActivityAt === null || (now - lastScrollActivityAt) >= scrollIdleMs;
+      phases.quietSettledMs = round(now - t0, 2);
       if (methodResolvedAt !== null) phases.settleAfterMethodMs = round(now - methodResolvedAt, 2);
-      return { settled: false, timedOut: true, settledAt: now };
+      return {
+        settled: visualMet,
+        quietSettled: false,
+        timedOut: true,
+        settledAt: now,
+        visualSettledAt: visualStableAt,
+        animationQuiet,
+        scrollIdle,
+      };
     }
 
+    /**
+     * Restore/finalization boundary for the observation: stops sampling, drains/disconnects the
+     * MutationObserver and listeners, restores all spies/hooks, and returns finalized immutable data.
+     * Idempotent; conflicts and pending animations are surfaced in cleanup issues, not swallowed.
+     */
     function finish() {
       if (finished) return finishedData;
+      // 1. Stop sampling and disconnect observers/listeners before restoring any hooks.
       finished = true;
       sampling = false;
       if (rafHandle !== null) {
@@ -1614,18 +2626,35 @@
       for (const type of ["transitionrun", "transitionstart", "transitionend", "transitioncancel"]) {
         document.removeEventListener(type, transitionHandler, true);
       }
+      document.removeEventListener("scroll", onScrollCapture, true);
       if (longTaskObserver) {
         try { longTaskObserver.disconnect(); } catch {}
         longTaskObserver = null;
       }
+      // 2. Restore method hooks in LIFO order; conflicts pushed during restore are reported later.
       for (let index = restores.length - 1; index >= 0; index -= 1) restores[index]();
       for (const resolve of [...frameWaiters]) resolve();
       frameWaiters.clear();
+
+      // 3. Finalize snapshot/trace outputs; no live-workspace mutation happens here.
 
       if (phases.firstDomMutationMs === null && firstMutationAt !== null) {
         phases.firstDomMutationMs = round(firstMutationAt - t0, 2);
       }
       if (methodResolvedAt === null && methodResolved) methodResolvedAt = performance.now();
+      animationTrace.lastFiniteAnimationAtMs = lastFiniteAnimationAt !== null ? round(lastFiniteAnimationAt - t0, 2) : null;
+      animationTrace.lastScrollActivityAtMs = lastScrollActivityAt !== null ? round(lastScrollActivityAt - t0, 2) : null;
+      const pendingAtFinish = runningAnimationsSnapshot(ws);
+      const trackedStates = { running: 0, pending: 0, finished: 0, idle: 0, paused: 0, other: 0 };
+      for (const animation of trackedAnimations) {
+        const state = animation?.playState ?? "unknown";
+        if (state === "running") trackedStates.running += 1;
+        else if (state === "pending") trackedStates.pending += 1;
+        else if (state === "finished") trackedStates.finished += 1;
+        else if (state === "idle") trackedStates.idle += 1;
+        else if (state === "paused") trackedStates.paused += 1;
+        else trackedStates.other += 1;
+      }
       const finalizedConditions = {};
       for (const [name, stats] of Object.entries(conditions)) finalizedConditions[name] = finalizeConditionStats(stats);
       const animationsOut = {
@@ -1668,8 +2697,57 @@
         transitions: transitionsOut,
         scrollIntoView: {
           calls: scrollIntoViewStats.calls,
+          smoothCalls: scrollIntoViewStats.smoothCalls,
           entries: scrollIntoViewStats.entries,
         },
+        waapi: {
+          calls: waapi.calls,
+          durationMsTotal: round(waapi.durationMsTotal, 2),
+          byDurationMs: waapi.byDurationMs,
+          byTargetClass: waapi.byTargetClass,
+          callsByMethod: waapi.callsByMethod,
+          entries: waapi.entries,
+          trackedTotal: trackedAnimations.size,
+          trackedStates,
+          pendingTracked: trackedStates.running + trackedStates.pending,
+        },
+        nativeScroll: {
+          scrollToCalls: nativeScroll.scrollToCalls,
+          smoothScrollToCalls: nativeScroll.smoothScrollToCalls,
+          instantScrollToCalls: nativeScroll.instantScrollToCalls,
+          byBehavior: nativeScroll.byBehavior,
+          entries: nativeScroll.entries,
+          tabsScrollIntoCalls: nativeScroll.tabsScrollIntoCalls,
+          tabsScrollIntoViewSmoothCalls: nativeScroll.tabsScrollIntoViewSmoothCalls,
+          tabsScrollIntoViewEntries: nativeScroll.tabsScrollIntoViewEntries,
+          scrollEvents: nativeScroll.scrollEvents,
+          scrollEventEntries: nativeScroll.scrollEventEntries,
+          scrollTargets: nativeScroll.scrollTargets,
+        },
+        animationTrace: {
+          framesWithAnyRunning: animationTrace.framesWithAnyRunning,
+          framesWithFiniteRunning: animationTrace.framesWithFiniteRunning,
+          framesWithWaapiRunning: animationTrace.framesWithWaapiRunning,
+          maxConcurrentRunning: animationTrace.maxConcurrentRunning,
+          maxConcurrentFinite: animationTrace.maxConcurrentFinite,
+          maxConcurrentWaapi: animationTrace.maxConcurrentWaapi,
+          lastFiniteAnimationAtMs: animationTrace.lastFiniteAnimationAtMs,
+          lastScrollActivityAtMs: animationTrace.lastScrollActivityAtMs,
+          pendingAtFinish,
+          pendingAtVisualStable,
+        },
+        lateMutations: { ...lateMutations },
+        stability: {
+          visualStableAtMs: visualStableAt !== null ? round(visualStableAt - t0, 2) : null,
+          quietSettledAtMs: quietSettledAt !== null ? round(quietSettledAt - t0, 2) : null,
+          quietSettled,
+          animationQuiet,
+          scrollIdle,
+          settledWhileAnimating,
+          pendingAtVisualStable,
+          pendingAtFinish,
+        },
+        sidebarMutations,
         geometry: {
           framesChanged: geometryStats.framesChanged,
           changes: geometryStats.changes,
@@ -1783,6 +2861,7 @@
     }
   }
 
+  /** Creates the serializable sample-result skeleton (config + empty metric containers) before measurement; pure. */
   function baseSampleResult(params) {
     return {
       method: params.methodName,
@@ -1796,23 +2875,38 @@
       config: {
         methodTimeoutMs: params.methodTimeoutMs,
         settleTimeoutMs: params.settleTimeoutMs,
+        animationQuietMs: params.animationQuietMs ?? 50,
+        scrollIdleMs: params.scrollIdleMs ?? 80,
         stableFrames: params.stableFrames,
         quietMs: params.quietMs,
         maxTraceEvents: params.maxTraceEvents,
         droppedFrameThresholdMs: round(params.droppedFrameThresholdMs ?? (1000 / 60) * 2, 2),
+        profile: params.profile ?? null,
+        seed: params.seed ?? null,
+        resetMode: params.resetMode ?? "warm",
+        cpuThrottle: params.cpuThrottle ?? 1,
+        viewportRequested: params.viewportRequested ?? null,
+        artifactDetail: params.artifactDetail ?? "compact",
       },
+      viewport: params.viewportActual ?? null,
       timing: {},
       phases: {},
       steps: [],
       sequenceSummary: {},
       snapshots: {},
-      errors: { method: null, window: [], plugin: [], instrumentation: [] },
+      cleanup: {},
+      errors: { method: null, window: [], plugin: [], instrumentation: [], cleanup: [] },
       errorCount: 0,
       warnings: [],
       instrumentation: null,
     };
   }
 
+  /**
+   * Assembles one switch result from observation data and validation: cleanup/error accounting,
+   * timing/stability, reuse/churn/transient identity, sidebar comparison, trace, and compact-detail
+   * trimming. Pure; observation lifecycle remains owned by runSample().
+   */
   function buildStepResult(args) {
     const {
       ws, obsData, stepInitialSnapshot, finalSnapshot, stepInitialLayout, finalLayout,
@@ -1820,20 +2914,34 @@
       pluginErrors, params, tokens, stepInitialHeaderEls, stepInitialLeafEls,
       stepInitialHeaderTokenCount, stepInitialLeafTokenCount, targetName, fromName,
       stepIndex, methodResult, methodError, beforeDomCount, afterDomCount, pluginActiveNameAfter,
+      sidebarComparison, hookDiff, appBefore, appAfter, docBefore, docAfter,
     } = args;
     const t0 = obsData.t0;
     const methodErrorInfo = methodError ? errorInfo(methodError) : null;
+    const pendingAtFinish = obsData.stability?.pendingAtFinish ?? null;
+    const pendingFinite = pendingAtFinish?.finiteRunning ?? 0;
+    const pendingWaapi = pendingAtFinish?.waapiRunning ?? 0;
+    // 1. Cleanup/error accounting and timing boundaries.
+    const cleanupIssues = [];
+    if (hookDiff && hookDiff.length > 0) cleanupIssues.push(...hookDiff.map((entry) => `hook:${entry}`));
+    if (!obsData.cleanup.restored) cleanupIssues.push(...obsData.cleanup.conflicts.map((entry) => `observer:${entry}`));
+    if (pendingWaapi > 0) cleanupIssues.push(`pendingWaapi:${pendingWaapi}`);
+    if (pendingFinite > 0) cleanupIssues.push(`pendingFiniteAnimations:${pendingFinite}`);
     const errorCount = (methodErrorInfo ? 1 : 0) +
       obsData.windowErrors.length +
       pluginErrors.length +
-      (obsData.cleanup.restored ? 0 : obsData.cleanup.conflicts.length);
+      (obsData.cleanup.restored ? 0 : obsData.cleanup.conflicts.length) +
+      cleanupIssues.length;
     const frameSamples = obsData.frameSamples;
     const changedFrameIndices = frameSamples.filter((frame) => frame.c).map((frame) => frame.i);
     const methodResolvedMs = methodResolvedAt - methodStart;
     const settleMs = settledAt != null && !methodError ? Math.max(0, settledAt - methodResolvedAt) : null;
+    const visualSettledAt = settleInfo?.visualSettledAt ?? settledAt;
+    const visualSettleMs = visualSettledAt != null && !methodError ? Math.max(0, visualSettledAt - methodResolvedAt) : null;
     const phasesOut = { ...obsData.phases };
     if (settleMs != null && phasesOut.settleAfterMethodMs == null) phasesOut.settleAfterMethodMs = round(settleMs, 2);
 
+    // 2. Leaf/header identity, reuse/churn, transient IDs, and sidebar comparison summaries.
     const initialById = new Map(stepInitialSnapshot.leaves.map((leaf) => [leaf.id, leaf]));
     const finalById = new Map(finalSnapshot.leaves.map((leaf) => [leaf.id, leaf]));
     const reusedIds = finalSnapshot.leaves.filter((leaf) => initialById.has(leaf.id)).map((leaf) => leaf.id);
@@ -1854,6 +2962,7 @@
     const finalRoot = mainRootEl(ws);
     const finalHeaderEls = Array.from(finalRoot?.querySelectorAll(".workspace-tab-header") ?? []);
     const finalLeafEls = Array.from(finalRoot?.querySelectorAll(".workspace-leaf") ?? []);
+    // 3. Assemble the step result, then apply compact-detail trimming.
     const stepResult = {
       step: stepIndex,
       stepNumber: stepIndex + 1,
@@ -1865,21 +2974,39 @@
       timing: {
         methodMs: round(methodResolvedMs, 3),
         settleMs: settleMs != null ? round(settleMs, 3) : null,
+        visualSettleMs: visualSettleMs != null ? round(visualSettleMs, 3) : null,
         totalMs: settleMs != null ? round(Math.max(0, settledAt - methodStart), 3) : null,
+        visualTotalMs: visualSettleMs != null ? round(Math.max(0, methodResolvedMs) + visualSettleMs, 3) : null,
         methodStartMs: round(methodStart - t0, 3),
         methodResolvedAtMs: round(methodResolvedAt - t0, 3),
         settledAtMs: settledAt != null ? round(settledAt - t0, 3) : null,
       },
       stability: {
         settled: settleInfo ? settleInfo.settled : false,
+        quietSettled: settleInfo ? settleInfo.quietSettled === true : false,
         timedOut: settleInfo ? settleInfo.timedOut : false,
+        animationQuiet: settleInfo ? settleInfo.animationQuiet === true : null,
+        scrollIdle: settleInfo ? settleInfo.scrollIdle === true : null,
         skippedForMethodError: !!methodError,
         stableFrames: params.stableFrames,
         quietMs: params.quietMs,
+        animationQuietMs: params.animationQuietMs ?? 50,
+        scrollIdleMs: params.scrollIdleMs ?? 80,
         settleTimeoutMs: params.settleTimeoutMs,
         lastChangeAtMs: round(Math.max(0, obsData.lastChangeAt - t0), 2),
         lastMutationAtMs: round(Math.max(0, obsData.lastMutationAt - t0), 2),
+        visualStableAtMs: obsData.stability?.visualStableAtMs ?? null,
+        quietSettledAtMs: obsData.stability?.quietSettledAtMs ?? null,
+        settledWhileAnimating: obsData.stability?.settledWhileAnimating === true,
+        pendingAtVisualStable: obsData.stability?.pendingAtVisualStable ?? null,
+        pendingAtFinish,
+        lateMutations: obsData.lateMutations,
       },
+      waapi: obsData.waapi,
+      nativeScroll: obsData.nativeScroll,
+      animationTrace: obsData.animationTrace,
+      lateMutations: obsData.lateMutations,
+      sidebars: sidebarComparison ?? null,
       frames: {
         count: obsData.frameIndex,
         changedCount: obsData.changedFrameCount,
@@ -1917,6 +3044,21 @@
         transform: obsData.transform,
       },
       longTasks: obsData.longTasks,
+      cleanup: {
+        valid: cleanupIssues.length === 0,
+        issues: cleanupIssues,
+        hooksRestored: !hookDiff || hookDiff.length === 0,
+        hookConflicts: hookDiff ?? [],
+        appContainerBefore: appBefore ?? null,
+        appContainerAfter: appAfter ?? null,
+        noTransitionRestored: !appBefore || !appAfter ? true : appBefore.noTransition === appAfter.noTransition,
+        pendingWaapi,
+        pendingFiniteAnimations: pendingFinite,
+        pendingRunning: pendingAtFinish?.running ?? 0,
+        pendingAtFinish,
+        documentElementsBefore: docBefore ?? null,
+        documentElementsAfter: docAfter ?? null,
+      },
       trace: {
         eventCount: obsData.events.length,
         totalEvents: Object.values(obsData.traceCounts).reduce((sum, n) => sum + n, 0),
@@ -1989,6 +3131,12 @@
           stepInitialSnapshot.sidebar.right !== finalSnapshot.sidebar.right,
       },
       domNodeCount: {
+        mainBefore: beforeDomCount,
+        mainAfter: afterDomCount,
+        mainDelta: afterDomCount - beforeDomCount,
+        documentBefore: docBefore ?? null,
+        documentAfter: docAfter ?? null,
+        documentDelta: typeof docBefore === "number" && typeof docAfter === "number" ? docAfter - docBefore : null,
         before: beforeDomCount,
         after: afterDomCount,
         delta: afterDomCount - beforeDomCount,
@@ -2003,15 +3151,26 @@
         window: obsData.windowErrors,
         plugin: pluginErrors,
         instrumentation: obsData.cleanup.restored ? [] : obsData.cleanup.conflicts,
+        cleanup: cleanupIssues,
       },
       errorCount,
       warnings: settleInfo?.timedOut ? ["visual stability timeout"] : [],
       instrumentation: {
         ...obsData.cleanup,
         affectsTiming: true,
-        notes: "MutationObserver, rAF signature sampling, geometry/motion reads, event listeners, animation/transition listeners, and method spies instrument the measured switch; methodMs includes their overhead.",
+        notes: "MutationObserver, rAF signature/motion sampling, WAAPI/native scroll spies, animation/transition listeners, geometry reads, and method spies instrument the measured switch; methodMs includes their overhead.",
       },
     };
+    if ((params.artifactDetail ?? "compact") === "compact") {
+      if (stepResult.snapshots?.initial) delete stepResult.snapshots.initial.layout;
+      if (stepResult.snapshots?.final) delete stepResult.snapshots.final.layout;
+      if (stepResult.validation?.expected) delete stepResult.validation.expected.tree;
+      if (stepResult.validation?.actual) stepResult.validation.actual = { ...stepResult.validation.actual, leaves: stepResult.validation.actual.leaves?.slice(0, 40) };
+      if (stepResult.trace) stepResult.trace.events = stepResult.trace.events?.slice(0, 300) ?? [];
+      if (stepResult.sidebars) {
+        // Keep per-step sidebar summaries compact; detailed DOM lists are not serialized here.
+      }
+    }
     return stepResult;
   }
 
@@ -2048,6 +3207,7 @@
     return out;
   }
 
+  /** Aggregates per-step CSS animation/transition counts and durations into sequence totals; pure. */
   function aggregateAnimation(steps) {
     const animations = { start: 0, end: 0, cancel: 0, pendingAtStepEnd: 0, byName: {}, totalDurationMs: 0, maxDurationMs: 0 };
     const transitions = { run: 0, start: 0, end: 0, cancel: 0, pendingAtStepEnd: 0, byProperty: {}, totalDurationMs: 0, maxDurationMs: 0 };
@@ -2146,6 +3306,7 @@
     return out;
   }
 
+  /** Sums per-step main-workspace mutation counters into a sequence total; pure. */
   function sumMutationStats(steps) {
     const out = {
       records: 0,
@@ -2184,6 +3345,90 @@
     return out;
   }
 
+  /**
+   * Aggregates per-step sidebar preservation/mutation stats and initial-vs-final comparisons for
+   * both sides. Pure; empty steps still produce zeroed counts and preserved=false.
+   */
+  function aggregateSidebars(steps, initialSidebars, finalSidebars) {
+    const sides = ["left", "right"];
+    const summary = {};
+    for (const side of sides) {
+      const stepSides = steps.map((step) => step.sidebars?.[side]).filter(Boolean);
+      const sumField = (path) => stepSides.reduce((total, item) => total + (path(item) ?? 0), 0);
+      summary[side] = {
+        stepsPreserved: stepSides.filter((item) => item.preserved === true).length,
+        leaves: {
+          totalReused: sumField((item) => item.leaves?.reused),
+          totalCreated: sumField((item) => item.leaves?.created),
+          totalRemoved: sumField((item) => item.leaves?.removed),
+          finalLeavesNotInitial: finalSidebars?.[side]?.raw
+            ? finalSidebars[side].raw.leafIds.filter((id) => !new Set(initialSidebars?.[side]?.raw?.leafIds ?? []).has(id)).length
+            : null,
+        },
+        headers: {
+          totalReused: sumField((item) => item.headers?.reused),
+          totalCreated: sumField((item) => item.headers?.created),
+          totalRemoved: sumField((item) => item.headers?.removed),
+        },
+        leafContainers: {
+          totalReused: sumField((item) => item.leafContainers?.reused),
+          totalCreated: sumField((item) => item.leafContainers?.created),
+          totalRemoved: sumField((item) => item.leafContainers?.removed),
+        },
+        mutations: stepSides.reduce((acc, item) => {
+          const m = item.mutations;
+          if (!m) return acc;
+          acc.records += m.records ?? 0;
+          acc.addedElements += m.addedElements ?? 0;
+          acc.removedElements += m.removedElements ?? 0;
+          acc.attributeChanges += m.attributeChanges ?? 0;
+          return acc;
+        }, { records: 0, addedElements: 0, removedElements: 0, attributeChanges: 0 }),
+        activeHeaderPreservedAll: stepSides.length > 0 && stepSides.every((item) => item.activeHeaderPreserved === true),
+        collapsedPreservedAll: stepSides.length > 0 && stepSides.every((item) => item.collapsedPreserved === true),
+        dimensionsPreservedAll: stepSides.length > 0 && stepSides.every((item) => item.dimensionsPreserved === true),
+      };
+    }
+    const initialFinal = compareSidebars(initialSidebars, finalSidebars, null);
+    const stepsPreserved = steps.every((step) => step.sidebars?.preserved === true);
+    return {
+      preserved: stepsPreserved && initialFinal.preserved === true,
+      stepsPreserved: steps.filter((step) => step.sidebars?.preserved === true).length,
+      stepCount: steps.length,
+      initial: summarizeSidebarState(initialSidebars),
+      final: summarizeSidebarState(finalSidebars),
+      initialFinalComparison: {
+        preserved: initialFinal.preserved,
+        left: initialFinal.left,
+        right: initialFinal.right,
+      },
+      left: summary.left,
+      right: summary.right,
+    };
+  }
+
+  function aggregateMetaNumbers(steps) {
+    const sums = {};
+    const flags = {};
+    for (const step of steps) {
+      const meta = step.meta;
+      if (!meta || typeof meta !== "object" || Array.isArray(meta)) continue;
+      for (const [key, value] of Object.entries(meta)) {
+        if (typeof value === "number" && Number.isFinite(value)) {
+          sums[key] = round((sums[key] ?? 0) + value, 3);
+        } else if (typeof value === "boolean") {
+          flags[key] = (flags[key] ?? 0) + (value ? 1 : 0);
+        }
+      }
+    }
+    return { numericSums: sums, booleanTrueCounts: flags };
+  }
+
+  /**
+   * Reads plugin active state, data.json, and native workspaces.json and compares them with the
+   * requested sequence and live final workspace. Read-only; read errors are recorded in result fields
+   * and reported as stale flags/diffs, never thrown.
+   */
   async function checkPersistedModel(args) {
     const { ws, plugin, startName, sequence, finalSnapshot, finalValidationStart, pluginActivePath } = args;
     const model = plugin.state?.workspaces ?? {};
@@ -2262,19 +3507,29 @@
     };
   }
 
+  /**
+   * Aggregates all steps and sample-boundary captures into the sequence summary: timing/phases,
+   * validation, transient/frame health, churn/reuse/leaks, sidebars/pane/cleanup, animations/WAAPI/
+   * scroll, motion, CPU/viewport/meta, and persisted-model checks. Pure; returns a JSON-safe object.
+   */
   function buildSequenceSummary(args) {
+    // 1. Timing, phases, validation, transient frames, and frame health.
     const {
       steps, startName, sequence, startValidation, finalValidationStart,
       sampleInitialSnapshot, sampleFinalSnapshot, sampleInitialHeaderEls, sampleInitialLeafEls,
       sampleFinalHeaderEls, sampleFinalLeafEls, sampleInitialDomCount, sampleFinalDomCount,
       domCounts, persistedModel, droppedFrameThresholdMs,
+      sampleInitialSidebars, sampleFinalSidebars, paneState, rendererCpu,
+      viewportAtStart, viewportAtEnd, documentInitialCount, documentFinalCount,
     } = args;
     const completed = steps.length === sequence.length;
     const stepMethod = numericStats(steps.map((step) => step.timing?.methodMs));
     const stepSettle = numericStats(steps.map((step) => step.timing?.settleMs));
+    const stepVisualSettle = numericStats(steps.map((step) => step.timing?.visualSettleMs));
     const stepTotal = numericStats(steps.map((step) => step.timing?.totalMs));
     const totalMethodMs = round(steps.reduce((sum, step) => sum + (step.timing?.methodMs ?? 0), 0), 3);
     const totalSettleMs = round(steps.reduce((sum, step) => sum + (step.timing?.settleMs ?? 0), 0), 3);
+    const totalVisualSettleMs = round(steps.reduce((sum, step) => sum + (step.timing?.visualSettleMs ?? 0), 0), 3);
     const totalMs = round(steps.reduce((sum, step) => sum + (step.timing?.totalMs ?? 0), 0), 3);
     const phaseNames = [
       "firstDomMutationMs",
@@ -2285,6 +3540,8 @@
       "targetFocusCompleteMs",
       "methodSettledMs",
       "visualStableMs",
+      "visualSettleAfterMethodMs",
+      "quietSettledMs",
       "settleAfterMethodMs",
     ];
     const phaseStats = {};
@@ -2343,6 +3600,165 @@
     const finalLeafContainersNotInitial = sampleFinalLeafEls.filter((el) => !sampleInitialLeafEls.has(el)).length;
 
     const emptyWorkspaces = persistedModel?.emptyWorkspaces ?? [];
+    // 2. Churn/reuse, animation/WAAPI/native-scroll, settling, motion, leaks, and meta aggregates.
+    const waapiAggregate = {
+      calls: 0,
+      durationMsTotal: 0,
+      byDurationMs: {},
+      byTargetClass: {},
+      callsByMethod: { play: 0, pause: 0, finish: 0, cancel: 0 },
+      entries: [],
+      trackedTotal: 0,
+      trackedStates: { running: 0, pending: 0, finished: 0, idle: 0, paused: 0, other: 0 },
+      pendingTrackedTotal: 0,
+      stepsWithCalls: 0,
+    };
+    const nativeScrollAggregate = {
+      scrollToCalls: 0,
+      smoothScrollToCalls: 0,
+      instantScrollToCalls: 0,
+      byBehavior: {},
+      tabsScrollIntoCalls: 0,
+      tabsScrollIntoViewSmoothCalls: 0,
+      scrollEvents: 0,
+      scrollTargets: {},
+      entries: [],
+      tabsScrollIntoViewEntries: [],
+      scrollEventEntries: [],
+      entriesTruncated: false,
+    };
+    const animationTraceAggregate = {
+      framesWithAnyRunning: 0,
+      framesWithFiniteRunning: 0,
+      framesWithWaapiRunning: 0,
+      maxConcurrentRunning: 0,
+      maxConcurrentFinite: 0,
+      maxConcurrentWaapi: 0,
+      lastFiniteAnimationAtMs: null,
+      lastScrollActivityAtMs: null,
+    };
+    const lateMutationsAggregate = {
+      afterMethod: 0,
+      afterVisualStable: 0,
+      firstAfterMethodAtMs: null,
+      lastAfterMethodAtMs: null,
+      lastAfterVisualStableAtMs: null,
+    };
+    const settlingAggregate = {
+      stepsSettled: 0,
+      stepsQuietSettled: 0,
+      stepsTimedOut: 0,
+      stepsSettledWhileAnimating: 0,
+      stepsAnimationQuiet: 0,
+      stepsScrollIdle: 0,
+      pendingAtFinishFiniteTotal: 0,
+      pendingAtFinishWaapiTotal: 0,
+      pendingAtFinishRunningTotal: 0,
+      pendingAtFinishMaxTotal: 0,
+      maxFiniteRunningAtFinish: 0,
+    };
+    const cleanupAggregate = {
+      valid: true,
+      invalidSteps: [],
+      hooksRestored: true,
+      observerRestored: true,
+      pendingWaapiTotal: 0,
+      pendingFiniteTotal: 0,
+      noTransitionRestoredSteps: 0,
+      appContainerNoTransitionBefore: 0,
+      appContainerNoTransitionAfter: 0,
+    };
+    for (const step of steps) {
+      const wa = step.waapi;
+      if (wa) {
+        if ((wa.calls ?? 0) > 0) waapiAggregate.stepsWithCalls += 1;
+        waapiAggregate.calls += wa.calls ?? 0;
+        waapiAggregate.durationMsTotal += wa.durationMsTotal ?? 0;
+        for (const [key, value] of Object.entries(wa.byDurationMs ?? {})) waapiAggregate.byDurationMs[key] = (waapiAggregate.byDurationMs[key] ?? 0) + value;
+        for (const [key, value] of Object.entries(wa.byTargetClass ?? {})) waapiAggregate.byTargetClass[key] = (waapiAggregate.byTargetClass[key] ?? 0) + value;
+        for (const key of Object.keys(waapiAggregate.callsByMethod)) waapiAggregate.callsByMethod[key] += wa.callsByMethod?.[key] ?? 0;
+        waapiAggregate.trackedTotal += wa.trackedTotal ?? 0;
+        for (const key of Object.keys(waapiAggregate.trackedStates)) waapiAggregate.trackedStates[key] += wa.trackedStates?.[key] ?? 0;
+        waapiAggregate.pendingTrackedTotal += wa.pendingTracked ?? 0;
+        for (const entry of wa.entries ?? []) {
+          if (waapiAggregate.entries.length < 120) waapiAggregate.entries.push({ ...entry, step: step.step });
+        }
+      }
+      const ns = step.nativeScroll;
+      if (ns) {
+        nativeScrollAggregate.scrollToCalls += ns.scrollToCalls ?? 0;
+        nativeScrollAggregate.smoothScrollToCalls += ns.smoothScrollToCalls ?? 0;
+        nativeScrollAggregate.instantScrollToCalls += ns.instantScrollToCalls ?? 0;
+        for (const [key, value] of Object.entries(ns.byBehavior ?? {})) nativeScrollAggregate.byBehavior[key] = (nativeScrollAggregate.byBehavior[key] ?? 0) + value;
+        nativeScrollAggregate.tabsScrollIntoCalls += ns.tabsScrollIntoCalls ?? 0;
+        nativeScrollAggregate.tabsScrollIntoViewSmoothCalls += ns.tabsScrollIntoViewSmoothCalls ?? 0;
+        nativeScrollAggregate.scrollEvents += ns.scrollEvents ?? 0;
+        for (const [key, value] of Object.entries(ns.scrollTargets ?? {})) nativeScrollAggregate.scrollTargets[key] = (nativeScrollAggregate.scrollTargets[key] ?? 0) + value;
+        for (const entry of ns.entries ?? []) {
+          if (nativeScrollAggregate.entries.length < 120) nativeScrollAggregate.entries.push({ ...entry, step: step.step });
+          else nativeScrollAggregate.entriesTruncated = true;
+        }
+        for (const entry of ns.tabsScrollIntoViewEntries ?? []) {
+          if (nativeScrollAggregate.tabsScrollIntoViewEntries.length < 120) nativeScrollAggregate.tabsScrollIntoViewEntries.push({ ...entry, step: step.step });
+        }
+        for (const entry of ns.scrollEventEntries ?? []) {
+          if (nativeScrollAggregate.scrollEventEntries.length < 120) nativeScrollAggregate.scrollEventEntries.push({ ...entry, step: step.step });
+        }
+      }
+      const at = step.animationTrace;
+      if (at) {
+        animationTraceAggregate.framesWithAnyRunning += at.framesWithAnyRunning ?? 0;
+        animationTraceAggregate.framesWithFiniteRunning += at.framesWithFiniteRunning ?? 0;
+        animationTraceAggregate.framesWithWaapiRunning += at.framesWithWaapiRunning ?? 0;
+        if ((at.maxConcurrentRunning ?? 0) > animationTraceAggregate.maxConcurrentRunning) animationTraceAggregate.maxConcurrentRunning = at.maxConcurrentRunning;
+        if ((at.maxConcurrentFinite ?? 0) > animationTraceAggregate.maxConcurrentFinite) animationTraceAggregate.maxConcurrentFinite = at.maxConcurrentFinite;
+        if ((at.maxConcurrentWaapi ?? 0) > animationTraceAggregate.maxConcurrentWaapi) animationTraceAggregate.maxConcurrentWaapi = at.maxConcurrentWaapi;
+        if (at.lastFiniteAnimationAtMs != null) animationTraceAggregate.lastFiniteAnimationAtMs = Math.max(animationTraceAggregate.lastFiniteAnimationAtMs ?? 0, at.lastFiniteAnimationAtMs);
+        if (at.lastScrollActivityAtMs != null) animationTraceAggregate.lastScrollActivityAtMs = Math.max(animationTraceAggregate.lastScrollActivityAtMs ?? 0, at.lastScrollActivityAtMs);
+      }
+      const lm = step.lateMutations;
+      if (lm) {
+        lateMutationsAggregate.afterMethod += lm.afterMethod ?? 0;
+        lateMutationsAggregate.afterVisualStable += lm.afterVisualStable ?? 0;
+        if (lm.firstAfterMethodAtMs != null) lateMutationsAggregate.firstAfterMethodAtMs = lateMutationsAggregate.firstAfterMethodAtMs == null ? lm.firstAfterMethodAtMs : Math.min(lateMutationsAggregate.firstAfterMethodAtMs, lm.firstAfterMethodAtMs);
+        if (lm.lastAfterMethodAtMs != null) lateMutationsAggregate.lastAfterMethodAtMs = Math.max(lateMutationsAggregate.lastAfterMethodAtMs ?? 0, lm.lastAfterMethodAtMs);
+        if (lm.lastAfterVisualStableAtMs != null) lateMutationsAggregate.lastAfterVisualStableAtMs = Math.max(lateMutationsAggregate.lastAfterVisualStableAtMs ?? 0, lm.lastAfterVisualStableAtMs);
+      }
+      const st = step.stability;
+      if (st) {
+        if (st.settled === true) settlingAggregate.stepsSettled += 1;
+        if (st.quietSettled === true) settlingAggregate.stepsQuietSettled += 1;
+        if (st.timedOut === true) settlingAggregate.stepsTimedOut += 1;
+        if (st.settledWhileAnimating === true) settlingAggregate.stepsSettledWhileAnimating += 1;
+        if (st.animationQuiet === true) settlingAggregate.stepsAnimationQuiet += 1;
+        if (st.scrollIdle === true) settlingAggregate.stepsScrollIdle += 1;
+        const pending = st.pendingAtFinish ?? {};
+        settlingAggregate.pendingAtFinishFiniteTotal += pending.finiteRunning ?? 0;
+        settlingAggregate.pendingAtFinishWaapiTotal += pending.waapiRunning ?? 0;
+        settlingAggregate.pendingAtFinishRunningTotal += pending.running ?? 0;
+        if ((pending.running ?? 0) > settlingAggregate.pendingAtFinishMaxTotal) settlingAggregate.pendingAtFinishMaxTotal = pending.running;
+        if ((pending.finiteRunning ?? 0) > settlingAggregate.maxFiniteRunningAtFinish) settlingAggregate.maxFiniteRunningAtFinish = pending.finiteRunning;
+      }
+      const cl = step.cleanup;
+      if (cl) {
+        if (cl.valid !== true) {
+          cleanupAggregate.valid = false;
+          cleanupAggregate.invalidSteps.push({ step: step.step, target: step.target, issues: cl.issues ?? [] });
+        }
+        if (cl.hooksRestored !== true) cleanupAggregate.hooksRestored = false;
+        if (step.instrumentation?.restored === false) cleanupAggregate.observerRestored = false;
+        cleanupAggregate.pendingWaapiTotal += cl.pendingWaapi ?? 0;
+        cleanupAggregate.pendingFiniteTotal += cl.pendingFiniteAnimations ?? 0;
+        if (cl.noTransitionRestored === true) cleanupAggregate.noTransitionRestoredSteps += 1;
+        if (cl.appContainerBefore?.noTransition) cleanupAggregate.appContainerNoTransitionBefore += 1;
+        if (cl.appContainerAfter?.noTransition) cleanupAggregate.appContainerNoTransitionAfter += 1;
+      }
+    }
+    waapiAggregate.durationMsTotal = round(waapiAggregate.durationMsTotal, 2);
+    // 3. Sidebar/pane/CPU/cleanup summary and sequence result assembly.
+    const sidebarsAggregate = aggregateSidebars(steps, sampleInitialSidebars, sampleFinalSidebars);
+    const cleanupValid = cleanupAggregate.valid && cleanupAggregate.hooksRestored && cleanupAggregate.observerRestored && cleanupAggregate.pendingWaapiTotal === 0 && cleanupAggregate.pendingFiniteTotal === 0;
+    const docElementDelta = typeof documentInitialCount === "number" && typeof documentFinalCount === "number" ? documentFinalCount - documentInitialCount : null;
     return {
       stepCount: sequence.length,
       completedSteps: steps.length,
@@ -2351,9 +3767,11 @@
       timing: {
         totalMethodMs,
         totalSettleMs,
+        totalVisualSettleMs,
         totalMs,
         stepMethod,
         stepSettle,
+        stepVisualSettle,
         stepTotal,
       },
       phases: phaseStats,
@@ -2375,6 +3793,11 @@
       },
       frameHealth,
       animation: aggregateAnimation(steps),
+      waapi: waapiAggregate,
+      nativeScroll: nativeScrollAggregate,
+      animationTrace: animationTraceAggregate,
+      lateMutations: lateMutationsAggregate,
+      settling: settlingAggregate,
       motion: aggregateMotion(steps),
       scrollIntoView: aggregateScrollIntoView(steps),
       longTasks: aggregateLongTasks(steps),
@@ -2423,6 +3846,9 @@
         final: sampleFinalDomCount,
         delta: domElementCountDelta,
         peak: Math.max(...domCounts, sampleFinalDomCount),
+        documentInitial: documentInitialCount ?? null,
+        documentFinal: documentFinalCount ?? null,
+        documentDelta: docElementDelta,
       },
       leaks: {
         leafCountDelta,
@@ -2438,11 +3864,25 @@
         emptyWorkspaces,
       },
       persistedModel,
+      sidebars: sidebarsAggregate,
+      sidebarsPreserved: sidebarsAggregate.preserved === true,
+      cleanup: cleanupAggregate,
+      cleanupValid,
+      paneState: paneState ?? { applied: false, restored: null },
+      cpu: rendererCpu ?? { supported: false },
+      viewport: { start: viewportAtStart ?? null, end: viewportAtEnd ?? null },
+      metaAggregates: aggregateMetaNumbers(steps),
       sidebarChanged: sampleInitialSnapshot.sidebar.left !== sampleFinalSnapshot.sidebar.left ||
         sampleInitialSnapshot.sidebar.right !== sampleFinalSnapshot.sidebar.right,
     };
   }
 
+  /**
+   * Runs one sample in the renderer: validates the pristine start, establishes pane-state baseline,
+   * executes every switch under per-switch observation, captures final/persisted state, and writes
+   * the result file. Method failures abort remaining switches; observation cleanup runs on error and
+   * the result is committed as ok:false before returning.
+   */
   async function runSample(params) {
     const ws = app.workspace;
     const plugin = app.plugins.plugins.omux;
@@ -2465,20 +3905,30 @@
         pristineItems[name] = deepClone(item);
       }
       const startItem = pristineItems[startName];
-      const sampleInitialSnapshot = captureSnapshot(ws, tokens);
-      const sampleInitialLayout = mainLayoutSnapshot(ws);
-      const sampleInitialDomCount = mainDomElementCount(ws);
-      const startValidation = validateAgainst(ws, startItem, sampleInitialSnapshot, { includeFocus: false });
+      // 1. Preflight the pristine start, establish deterministic pane state, and snapshot the baseline.
+      const prePaneSnapshot = captureSnapshot(ws, tokens);
+      const startValidation = validateAgainst(ws, startItem, prePaneSnapshot, { includeFocus: false });
       result.startValidation = startValidation;
       if (!startValidation.targetMatch) {
         throw new Error(`Start state mismatch: ${(startValidation.diffs ?? []).join("; ") || "unknown mismatch"}`);
       }
+      const paneSetup = await setupPaneState(ws);
+      const sampleInitialSnapshot = captureSnapshot(ws, tokens);
+      const sampleInitialLayout = mainLayoutSnapshot(ws);
+      const sampleInitialDomCount = mainDomElementCount(ws);
+      const sampleInitialSidebars = captureSidebarState(ws);
+      const documentInitialCount = documentElementCount();
+      const viewportAtStart = viewportSnapshot(ws);
+      result.viewport = { requested: params.viewportRequested ?? null, initial: viewportAtStart };
+      const cpuStart = readRendererCpuUsage();
+      const sampleWallStart = performance.now();
       const initialRoot = mainRootEl(ws);
       const sampleInitialHeaderEls = new Set(Array.from(initialRoot?.querySelectorAll(".workspace-tab-header") ?? []));
       const sampleInitialLeafEls = new Set(Array.from(initialRoot?.querySelectorAll(".workspace-leaf") ?? []));
       for (const el of sampleInitialHeaderEls) headerToken(tokens, el);
       for (const el of sampleInitialLeafEls) leafContainerToken(tokens, el);
 
+      // 2. Run each switch under observation; method failure stops the sequence after cleanup.
       const fixtureInfo = params.fixtureInfo ?? {};
       const source = await app.vault.adapter.read(METHOD_PATH);
       const factory = compileMethod(source);
@@ -2503,6 +3953,10 @@
         const stepInitialSnapshot = captureSnapshot(ws, tokens);
         const stepInitialLayout = mainLayoutSnapshot(ws);
         const beforeDomCount = mainDomElementCount(ws);
+        const sidebarBefore = captureSidebarState(ws);
+        const hookBefore = captureHookSnapshot(ws, app);
+        const appBefore = appContainerSnapshot();
+        const docBefore = documentElementCount();
         const sourceValidation = validateAgainst(ws, pristineItems[fromName], stepInitialSnapshot, { includeFocus: false });
         const rootBefore = mainRootEl(ws);
         const stepInitialHeaderEls = new Set(Array.from(rootBefore?.querySelectorAll(".workspace-tab-header") ?? []));
@@ -2615,6 +4069,8 @@
             settleTimeoutMs: params.settleTimeoutMs,
             stableFrames: params.stableFrames,
             quietMs: params.quietMs,
+            animationQuietMs: params.animationQuietMs ?? 50,
+            scrollIdleMs: params.scrollIdleMs ?? 80,
           });
           settledAt = settleInfo.settledAt;
         }
@@ -2623,6 +4079,12 @@
         observation = null;
         const finalLayout = mainLayoutSnapshot(ws);
         const afterDomCount = mainDomElementCount(ws);
+        const sidebarAfter = captureSidebarState(ws);
+        const hookAfter = captureHookSnapshot(ws, app);
+        const appAfter = appContainerSnapshot();
+        const docAfter = documentElementCount();
+        const hookDiff = diffHookSnapshot(hookBefore, hookAfter);
+        const sidebarComparison = compareSidebars(sidebarBefore, sidebarAfter, obsData.sidebarMutations);
         const pluginErrors = pluginErrorEntries(plugin).slice(pluginErrorsBefore).map((entry) => ({
           timestamp: entry.timestamp,
           scope: entry.scope,
@@ -2637,6 +4099,7 @@
           pluginErrors, params, tokens, stepInitialHeaderEls, stepInitialLeafEls,
           stepInitialHeaderTokenCount, stepInitialLeafTokenCount, targetName, fromName,
           stepIndex, methodResult, methodError, beforeDomCount, afterDomCount, pluginActiveNameAfter,
+          sidebarComparison, hookDiff, appBefore, appAfter, docBefore, docAfter,
         });
         steps.push(stepResult);
         domCounts.push(afterDomCount);
@@ -2652,8 +4115,24 @@
         }
       }
 
+      // 3. Capture final live state, pane restoration, and model/mirror checks.
       const finalCellSnapshot = captureSnapshot(ws, tokens);
       sampleFinalSnapshot = finalCellSnapshot;
+      const sampleFinalSidebars = captureSidebarState(ws);
+      const documentFinalCount = documentElementCount();
+      const viewportAtEnd = viewportSnapshot(ws);
+      const cpuEnd = readRendererCpuUsage();
+      const sampleWallMs = round(Math.max(0, performance.now() - sampleWallStart), 3);
+      const rendererCpuBase = cpuDelta(cpuStart, cpuEnd);
+      const rendererCpu = rendererCpuBase.supported
+        ? {
+          ...rendererCpuBase,
+          wallMs: sampleWallMs,
+          cpuWallRatio: sampleWallMs > 0 ? round(rendererCpuBase.totalMs / sampleWallMs, 4) : null,
+        }
+        : { supported: false, wallMs: sampleWallMs };
+      const paneAfter = capturePaneStateSnapshot(ws);
+      const paneState = comparePaneState(paneSetup, paneAfter);
       const finalRoot = mainRootEl(ws);
       const sampleFinalHeaderEls = Array.from(finalRoot?.querySelectorAll(".workspace-tab-header") ?? []);
       const sampleFinalLeafEls = Array.from(finalRoot?.querySelectorAll(".workspace-leaf") ?? []);
@@ -2668,16 +4147,25 @@
         ws, plugin, startName, sequence, finalSnapshot: sampleFinalSnapshot,
         finalValidationStart, pluginActivePath,
       });
+      // 4. Aggregate metrics and cleanup/error accounting, then commit the sample artifact result.
       const sequenceSummary = buildSequenceSummary({
         steps, startName, sequence, startValidation, finalValidationStart,
         sampleInitialSnapshot, sampleFinalSnapshot, sampleInitialHeaderEls, sampleInitialLeafEls,
         sampleFinalHeaderEls, sampleFinalLeafEls, sampleInitialDomCount, sampleFinalDomCount,
         domCounts, persistedModel, droppedFrameThresholdMs,
+        sampleInitialSidebars, sampleFinalSidebars, paneState, rendererCpu,
+        viewportAtStart, viewportAtEnd, documentInitialCount, documentFinalCount,
       });
       result.steps = steps;
       result.sequenceSummary = sequenceSummary;
       result.timing = sequenceSummary.timing;
       result.phases = sequenceSummary.phases;
+      result.viewport = { requested: params.viewportRequested ?? null, initial: viewportAtStart, final: viewportAtEnd };
+      result.cleanup = {
+        valid: sequenceSummary.cleanupValid === true,
+        cleanup: sequenceSummary.cleanup,
+        sidebarsPreserved: sequenceSummary.sidebarsPreserved === true,
+      };
       result.snapshots = {
         initial: {
           activeLeafId: sampleInitialSnapshot.activeLeafId,
@@ -2703,6 +4191,11 @@
         initialLeafContainerCount: sampleInitialLeafEls.size,
         finalLeafContainerCount: sampleFinalLeafEls.length,
         sidebarChanged: sequenceSummary.sidebarChanged,
+        sidebars: {
+          initial: summarizeSidebarState(sampleInitialSidebars),
+          final: summarizeSidebarState(sampleFinalSidebars),
+        },
+        viewport: { initial: viewportAtStart, final: viewportAtEnd },
       };
       if (sampleMethodError) {
         result.errors.method = errorInfo(sampleMethodError);
@@ -2710,18 +4203,22 @@
       }
       const stepWindowErrors = steps.flatMap((step) => (step.errors?.window ?? []).map((entry) => ({ ...entry, step: step.step })));
       const instrumentationConflicts = steps.flatMap((step) => (step.errors?.instrumentation ?? []).map((entry) => ({ step: step.step, conflict: entry })));
+      const cleanupErrors = steps.flatMap((step) => (step.errors?.cleanup ?? []).map((issue) => ({ step: step.step, issue })));
       result.errors.window = stepWindowErrors;
       result.errors.plugin = allSamplePluginErrors;
       result.errors.instrumentation = instrumentationConflicts;
-      result.errorCount = (result.errors.method ? 1 : 0) + result.errors.window.length + result.errors.plugin.length + result.errors.instrumentation.length;
-      result.ok = !sampleMethodError && result.errorCount === 0 && !aborted;
+      result.errors.cleanup = cleanupErrors;
+      result.errorCount = (result.errors.method ? 1 : 0) + result.errors.window.length + result.errors.plugin.length + result.errors.instrumentation.length + result.errors.cleanup.length;
+      result.ok = !sampleMethodError && result.errorCount === 0 && !aborted && sequenceSummary.cleanupValid === true;
       result.warnings = steps.flatMap((step) => (step.warnings ?? []).map((warning) => ({ step: step.step, warning })));
       result.instrumentation = {
         stepsInstrumented: steps.filter((step) => step.instrumentation).length,
         restored: steps.every((step) => !step.instrumentation || step.instrumentation.restored === true),
+        hooksRestored: sequenceSummary.cleanup.hooksRestored === true,
+        cleanupValid: sequenceSummary.cleanupValid === true,
         conflicts: instrumentationConflicts,
         affectsTiming: true,
-        notes: "Per-switch instrumentation uses MutationObserver, rAF signature/motion sampling, geometry/scroll/transform reads, event and animation listeners, scrollIntoView spy, longtask PerformanceObserver, and method spies; methodMs includes their overhead.",
+        notes: "Per-switch instrumentation uses MutationObserver, rAF signature/motion sampling, WAAPI and native scroll spies, animation/transition listeners, geometry reads, longtask PerformanceObserver, and method spies; methodMs includes their overhead.",
       };
       await writeResult(RESULT_PATH, result);
       return {
