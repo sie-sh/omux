@@ -10,6 +10,7 @@ import { SidebarController } from "./app/sidebar-controller";
 import { DocumentStore } from "./app/document-store";
 import { OperationCoordinator } from "./app/operation-coordinator";
 import { WorkspaceRuntime } from "./runtime/workspace-runtime";
+import { SidebarRuntime } from "./runtime/sidebar-runtime";
 import { ObsidianHost } from "./host/obsidian-host";
 import { actionById, actionToggle, type PickerActionId } from "./core/actions";
 import { CommandController } from "./features/command-controller";
@@ -128,7 +129,7 @@ export default class OmuxPlugin extends Plugin {
       (name) => this.statusBar?.setPlanned("workspace", name),
     );
     this.sidebars = new SidebarController(
-      host,
+      new SidebarRuntime(host),
       this.documentStore,
       this.coordinator,
       () => this.updateStatusBar(),

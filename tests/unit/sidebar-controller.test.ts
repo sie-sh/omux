@@ -4,6 +4,7 @@ import { emptySidebarPreset } from "../../src/core/sidebars";
 import { OMUX_DATA_VERSION, defaultOmuxSettings } from "../../src/core/migration";
 import { DocumentStore } from "../../src/app/document-store";
 import { OperationCoordinator } from "../../src/app/operation-coordinator";
+import { SidebarRuntime } from "../../src/runtime/sidebar-runtime";
 import { mock } from "bun:test";
 
 mock.module("obsidian", () => ({
@@ -54,7 +55,7 @@ describe("SidebarController regressions", () => {
       cancelFocusGuard: () => undefined,
     } as never;
     const coordinator = new OperationCoordinator(store, { save: async () => undefined });
-    const controller = new SidebarController(host, store, coordinator, () => undefined);
+    const controller = new SidebarController(new SidebarRuntime(host), store, coordinator, () => undefined);
     await controller.initialize({ deferCommit: true });
     expect(applies).toBe(2);
     expect(store.get().sidebars?.active).toBe("saved");
@@ -84,7 +85,7 @@ describe("SidebarController regressions", () => {
       cancelFocusGuard: () => undefined,
     } as never;
     const coordinator = new OperationCoordinator(store, { save: async () => { dataSaves += 1; } });
-    const controller = new SidebarController(host, store, coordinator, () => undefined);
+    const controller = new SidebarController(new SidebarRuntime(host), store, coordinator, () => undefined);
     await controller.initialize({ deferCommit: true });
     live = presetWithLabel("changed-view");
     await (controller as unknown as { saveCurrentLayout(): Promise<void> }).saveCurrentLayout();
