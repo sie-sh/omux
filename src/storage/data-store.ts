@@ -8,9 +8,9 @@ import type {
   SidebarsState,
   WorkspaceItem,
   WorkspacesState,
-} from "../types";
+} from "../base/data";
+import { OperationLane } from "../state/operation-lane";
 import {
-  SerialQueue,
   errorMessage,
   isAlreadyExistsError,
   isPlainObject,
@@ -108,7 +108,7 @@ function canonicalizeData(data: OmuxData): OmuxData {
 }
 
 export class DataStore {
-  private readonly queue = new SerialQueue();
+  private readonly queue = new OperationLane();
   private readonly pluginDir: string;
   private readonly dataPath: string;
 

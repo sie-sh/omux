@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { defaultOmuxSettings, OMUX_DATA_VERSION } from "../../src/core/migration";
 import { DataStore, NativeWorkspaceMirror } from "../../src/storage";
 import type { StorageAdapter } from "../../src/storage";
-import type { OmuxData, SidebarPreset, WorkspaceItem } from "../../src/types";
+import type { OmuxData, SidebarPreset, WorkspaceItem } from "../../src/base/data";
 
 const DIR = "vault/.obsidian/plugins/omux";
 const DATA_PATH = `${DIR}/data.json`;

@@ -1,7 +1,7 @@
+import type { WorkspaceItem } from "../base/data";
 import { serializeWorkspaceTree } from "../core/tree";
-import type { WorkspaceItem } from "../types";
+import { OperationLane } from "../state/operation-lane";
 import {
-  SerialQueue,
   errorMessage,
   isPlainObject,
   joinPath,
@@ -30,7 +30,7 @@ export interface NativeMirrorIO {
 }
 
 export class NativeWorkspaceMirror {
-  private readonly queue = new SerialQueue();
+  private readonly queue = new OperationLane();
   private readonly workspacesPath: string;
 
   constructor(private readonly io: NativeMirrorIO) {

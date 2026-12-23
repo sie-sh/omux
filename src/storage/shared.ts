@@ -31,13 +31,3 @@ export function isAlreadyExistsError(error: unknown): boolean {
   return /already exists|\bEEXIST\b|file exists/i.test(errorMessage(error));
 }
 
-export class SerialQueue {
-  private tail: Promise<void> = Promise.resolve();
-
-  run<T>(task: () => Promise<T>): Promise<T> {
-    const result = this.tail.then(task);
-    // Keep the internal chain resolved so a rejected caller does not poison later runs.
-    this.tail = result.then(() => undefined, () => undefined);
-    return result;
-  }
-}
