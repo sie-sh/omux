@@ -6,13 +6,13 @@ Omux keeps its own workspace and sidebar-preset state in plugin `data.json`, rec
 
 ## Features
 
-- **Workspaces** — save and switch main-area layouts, including splits, tab groups, active tab, scroll/cursor position, and stacked tabs. Includes recent-workspace switching, close-on-empty, and tab moves between workspaces.
-- **Sidebar presets** — save and switch left/right sidebar structures, pane order, duplicates, stacked tabs, dimensions, and open/collapsed state.
+- **Workspaces** — save and switch main-area layouts, including splits, tab groups, active tab, scroll/cursor position, pane history, and stacked tabs. Includes recent-workspace switching, close-on-empty, verified switches that preserve the saved target on failure, and tab moves between workspaces.
+- **Sidebar presets** — save and switch left/right sidebar structures, pane order, duplicates, stacked tabs, split flex dimensions, optional side-dock width, and open/collapsed state.
 - **Unified picker** — one modal for go-anywhere navigation, Omux actions, workspaces, sidebar presets, individual panes, and available sidebar panes.
 - **Navigation HUD** — immediate feedback while cycling workspaces or sidebar presets.
 - **Global search routing** — opens Search in the most recent preset containing a Search pane.
 - **Mobile support** — workspace switching and a reserved mobile sidebar preset.
-- **Settings** — Navigation HUD, Unique Sidebar Panes, Save Sidebar Dimensions, Capture Open Sidebars, and configurable picker keybinds.
+- **Settings** — close-on-empty behavior, Unique Sidebar Panes, Capture Open Sidebars, Save Sidebar Width, Navigation HUD/minimal status bar, ribbon/command actions, picker keybinds and symbols, debug logging, error-bundle export, and reset.
 
 ## Installation
 
@@ -23,7 +23,7 @@ Omux keeps its own workspace and sidebar-preset state in plugin `data.json`, rec
    bun run build
    ```
 
-2. Copy `main.js`, `manifest.json`, and `styles.css` into your vault's `.obsidian/plugins/omux/` directory, or run:
+2. Copy `main.js`, `manifest.json`, and `styles.css` into your vault's `.obsidian/plugins/omux/` directory, or run (the script defaults to a vault path and accepts an explicit target):
 
    ```sh
    bun run install:vault /path/to/vault
