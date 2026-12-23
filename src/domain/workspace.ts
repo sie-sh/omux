@@ -2,6 +2,8 @@ import type { OmuxData, WorkspaceItem } from "../base/data";
 import {
   collectWorkspaceTabs,
   emptyWorkspaceItem,
+  insertTabInTree,
+  moveLeafBetweenTrees,
   removeTabFromTree,
   resolveActiveLeafId,
 } from "../core/workspaces";
@@ -11,6 +13,9 @@ export interface WorkspacePlan {
   document: OmuxData;
   live: { activeName: string } | null;
   removedLeafId?: string;
+  movedLeafId?: string;
+  sourceEmpty?: boolean;
+  closedSource?: boolean;
 }
 
 export function recentWorkspaceNames(doc: OmuxData): string[] {
@@ -178,4 +183,95 @@ export function planCloseTabWorkspace(
   item.surfaces.main.root = removed.tree;
   item.surfaces.main.activeLeafId = resolveActiveLeafId(removed.tree, item.surfaces.main.activeLeafId);
   return { document: next, live: null, removedLeafId: removed.removed.id };
+}
+
+/** Plans moving one tab to another workspace, including close-empty source handling. */
+export function planMoveTabWorkspace(
+  doc: OmuxData,
+  sourceName: string,
+  tabId: string,
+  targetName: string,
+  targetTabId: string | null,
+  position: "before" | "after",
+  closeEmpty: boolean,
+  capturedActive?: { name: string; item: WorkspaceItem },
+): WorkspacePlan | null {
+  const ws = doc.workspaces;
+  if (!ws || !tabId || !ws.items[sourceName] || !ws.items[targetName]) return null;
+  const next = deepClone(doc);
+  const targetWs = next.workspaces!;
+  if (capturedActive && hasOwn(targetWs.items, capturedActive.name)) targetWs.items[capturedActive.name] = capturedActive.item;
+  const sourceItem = targetWs.items[sourceName];
+  const targetItem = targetWs.items[targetName];
+  if (!sourceItem || !targetItem) return null;
+  const removed = removeTabFromTree(sourceItem.surfaces.main.root, tabId);
+  if (!removed.removed) return null;
+  if (sourceName === targetName) {
+    sourceItem.surfaces.main.root = insertTabInTree(removed.tree, removed.removed, targetTabId, position);
+    sourceItem.surfaces.main.activeLeafId = resolveActiveLeafId(sourceItem.surfaces.main.root, sourceItem.surfaces.main.activeLeafId);
+    return {
+      document: next,
+      live: targetWs.active === sourceName ? { activeName: sourceName } : null,
+      movedLeafId: removed.removed.id,
+    };
+  }
+  sourceItem.surfaces.main.root = removed.tree;
+  sourceItem.surfaces.main.activeLeafId = resolveActiveLeafId(removed.tree, sourceItem.surfaces.main.activeLeafId);
+  const inserted = insertTabInTree(targetItem.surfaces.main.root, removed.removed, targetTabId, position);
+  targetItem.surfaces.main.root = inserted;
+  targetItem.surfaces.main.activeLeafId = resolveActiveLeafId(inserted, targetItem.surfaces.main.activeLeafId);
+  const sourceEmpty = collectWorkspaceTabs(removed.tree).length === 0;
+  let closedSource = false;
+  if (sourceEmpty && closeEmpty) {
+    delete targetWs.items[sourceName];
+    targetWs.recent = recentWorkspaceNames(doc).filter((item) => item !== sourceName);
+    if (targetWs.active === sourceName) targetWs.active = targetName;
+    closedSource = true;
+  }
+  const activeAfter = targetWs.active;
+  const live = activeAfter === sourceName || activeAfter === targetName ? { activeName: activeAfter } : null;
+  return { document: next, live, movedLeafId: removed.removed.id, sourceEmpty, closedSource };
+}
+
+/** Plans moving the active workspace's focused main tab into another workspace. */
+export function planMoveCurrentTabWorkspace(
+  doc: OmuxData,
+  targetName: string,
+  sourceLeafId: string,
+  closeEmpty: boolean,
+  capturedActive?: { name: string; item: WorkspaceItem },
+): WorkspacePlan | null {
+  const ws = doc.workspaces;
+  const active = ws?.active;
+  if (!ws || !active || active === targetName || !ws.items[targetName] || !sourceLeafId) return null;
+  const next = deepClone(doc);
+  const targetWs = next.workspaces!;
+  if (capturedActive && capturedActive.name === active) targetWs.items[active] = capturedActive.item;
+  const sourceItem = targetWs.items[active];
+  const targetItem = targetWs.items[targetName];
+  if (!sourceItem || !targetItem) return null;
+  const moved = moveLeafBetweenTrees(sourceItem.surfaces.main.root, targetItem.surfaces.main.root, sourceLeafId);
+  if (!moved) return null;
+  sourceItem.surfaces.main.root = moved.source;
+  sourceItem.surfaces.main.activeLeafId = resolveActiveLeafId(
+    moved.source,
+    sourceItem.surfaces.main.activeLeafId === sourceLeafId ? undefined : sourceItem.surfaces.main.activeLeafId,
+  );
+  targetItem.surfaces.main.root = moved.target;
+  targetItem.surfaces.main.activeLeafId = moved.movedLeafId;
+  const sourceEmpty = collectWorkspaceTabs(moved.source).length === 0;
+  let activeAfter = active;
+  if (sourceEmpty) {
+    if (closeEmpty) delete targetWs.items[active];
+    activeAfter = targetName;
+    targetWs.active = targetName;
+    targetWs.recent = [targetName, ...recentWorkspaceNames(doc).filter((item) => item !== targetName)];
+  }
+  return {
+    document: next,
+    live: { activeName: activeAfter },
+    movedLeafId: moved.movedLeafId,
+    sourceEmpty,
+    closedSource: sourceEmpty && closeEmpty,
+  };
 }

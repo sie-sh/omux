@@ -9,6 +9,8 @@ import {
   planCreateWorkspace,
   planDeleteWorkspace,
   planLoadWorkspace,
+  planMoveCurrentTabWorkspace,
+  planMoveTabWorkspace,
   recentWorkspaceNames,
   removeInactiveWorkspaceDocument,
   renameWorkspaceDocument,
@@ -108,6 +110,29 @@ describe("workspace document planners", () => {
     expect(after.workspaces?.items.two).toBeUndefined();
     expect(after.workspaces?.recent).toEqual(["one", "three"]);
     expect(recentWorkspaceNames(before)).toEqual(["one", "two", "three"]);
+  });
+});
+
+describe("workspace tab move planners", () => {
+  test("cross-workspace tab move plans source cleanup and live target", () => {
+    const before = doc();
+    const leafId = firstLeafId(before.workspaces!.items.one.surfaces.main.root)!;
+    const plan = planMoveTabWorkspace(before, "one", leafId, "two", null, "after", true)!;
+    expect(plan.movedLeafId).toBe(leafId);
+    expect(plan.sourceEmpty).toBe(true);
+    expect(plan.document.workspaces?.items.one).toBeUndefined();
+    expect(plan.live?.activeName).toBe("two");
+  });
+
+  test("current-tab move planner switches active workspace when source empties", () => {
+    const before = doc();
+    const leafId = firstLeafId(before.workspaces!.items.one.surfaces.main.root)!;
+    const item = before.workspaces!.items.one;
+    const plan = planMoveCurrentTabWorkspace(before, "two", leafId, true, { name: "one", item })!;
+    expect(before.workspaces?.active).toBe("one");
+    expect(plan.document.workspaces?.active).toBe("two");
+    expect(plan.live?.activeName).toBe("two");
+    expect(plan.movedLeafId).toBeDefined();
   });
 });
 
