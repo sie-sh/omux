@@ -1,24 +1,15 @@
 import { Setting, type ButtonComponent, type DropdownComponent } from "obsidian";
 import type OmuxPlugin from "../main";
 import {
-  customKeybindId,
-  keybindLabel,
-  makeKeybindSpec,
-  parseCustomKeybind,
-  pickerKeybindChoice,
-  resolvePickerKeybind,
-  type PickerKeybindChoice,
-  type PickerKeybindControl,
-  type PickerKeybindModifier,
-  type PickerKeybindSpec,
+  customKeybindId, keybindLabel, makeKeybindSpec, parseCustomKeybind,
+  pickerKeybindChoice, resolvePickerKeybind,
+  type PickerKeybindChoice, type PickerKeybindControl, type PickerKeybindModifier, type PickerKeybindSpec,
 } from "./keybinds";
 
 function eventKeyName(key: string): string | null {
   if (key === " " || key === "Spacebar") return "Space";
-  if (key === "Escape") return null;
-  if (key.length === 1) return key.toUpperCase();
-  if (key === "Control" || key === "Alt" || key === "Shift" || key === "Meta") return null;
-  return key;
+  if (key === "Escape" || key === "Control" || key === "Alt" || key === "Shift" || key === "Meta") return null;
+  return key.length === 1 ? key.toUpperCase() : key;
 }
 
 export function renderPickerKeybindSetting(setting: Setting, control: PickerKeybindControl, plugin: OmuxPlugin): void {
@@ -43,10 +34,7 @@ export function renderPickerKeybindSetting(setting: Setting, control: PickerKeyb
 
   const startListening = () => {
     if (!keyButton) return;
-    if (listening) {
-      stopListening();
-      return;
-    }
+    if (listening) return stopListening();
     listening = true;
     keyButton.buttonEl.classList.add("is-listening");
     keyButton.setButtonText("Press keys…");
@@ -55,8 +43,7 @@ export function renderPickerKeybindSetting(setting: Setting, control: PickerKeyb
       if (evt.key === "Escape") {
         evt.preventDefault();
         evt.stopPropagation();
-        stopListening();
-        return;
+        return stopListening();
       }
       const key = eventKeyName(evt.key);
       if (!key) return;
@@ -87,20 +74,14 @@ export function renderPickerKeybindSetting(setting: Setting, control: PickerKeyb
   const defaultOption = control.options.find((option) => option.id === control.defaultOptionId);
   const defaultLabel = defaultOption?.label ?? resolvePickerKeybind(control.action, "default").label;
   setting.addDropdown((dropdown: DropdownComponent) => {
-    dropdown.addOptions({
-      default: `${defaultLabel} (default)`,
-      custom: "Custom",
-    });
+    dropdown.addOptions({ default: `${defaultLabel} (default)`, custom: "Custom" });
     dropdown.setValue(choice);
     dropdown.onChange(async (value) => {
       choice = value as PickerKeybindChoice;
       if (keyButton) keyButton.buttonEl.style.display = choice === "custom" ? "" : "none";
       stopListening();
-      if (choice === "custom") {
-        await plugin.setPickerKeybind(control.action, customKeybindId(customSpec));
-      } else {
-        await plugin.setPickerKeybind(control.action, choice);
-      }
+      if (choice === "custom") await plugin.setPickerKeybind(control.action, customKeybindId(customSpec));
+      else await plugin.setPickerKeybind(control.action, choice);
     });
   });
 }

@@ -8,36 +8,11 @@ export interface PickerSymbolControl {
 }
 
 export const PICKER_SYMBOL_CONTROLS: PickerSymbolControl[] = [
-  {
-    action: "actions",
-    name: "Actions symbol",
-    description: "Symbol typed in the picker to open actions mode.",
-    defaultSymbol: ">",
-  },
-  {
-    action: "workspace",
-    name: "Workspace symbol",
-    description: "Symbol typed in the picker to open workspace mode.",
-    defaultSymbol: "@",
-  },
-  {
-    action: "sidebar",
-    name: "Sidebar symbol",
-    description: "Symbol typed in the picker to open sidebar mode.",
-    defaultSymbol: "!",
-  },
-  {
-    action: "entities",
-    name: "Spaces / presets symbol",
-    description: "Symbol typed inside workspace or sidebar mode for spaces or presets.",
-    defaultSymbol: "#",
-  },
-  {
-    action: "items",
-    name: "Tabs / panes symbol",
-    description: "Symbol typed inside workspace or sidebar mode for tabs or panes.",
-    defaultSymbol: "$",
-  },
+  { action: "actions", name: "Actions symbol", description: "Symbol typed in the picker to open actions mode.", defaultSymbol: ">" },
+  { action: "workspace", name: "Workspace symbol", description: "Symbol typed in the picker to open workspace mode.", defaultSymbol: "@" },
+  { action: "sidebar", name: "Sidebar symbol", description: "Symbol typed in the picker to open sidebar mode.", defaultSymbol: "!" },
+  { action: "entities", name: "Spaces / presets symbol", description: "Symbol typed inside workspace or sidebar mode for spaces or presets.", defaultSymbol: "#" },
+  { action: "items", name: "Tabs / panes symbol", description: "Symbol typed inside workspace or sidebar mode for tabs or panes.", defaultSymbol: "$" },
 ];
 
 export function pickerSymbolDefault(action: PickerSymbolAction): string {

@@ -18,28 +18,23 @@ export function availablePickerActions(
   if (!item || moveTab) return none;
   const swap = sortMode !== "alphabetical";
   const all = { sort: true, swap, rename: true, delete: true, newPane: false };
+  const tabOnly = { ...none, sort: true, swap, delete: true };
+  const addPane = { ...none, swap, newPane: true };
   switch (mode) {
-    case "actions":
-      return none;
-    case "panes":
-      return item.kind === "availablePane" ? { ...none, swap, newPane: true } : none;
-    case "tabs":
-      return item.kind === "tab" ? { ...none, sort: true, swap, delete: true } : none;
+    case "actions": return none;
+    case "panes": return item.kind === "availablePane" ? addPane : none;
+    case "tabs": return item.kind === "tab" ? tabOnly : none;
     case "workspace":
+      return item.kind === "workspace" ? all : item.kind === "tab" ? tabOnly : none;
     case "spaces":
-      if (item.kind === "workspace") return all;
-      if (item.kind === "tab" && mode === "workspace") {
-        return { ...none, sort: true, swap, delete: true };
-      }
-      return none;
+      return item.kind === "workspace" ? all : none;
     case "sidebar":
     case "presets":
       return item.kind === "preset" ? all : none;
     case "base":
       if (item.kind === "workspace" || item.kind === "preset") return all;
-      if (item.kind === "tab") return { ...none, sort: true, swap, delete: true };
-      if (item.kind === "availablePane") return { ...none, swap, newPane: true };
-      return none;
+      if (item.kind === "tab") return tabOnly;
+      return item.kind === "availablePane" ? addPane : none;
     default:
       return none;
   }

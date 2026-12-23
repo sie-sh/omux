@@ -3,13 +3,7 @@ import type { ActionGroup } from "../core/actions";
 import type { PaneOption } from "../base/tree";
 
 export type PickerModeKey =
-  | "actions"
-  | "workspace"
-  | "spaces"
-  | "tabs"
-  | "sidebar"
-  | "presets"
-  | "panes";
+  | "actions" | "workspace" | "spaces" | "tabs" | "sidebar" | "presets" | "panes";
 
 export type PickerCurrentMode = "base" | PickerModeKey;
 
@@ -21,16 +15,8 @@ export interface UnifiedPickerOptions {
 }
 
 export type ItemKind =
-  | "workspace"
-  | "tab"
-  | "preset"
-  | "pane"
-  | "availablePane"
-  | "action"
-  | "newWorkspace"
-  | "newPreset"
-  | "createWorkspace"
-  | "createPreset";
+  | "workspace" | "tab" | "preset" | "pane" | "availablePane"
+  | "action" | "newWorkspace" | "newPreset" | "createWorkspace" | "createPreset";
 
 export interface PickItem {
   kind: ItemKind;

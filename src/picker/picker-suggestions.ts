@@ -16,9 +16,19 @@ export function orderPickerMatches(
     const heading = headingFor(match.item);
     if (!heading || heading === lastHeading) return match;
     lastHeading = heading;
-    return {
-      ...match,
-      item: { ...match.item, groupHeading: heading },
-    };
+    return { ...match, item: { ...match.item, groupHeading: heading } };
   });
+}
+
+export function suggestPickerItems(
+  all: PickItem[],
+  query: string,
+  fuzzySuggestions: () => FuzzyMatch<PickItem>[],
+  itemKey: (item: PickItem) => string,
+  headingFor: (item: PickItem) => string | undefined,
+): FuzzyMatch<PickItem>[] {
+  const matches = query.trim().length === 0
+    ? all.map((item) => ({ item, match: { score: 0, matches: [] } }))
+    : fuzzySuggestions();
+  return orderPickerMatches(matches, all, itemKey, headingFor);
 }
