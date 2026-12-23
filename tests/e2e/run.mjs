@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createE2EHarness, ROOT } from "./harness.mjs";
+import { captureFailureDiagnostics } from "./diagnostics.ts";
 import { run as core } from "./suites/core.mjs";
 import { run as startup } from "./suites/startup.mjs";
 
@@ -41,6 +42,9 @@ try {
         ? `TIME action ${entry.status} ${entry.ms}ms ${entry.parent} / ${entry.name}`
         : `TIME test ${entry.status} ${entry.ms}ms ${entry.name}`);
     }
+    const diagnosticsPath = captureFailureDiagnostics(ctx, err);
+    if (diagnosticsPath) console.error("Failure diagnostics:", path.relative(ROOT, diagnosticsPath));
+    else console.error("Failure diagnostics: unavailable");
     console.error("Temp dir kept for debugging:", ctx.tmp);
     ctx.cleanup(true);
   }

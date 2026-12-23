@@ -3,19 +3,24 @@
 ## Commands
 
 ```sh
-bun run build        # bun run check + bundle main.ts -> main.js
-bun run verify:fast  # check + build + bun test
-bun run test:sidebar # isolated headless sidebar verifier
-bun run verify       # fast checks + sidebar verifier + headless E2E
+bun run check        # tsc --noEmit on src/
+bun run check:tests  # tsc --noEmit on tests/unit + tests/e2e/diagnostics.ts (bun:test types)
+bun run check:config # tsc --noEmit/checkJs on esbuild.config.mjs
+bun run build        # check + esbuild production bundle -> main.js
+bun run test         # bun test tests/unit
+bun run verify:fast  # build + check:tests + check:config + test
+bun run test:e2e     # build, then isolated headless Obsidian suite (tests/e2e/run.mjs)
+bun run verify       # alias for verify:fast
+bun run bench        # manual benchmark harness (tests/bench/run.mjs)
+bun run install:vault [vault] # copy built plugin into $VAULT/.obsidian/plugins/omux/
 ```
 
-`bun run test:e2e` runs isolated headless Obsidian suites against a temporary vault. `bun run install:vault [vault]` copies the built plugin into `$VAULT/.obsidian/plugins/omux/` and enables it.
+`test:e2e` always rebuilds `main.js` first, so it cannot run against a stale bundle. `check:tests` runs with `@types/bun` for `bun:test`; `check:config` uses `allowJs`/`checkJs` for the root build config. Tests and config are in separate tsconfigs (`tsconfig.tests.json`, `tsconfig.config.json`) from `src/` (`tsconfig.json`).
 
 ## Working constraints
 
 - Drive and verify Obsidian through the Obsidian CLI; keep runs headless and isolated.
 - Use a temporary `--user-data-dir`, `HOME`, and `XDG_RUNTIME_DIR`. Never touch the user's running Obsidian or vault.
-- The mock harness is for fast non-UI checks; `dev:cdp` is test-only for keyboard events in E2E.
 - Keep Obsidian-specific private access in host modules; do not add direct workspace-internal calls to managers or UI code.
 - Add new tests under `tests/<area>/` rather than adding to an existing monolith.
 
@@ -23,35 +28,42 @@ bun run verify       # fast checks + sidebar verifier + headless E2E
 
 ```text
 tests/
-  support/       shared Obsidian launch, CLI, eval, reporting, and wait helpers
-  unit/          mocked-Obsidian checks split by core concern
-  sidebar/       isolated headless sidebar verifier and suites
-  e2e/           isolated headless product-area suites
+  unit/     pure bun:test cases importing src/** directly
+  e2e/      isolated headless Obsidian harness, suites, and failure diagnostics
+  support/  shared fixture generator and test support helpers
+  bench/    manual benchmark harness
+  smoke/    legacy migration script (manual, local old-vault paths)
+old/        reference-only earlier tests, excluded from unit runs
 ```
 
-- `tests/unit/` loads the built `main.js` through a mocked `obsidian` module and checks pure helpers, schemas, planner behavior, command registration, keybinds, and `CycleQueue`.
-- `tests/sidebar/` launches an isolated headless Obsidian vault with synthetic sidebar views and verifies model/DOM parity, state transitions, focus, fault injection, and rollback.
-- `tests/e2e/` launches an isolated headless Obsidian vault and runs product-area suites: boot, workspaces, sidebar, picker, HUD, and mobile.
-- `tests/support/` owns process launch, CLI access, temp vault/profile/runtime isolation, evaluation, and reporting.
+- `tests/unit/` uses `bun:test` (`describe`/`test`/`expect`) and imports source modules directly; no Obsidian runtime or module mocks. Covers migration, settings, logging, tree/workspace helpers, picker actions/keybinds, and `CycleQueue`.
+- `tests/e2e/` launches an isolated headless Obsidian vault (`harness.mjs`) and runs `suites/core.mjs` and `suites/startup.mjs`: boot/fixture, workspaces, sidebars, picker, HUD, startup/corrupt-data recovery, and fault injection.
+- `tests/e2e/diagnostics.ts` collects bounded failure artifacts; `tests/e2e/run.mjs` writes timings to `artifacts/e2e-timings-*.json` and `artifacts/e2e-timings.log`.
+- `tests/support/fixtures.mjs` generates the seeded E2E/benchmark fixture; preserve its defaults when changing it.
+
+## Testing rules
+
+- **Prove a test can fail** before trusting it: red-first for bugs, sabotage the subject, or invert an assertion; record concrete expected vs actual evidence, not "it failed". If a test cannot be made to fail, replace or delete it and say which.
+- **Vacuity checklist**: no tautologies (`expect(true)`), the assertion actually calls the subject, no unused mocks, no expected value produced by the same code, no unawaited or conditional assertions.
+- Never weaken assertions, delete failing tests, or silence failures with `@ts-ignore`/lint-disable comments to get green.
+- **Build freshness**: `test:e2e` self-builds; do not run suites against a stale `main.js`.
+- **Failure discipline**: a failed E2E run writes a bounded JSON artifact under `artifacts/e2e-failures/` (error/stack, seed, temp/vault paths, timings summary, plugin error bundle, workspace/preset state, DOM summary, launch-log tail), kills the Obsidian process group, keeps the temp dir, and exits nonzero. Inspect the artifact and temp dir, then clean up leftover dirs/processes.
+- **Flakes**: record evidence and classify in [`tests/flaky-inventory.md`](../../tests/flaky-inventory.md); no entry may end at "flaky", and environment conditions count as test-side until asserted or explicitly skipped. See [Vim Motions devops/testing reference](../research/vim-motions-devops.md) for the adopted methodology.
 
 ## Why tests are layered
 
-- **Static check** catches type and module-boundary errors.
-- **Unit tests** cover pure logic without Obsidian's runtime: schema migration, comparison/capture policies, planning, keybinds, command registration, and queue semantics.
-- **Sidebar verifier** covers live Obsidian layout mutation, DOM/header/container parity, focus, open-state autosave, native sidebar events, persistence rollback, and capability presence.
-- **E2E suites** cover user-facing commands, status bar, picker modes, HUD geometry, global search routing, startup/first-install/corrupt-data recovery, restart/disable-enable, and mobile emulation.
-- **Real-plugin compatibility** can be checked by copying a plugin set read-only into a temporary vault; the target list is in [Sidebar plugin compatibility targets](../research/sidebar-plugin-targets.md).
+- **Static checks** catch source, test, and build-config type errors before runtime.
+- **Unit tests** cover pure logic without Obsidian: migration, comparison/capture policies, planning, keybinds, command registration, and queue semantics.
+- **E2E suites** cover live Obsidian behavior: user-facing commands, status bar, picker modes, HUD geometry, global search routing, startup/corrupt-data recovery, restart/disable-enable, and mobile emulation.
+- **Real-plugin compatibility** can be checked by copying a plugin set read-only into a temporary vault; targets are in [Sidebar plugin compatibility targets](../research/sidebar-plugin-targets.md).
 
 ## Non-obvious invariants
 
 - `getLayout()` is model serialization only. Tests must also inspect visible headers, leaf containers, order, active classes, visibility, open state, and focus.
-- The sidebar verifier compares the live model against the target preset using the same explicit comparison policy as production, not string equality.
 - Open state is checked after reconciliation because empty sidedocks can collapse as a side effect of layout mutation.
 - Fault injection is part of the suite: apply failure, persistence failure, overlapping selects, and failed cycling must restore live/store state and retract the HUD.
-- Mock tests consume the built `main.js`; run the build before unit tests.
 
 ## Limits
 
-- `bun test` executes top-level assertion files; assertion failures exit nonzero, although Bun reports zero registered tests.
 - Capability probing verifies API presence, not future Obsidian behavioral compatibility.
-- Headless Electron can occasionally fail on CDP/GPU startup; rerun before treating as a product failure.
+- Headless Electron can occasionally fail on CDP/GPU startup. Treat that as a test-side environment issue until classified with evidence in `tests/flaky-inventory.md`; a lone rerun is not proof of determinism.

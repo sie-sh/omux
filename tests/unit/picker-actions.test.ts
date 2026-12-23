@@ -33,15 +33,14 @@ describe("picker actions", () => {
 
 describe("picker suggestion ordering", () => {
   test("restores canonical order and groups contiguous matches under the first heading", () => {
-    const all = [
-      { kind: "action", label: "First", group: "general" },
-      { kind: "workspace", label: "Space" },
-      { kind: "action", label: "Second", group: "workspace" },
-    ] as PickItem[];
+    const first: PickItem = { kind: "action", label: "First", group: "general" };
+    const space: PickItem = { kind: "workspace", label: "Space" };
+    const second: PickItem = { kind: "action", label: "Second", group: "workspace" };
+    const all = [first, space, second];
     const matches = [
-      { item: all[2], match: { score: 0, matches: [] } },
-      { item: all[0], match: { score: 0, matches: [] } },
-      { item: all[1], match: { score: 0, matches: [] } },
+      { item: second, match: { score: 0, matches: [] } },
+      { item: first, match: { score: 0, matches: [] } },
+      { item: space, match: { score: 0, matches: [] } },
     ];
     const ordered = orderPickerMatches(
       matches,

@@ -8,17 +8,20 @@
     "dev": "bun esbuild.config.mjs",
     "build": "bun run check && bun esbuild.config.mjs production",
     "check": "tsc --noEmit -skipLibCheck",
+    "check:tests": "tsc -p tsconfig.tests.json --noEmit -skipLibCheck",
+    "check:config": "tsc -p tsconfig.config.json --noEmit -skipLibCheck",
     "test": "bun test --path-ignore-patterns='old/**' tests/unit",
     "install:vault": "bash scripts/install-to-vault.sh",
     "deploy": "bash scripts/deploy.sh",
-    "test:e2e": "bun tests/e2e/run.mjs",
+    "test:e2e": "bun run build && bun tests/e2e/run.mjs",
     "bench": "bun tests/bench/run.mjs",
     "verify": "bun run verify:fast",
-    "verify:fast": "bun run build && bun run test"
+    "verify:fast": "bun run build && bun run check:tests && bun run check:config && bun run test"
   },
   "keywords": [],
   "license": "0BSD",
   "devDependencies": {
+    "@types/bun": "^1.5.0",
     "@types/node": "^22.15.17",
     "esbuild": "^0.28.2",
     "obsidian": "^1.16.0",

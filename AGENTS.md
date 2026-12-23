@@ -4,15 +4,24 @@ Pointers and working tricks for the Omux repo. Feature behavior and authoritativ
 
 ## Verification and headless Obsidian
 
-- Primary live drive/verification: isolated headless Obsidian through the Obsidian CLI, `bun run test:e2e` (temporary vault/profile/runtime dir, clean up after).
+- Primary live drive/verification: isolated headless Obsidian through the Obsidian CLI, `bun run test:e2e` (self-building: runs `bun run build` first; temporary vault/profile/runtime dir; failure artifacts under `artifacts/e2e-failures/`; clean up after).
 - Never touch the user's running Obsidian or `~/o/sisi2` / `~/o/obsidian-vault`.
 - Headless flags: `--ozone-platform=headless --disable-gpu`; Electron env must include `ELECTRON_IS_DEV=0` and `ELECTRON_FORCE_IS_PACKAGED=true` so the Obsidian CLI wrapper shares the single-instance lock.
 - The E2E launcher is `tests/e2e/harness.mjs`; it uses `/usr/bin/obsidian`, `/usr/lib/obsidian/app.asar`, and the temp profile setup. Reuse it rather than inventing another launcher.
-- Fast checks before E2E: `bun run verify:fast` (typecheck/build + pure unit tests). `bun run check` is typecheck only; `bun run test` is pure unit tests; `bun run test:e2e` is the isolated Obsidian suite (~25 s) and needs a current `main.js` build.
+- Fast checks before E2E: `bun run verify:fast` (build + `check:tests` + `check:config` + pure unit tests). `bun run check` typechecks `src/`; `check:tests` typechecks `tests/unit` + `tests/e2e/diagnostics.ts` (`@types/bun`); `check:config` checks `esbuild.config.mjs` (`checkJs`); `bun run test` is pure unit tests; `bun run test:e2e` builds fresh `main.js` then runs the isolated Obsidian suite (~25 s).
 - Unit tests under `tests/unit/` import source modules directly where possible (no Obsidian runtime); E2E tests use `actionEval`/`evalJs` to reach `app.plugins.plugins.omux` and internals. `old/` is reference-only and ignored by the unit path pattern.
 - Benchmark/trace runs: `bun run bench` (`tests/bench/run.mjs`) and the main-workspace visual-churn harness `tests/bench/workspace-switch/` (read its `README.md`; animation research is in `research/animations.md`). Build first if source changed.
 - Shared fixture generator: `tests/support/fixtures.mjs` feeds E2E/benchmark suites; preserve default behavior when changing it. Timing output goes to `artifacts/` and `artifacts/e2e-timings.log` (ignored by Git).
 - Debugging a session: debug logging is a setting; errors/error context are kept even when debug logging is off. `p.getErrorBundle()` returns the session error bundle JSON; session log files live under the plugin directory (`sessions/`). Check error bundles in E2E assertions when investigating failures.
+- E2E failure diagnostics: on failure `tests/e2e/run.mjs` writes a bounded JSON artifact under `artifacts/e2e-failures/` while Obsidian is alive (error/stack, seed, temp/vault paths, timings, plugin error bundle, workspace/preset state, DOM summary, launch-log tail), kills the process group, keeps the temp dir, and exits nonzero. No E2E failure is masked by diagnostics.
+
+## Testing rules
+
+- **Prove a test can fail** before trusting it: red-first for bugs, sabotage the subject, or invert an assertion; record concrete expected vs actual evidence, not "it failed". If it cannot be made to fail, replace or delete it and say which.
+- **Vacuity checklist**: no tautologies, the assertion actually calls the subject, no unused mocks, no expected value from the code under test, no unawaited/conditional assertions.
+- Never weaken assertions, delete failing tests, or add `@ts-ignore`/disable comments to get green.
+- **Flakes**: classify with evidence in `tests/flaky-inventory.md` (test-side vs product-side; environment conditions are test-side unless asserted/skipped). No entry ends at "flaky"; a forcing probe precedes the fix.
+- Build freshness: `test:e2e` self-builds; never run suites against stale `main.js`. See `docs/research/vim-motions-devops.md` and `docs/architecture/development.md`.
 
 ## Local docs map
 
