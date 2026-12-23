@@ -110,8 +110,8 @@ Wave 3: CI gate, release/versioning automation, docs cleanup, final verification
 ## Current status
 
 - `bun run verify:fast` covers build, source/test/config typechecks, and the pure unit suite (migration, planners, storage, coordinator, queues, picker, diagnostics, fault regressions).
-- E2E runs are split: `bun run test:e2e` builds fresh `main.js` then runs `tests/e2e/run.mjs` (`suites/core.mjs`, `suites/startup.mjs`); `tests/e2e/run-faults.mjs` builds by default and runs `suites/faults.mjs`. Both use generated isolated fixtures.
-- Timing/failure artifacts are wired: `artifacts/e2e-timings.log`, `artifacts/e2e-timings-*.json`, `artifacts/e2e-failures/`, and `artifacts/fault-e2e-*.json`.
-- Benchmarks live in `tests/bench/run.mjs` (deterministic 8-workspace/6-tab/3-preset/12-note fixture) and `tests/bench/workspace-switch/` (strategy harness with baseline, instant-stacked, CSS-transition, WAAPI, and change-layout methods).
+- E2E runs are split: `bun run test:e2e` builds fresh `main.js` then runs `tests/e2e/run.mjs` (`suites/core.mjs`, `suites/startup.mjs`); `tests/e2e/run-faults.mjs` builds by default and runs `suites/faults.mjs`; `bun run test:e2e:stress` runs `tests/e2e/run-stress.mjs` (`suites/stress.mjs`) against the 10-workspace complex stress fixture with sequential next/previous walks, coalesced bursts, and failure recovery. All use generated isolated fixtures.
+- Timing/failure artifacts are wired: `artifacts/e2e-timings.log`, `artifacts/e2e-timings-*.json`, `artifacts/e2e-failures/`, `artifacts/fault-e2e-*.json`, and `artifacts/e2e-stress-*.json`.
+- Benchmarks live in `tests/bench/run.mjs` (deterministic 8-workspace/6-tab/3-preset/12-note fixture), `tests/bench/workspace-switch/` (strategy harness with baseline, instant-stacked, CSS-transition, WAAPI, and change-layout methods), and `tests/bench/sidebar-switch/` (sidebar apply strategy comparison plus high-volume and injected-failure stress; findings in `research/sidebar-strategy-findings.md`).
 - `old/` remains reference-only and is excluded from unit/test typecheck paths.
 - Remaining/future: real-plugin compatibility matrix and CI/release automation; broader cross-platform coverage.

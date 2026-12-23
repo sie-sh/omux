@@ -14,6 +14,7 @@
     "install:vault": "bash scripts/install-to-vault.sh",
     "deploy": "bash scripts/deploy.sh",
     "test:e2e": "bun run build && bun tests/e2e/run.mjs",
+    "test:e2e:stress": "bun tests/e2e/run-stress.mjs",
     "bench": "bun tests/bench/run.mjs",
     "verify": "bun run verify:fast",
     "verify:fast": "bun run build && bun run check:tests && bun run check:config && bun run test"

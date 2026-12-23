@@ -10,6 +10,7 @@ bun run build        # check + esbuild production bundle -> main.js
 bun run test         # bun test tests/unit
 bun run verify:fast  # build + check:tests + check:config + test
 bun run test:e2e     # build, then isolated headless Obsidian suite (tests/e2e/run.mjs)
+bun run test:e2e:stress # build, then high-volume workspace switch stress suite
 bun run verify       # alias for verify:fast
 bun run bench        # manual benchmark harness (tests/bench/run.mjs)
 bun run install:vault [vault] # copy built plugin into $VAULT/.obsidian/plugins/omux/
@@ -32,15 +33,17 @@ tests/
   unit/     pure bun:test cases importing src/** directly
   e2e/      isolated headless Obsidian harness, suites, and failure diagnostics
   support/  shared fixture generator and test support helpers
-  bench/    manual benchmark harness
+  bench/    manual benchmark harnesses (run, workspace-switch, sidebar-switch)
   smoke/    legacy migration script (manual, local old-vault paths)
 old/        reference-only earlier tests, excluded from unit runs
 ```
 
 - `tests/unit/` uses `bun:test` (`describe`/`test`/`expect`) and imports source modules directly; no Obsidian runtime or module mocks. Covers migration, settings, logging, tree/workspace helpers, picker actions/keybinds, and `CycleQueue`.
 - `tests/e2e/` launches an isolated headless Obsidian vault (`harness.mjs`) and runs `suites/core.mjs` and `suites/startup.mjs` via `run.mjs`: boot/fixture, workspaces, sidebars, picker, HUD, and startup/corrupt-data recovery. `run-faults.mjs` runs `suites/faults.mjs` separately for injected apply/save/backup/mirror failures and concurrency/regression scenarios.
-- `tests/e2e/diagnostics.ts` collects bounded failure artifacts; `run.mjs` writes timings to `artifacts/e2e-timings-*.json` and `artifacts/e2e-timings.log` and keeps diagnostics/temp artifacts on failure; `run-faults.mjs` writes `artifacts/fault-e2e-*.json` and cleans up its temp vault.
-- `tests/support/fixtures.mjs` generates the seeded E2E/benchmark fixture; preserve its defaults when changing it.
+- `tests/e2e/run-stress.mjs` runs `suites/stress.mjs` against the 10-workspace complex fixture (splits, nested splits, stacked tabs, 1-10 tabs): a sequential next/previous walk (32 switches), coalesced next/previous bursts (126 triggers), and an injected apply failure followed by recovery and another burst. It validates live tree/active leaf, persisted `data.json`, native workspace mirror, sidebar preservation, and zero unexpected errors; artifact: `artifacts/e2e-stress-*.json`.
+- `tests/e2e/diagnostics.ts` collects bounded failure artifacts; `run.mjs` writes timings to `artifacts/e2e-timings-*.json` and `artifacts/e2e-timings.log` and keeps diagnostics/temp artifacts on failure; `run-faults.mjs` writes `artifacts/fault-e2e-*.json` and cleans up its temp vault; `run-stress.mjs` writes `artifacts/e2e-stress-*.json` and keeps temp/diagnostics on failure.
+- `tests/support/fixtures.mjs` generates the seeded E2E/benchmark fixture; preserve its defaults when changing it. The workspace stress fixture is `generateWorkspaceSwitchFixture({ profile: "stress" })`.
+- Manual strategy/harness reports: `tests/bench/workspace-switch/README.md`, `tests/bench/sidebar-switch/research/sidebar-strategy-findings.md`.
 
 ## Testing rules
 
