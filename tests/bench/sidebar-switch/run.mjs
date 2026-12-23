@@ -342,7 +342,9 @@ function summarizeStress(steps) {
     batchesTotal: sum(metas.map((meta) => (meta.batches?.length ?? 0))),
     batchesOk: sum(metas.map((meta) => (meta.batches ?? []).filter((batch) => batch.ok === true).length)),
     expectedFailuresTotal: sum(metas.map((meta) => meta.expectedFailures ?? 0)),
-    expectedFailureObserved: metas.every((meta) => meta.mode !== "injected-failure" || meta.expectedFailureObserved === true),
+    expectedFailureObserved: metas.some((meta) => meta.mode === "injected-failure")
+      ? metas.filter((meta) => meta.mode === "injected-failure").every((meta) => meta.expectedFailureObserved === true)
+      : null,
     expectedPluginErrorsTotal: sum(metas.map((meta) => meta.expectedPluginErrors ?? 0)),
     unexpectedPluginErrorsTotal: sum(metas.map((meta) => meta.unexpectedPluginErrors ?? 0)),
     falseReturnsTotal: sum(metas.map((meta) => meta.falseReturns ?? 0)),
@@ -643,7 +645,7 @@ function formatExtras(record) {
     lines.push(
       `  stress: modes=${st.modes.join(",")} requested=${fmt(st.requestedTotal)} calls=${fmt(st.callsTotal)} (select=${fmt(st.selectCallsTotal)} cycle=${fmt(st.cycleCallsTotal)}) ` +
       `applyCalls=${fmt(st.applyCallsTotal)} batches=${fmt(st.batchesOk)}/${fmt(st.batchesTotal)} coalesced=${fmt(st.coalescedBatches)} maxBatchMs=${fmt(st.maxBatchElapsedMs)} ` +
-      `expectedFailures=${fmt(st.expectedFailuresTotal)} observed=${st.expectedFailureObserved} expectedPluginErrors=${fmt(st.expectedPluginErrorsTotal)} unexpectedPluginErrors=${fmt(st.unexpectedPluginErrorsTotal)} falseReturns=${fmt(st.falseReturnsTotal)} rejected=${fmt(st.rejectedTotal)} allBatchesOk=${st.allBatchesOk ? "yes" : "no"}`,
+      `expectedFailures=${fmt(st.expectedFailuresTotal)} observed=${st.expectedFailureObserved === null ? "-" : st.expectedFailureObserved ? "yes" : "no"} expectedPluginErrors=${fmt(st.expectedPluginErrorsTotal)} unexpectedPluginErrors=${fmt(st.unexpectedPluginErrorsTotal)} falseReturns=${fmt(st.falseReturnsTotal)} rejected=${fmt(st.rejectedTotal)} allBatchesOk=${st.allBatchesOk ? "yes" : "no"}`,
     );
   }
   if (s.sampleErrors?.length) lines.push(`  sampleErrors: ${s.sampleErrors.join(" | ").slice(0, 1000)}`);
