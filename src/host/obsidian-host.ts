@@ -44,6 +44,7 @@ import {
 } from "../storage";
 import { capturePaneState, restoreLeafHistory, restorePaneState } from "./pane-state";
 import { beginNoTransitions } from "./transitions";
+import { beginSwitchMotionGuards, type SwitchMotionGuard } from "./switch-motion";
 import { WorkspaceInterop } from "./interop";
 import {
   activateLeaf,
@@ -485,10 +486,12 @@ export class ObsidianHost {
     restoreStates?: Map<string, CapturedPaneState>,
     options: WorkspaceApplyOptions = {},
   ): Promise<{ bindings: WorkspaceBindings; activeLeaf: WorkspaceLeaf | null }> {
+    const motion = beginSwitchMotionGuards(this.ws);
     const release = beginNoTransitions();
     try {
-      return await this.applyWorkspaceInner(item, currentBindings, restoreStates, options);
+      return await this.applyWorkspaceInner(item, currentBindings, restoreStates, options, motion);
     } finally {
+      motion.release();
       release();
     }
   }
@@ -498,6 +501,7 @@ export class ObsidianHost {
     currentBindings: WorkspaceBindings,
     restoreStates?: Map<string, CapturedPaneState>,
     options: WorkspaceApplyOptions = {},
+    motion?: SwitchMotionGuard,
   ): Promise<{ bindings: WorkspaceBindings; activeLeaf: WorkspaceLeaf | null }> {
     // 1. Plan desired leaves by stable identity/signature/viewType and collect session state.
     const reuse = options.reuse ?? "viewType";
@@ -647,7 +651,8 @@ export class ObsidianHost {
       const state = restoreStates?.get(desired.id) ?? localStates.get(desired.id);
       restoreLeafHistory(actual, state?.history ?? null);
     }
-    // 4. Verify the live target before returning control to the manager's commit path.
+    // 4. Finalize deferred motion work, then verify the live target before commit.
+    motion?.finalize();
     this.verifyWorkspaceApply(desiredRoot, bindings, activeLeaf);
     ws.requestSaveLayout();
     debugLog("workspace-host", "apply complete", () => ({ bindings: bindings.size, identicalLayout }));

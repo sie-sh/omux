@@ -21,9 +21,15 @@ export function setParentLike(child: LiveNodeLike, parent: LiveNodeLike | null):
 export function syncChildDomOrder(parent: LiveNodeLike, ordered: LiveNodeLike[]): void {
   const containerEl = parent.tabsContainerEl ?? parent.containerEl;
   if (!containerEl || ordered.length === 0) return;
+  let next: ChildNode | null = containerEl.firstChild;
   for (const child of ordered) {
     const el = child.containerEl;
-    if (el) containerEl.appendChild(el);
+    if (!el) continue;
+    if (el === next) {
+      next = next.nextSibling;
+      continue;
+    }
+    containerEl.insertBefore(el, next);
   }
 }
 

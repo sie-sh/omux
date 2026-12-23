@@ -144,9 +144,8 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
       if (typeof tabs.setStacked !== "function") throw new Error("omux: workspace tabs do not support setStacked");
       tabs.setStacked(wantStacked);
     }
-    if (wantStacked && (wasStacked !== wantStacked || tabs.currentTab !== desiredCurrent)) {
-      tabs.scrollIntoView?.(tabs.currentTab ?? desiredCurrent);
-    }
+    // Selection and setStacked already request their own scroll; the motion guard
+    // converts those smooth calls to instant and finalizes geometry once.
     if (typeof tabs.recomputeChildrenDimensions === "function") tabs.recomputeChildrenDimensions();
     else tabs.updateTabDisplay?.();
     cleanupStaleTabHeaders(tabs, desiredActual);
