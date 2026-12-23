@@ -48,7 +48,16 @@ The first-wave agents produced useful behavior and test coverage, but the output
 
 Pattern: agents were good at finding and enforcing behavior and writing tests, but less disciplined at minimal code, self-contained integration, and legibility. Part of that was dispatch: the style doc arrived late, and lane acceptance had no strict size/self-review gate. Treat subagent output as a solid draft requiring owner review, not as merge-ready.
 
-Details to enforce next: require a self-review pass against `code-style.md` and the lane’s size budget, require the lane to wire/verify its own boundary where the spec allows it, check imports against current `src/base/**`, and inspect generated code volume before merge. Current `src` baseline after first-wave integration is **9,983 lines** against the **8,100-line** ceiling; Wave 2 must reduce duplication rather than add more.
+Improvements for the next wave:
+
+- **Make each lane self-contained at its boundary.** Land shared contracts before dispatch and give the lane either allowed wiring files or a required integration test/harness that exercises its public boundary. A new module with no caller and no runtime path is not complete.
+- **Gate size explicitly.** Record before/after `src` lines and per-file size in the lane spec and completion report. Set a hard ceiling for the owned files and require a deletion/reuse note. Tests may grow, but large suites must reuse fixture helpers and be split by scenario/domain instead of copied into one 1,500-line file.
+- **Require a legibility self-review.** Every dispatched lane must read and apply `docs/architecture/code-style.md`, run a self-review against it before completion, and report any remaining missing contract/phase comments. The owner re-checks the main switch/apply files before merge.
+- **Keep worktrees on current contracts.** Dispatch from the current main commit, place `src/base/**` and shared state primitives in that commit, and require the lane to run `bun run verify:fast` after syncing its base. Adapt imports to the current layout instead of referencing removed modules such as `src/types.ts`.
+- **Verify agent-reported results independently.** The benchmark lane must include reproducible commands and artifact paths for stress, cold, and throttled runs; the orchestrator runs at least one representative run of each advertised mode before accepting the results. Do not merge on an agent summary alone.
+- **Keep review depth proportional to risk.** Read changed runtime paths line by line (not only diff stats/style markers), run targeted failure cases, and record accepted limitations. Picker-style consolidation needs the same failure/behavior review as host/storage lanes.
+
+Current `src` baseline after first-wave integration is **9,983 lines** against the **8,100-line** ceiling; Wave 2 must reduce duplication rather than add more.
 
 ## Worktree protocol
 
@@ -86,6 +95,7 @@ Unless a lane spec explicitly grants a file, lanes must not edit:
 - Tests must exercise failure behavior, not just happy paths. Tests must be deterministic and clean up.
 - No comments narrating the session; comment only non-obvious why/invariants.
 - Run commands with bounded output; read full failure detail from files if needed.
+- Before completion, run a self-review against `docs/architecture/code-style.md`, record owned-file LOC before/after, run `bun run verify:fast` in the worktree, and report any integration path not wired or independently verified.
 
 ## Required completion report from every lane agent
 
