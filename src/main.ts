@@ -9,6 +9,7 @@ import { WorkspaceController } from "./app/workspace-controller";
 import { SidebarController } from "./app/sidebar-controller";
 import { DocumentStore } from "./app/document-store";
 import { OperationCoordinator } from "./app/operation-coordinator";
+import { WorkspaceRuntime } from "./runtime/workspace-runtime";
 import { ObsidianHost } from "./host/obsidian-host";
 import { actionById, actionToggle, type PickerActionId } from "./core/actions";
 import { CommandController } from "./features/command-controller";
@@ -120,7 +121,7 @@ export default class OmuxPlugin extends Plugin {
     const host = this.host;
     this.unhookSidebarOpenTracing = host.hookSidebarOpenTracing();
     this.workspaces = new WorkspaceController(
-      host,
+      new WorkspaceRuntime(host),
       this.documentStore,
       this.coordinator,
       () => this.updateStatusBar(),
