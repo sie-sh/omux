@@ -1,5 +1,5 @@
 import type { App, Workspace, WorkspaceLeaf } from "obsidian";
-import { debugLog, logger } from "../logging";
+import { debugLog, logError, logger } from "../logging";
 
 function leafContainer(leaf: WorkspaceLeaf): HTMLElement | undefined {
   if ("containerEl" in leaf && leaf.containerEl instanceof HTMLElement) return leaf.containerEl;
@@ -33,7 +33,7 @@ export class WorkspaceInterop {
     try {
       Reflect.apply(requestResize, ws, []);
     } catch (err) {
-      console.error("omux: failed to request workspace resize", err);
+      logError("interop", "request workspace resize failed", () => ({ error: String(err) }));
     }
   }
 

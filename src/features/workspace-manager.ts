@@ -17,6 +17,7 @@ import {
 } from "../core/workspaces";
 import { CycleQueue } from "../core/cycle-queue";
 import { OperationLane } from "../state/operation-lane";
+import { runDocumentTransition } from "../state/document-transition";
 import type { ObsidianHost, WorkspaceBindings } from "../host/obsidian-host";
 import { reportError } from "../errors";
 import { debugLog, logError } from "../logging";
@@ -32,7 +33,7 @@ export class WorkspaceManager {
   private stateRevision = 0;
   private paneCache = new Map<string, Map<string, CapturedPaneState>>();
   private bindings: WorkspaceBindings = new Map();
-  private reorderLane = new OperationLane();
+  private readonly lane: OperationLane;
   private cycleQueue: CycleQueue;
 
   constructor(
@@ -41,7 +42,9 @@ export class WorkspaceManager {
     private persist: () => Promise<void>,
     private onChange: () => void,
     private onActivePlanned?: (name: string | null) => void,
+    lane?: OperationLane,
   ) {
+    this.lane = lane ?? new OperationLane();
     this.cycleQueue = new CycleQueue({
       getNames: () => this.names,
       getActive: () => this.activeName,
@@ -117,7 +120,7 @@ export class WorkspaceManager {
     const captured = this.captureActiveWorkspace();
     if (!this.activeBecameEmpty(previous, captured.item)) return false;
     ws.items[active] = captured.item;
-    return this.delete(active);
+    return this.deleteUnlocked(active);
   }
 
   private async writeNativeCopy(): Promise<void> {
@@ -211,22 +214,21 @@ export class WorkspaceManager {
     if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => {
       this.saveTimer = null;
-      void this.saveCurrentWorkspace().catch((err) => {
+      void this.lane.run(() => this.saveCurrentWorkspace()).catch((err) => {
         reportError("Failed to autosave workspace.", "workspace", "autosave failed", { error: String(err) });
       });
     }, 300);
   }
 
+  /** Queues one final snapshot save on the shared document lane; unload cannot await it. */
   onUnload(): void {
     if (this.saveTimer !== null) {
       window.clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
-    if (this.loading) {
-      void this.persist().catch((err) => console.error("omux: failed to save workspaces on unload", err));
-      return;
-    }
-    void this.saveCurrentWorkspace().catch((err) => console.error("omux: failed to save workspace on unload", err));
+    void this.lane.run(() => this.saveCurrentWorkspace()).catch((err) => {
+      reportError("Failed to save workspace on unload.", "workspace", "unload save failed", { error: String(err) });
+    });
   }
 
   private async saveCurrentWorkspace(): Promise<void> {
@@ -239,7 +241,7 @@ export class WorkspaceManager {
     const revision = ++this.stateRevision;
     const captured = this.captureActiveWorkspace();
     if (this.shouldCloseEmptyWorkspaces() && this.activeBecameEmpty(previous, captured.item)) {
-      await this.delete(active);
+      await this.deleteUnlocked(active);
       return;
     }
     ws.items[active] = captured.item;
@@ -263,7 +265,12 @@ export class WorkspaceManager {
     this.onChange();
   }
 
+  /** Public switch command; runs after any in-flight document operation. */
   async load(name: string): Promise<boolean> {
+    return this.lane.run(() => this.loadUnlocked(name));
+  }
+
+  private async loadUnlocked(name: string): Promise<boolean> {
     const state = this.getState();
     const ws = state.workspaces;
     if (!ws || this.loading || !hasOwn(ws.items, name)) return false;
@@ -281,7 +288,7 @@ export class WorkspaceManager {
         this.host.requestSaveLayout();
         return true;
       }
-      return this.load(name);
+      return this.loadUnlocked(name);
     }
     const currentWs = this.getState().workspaces;
     if (!currentWs || this.loading || !hasOwn(currentWs.items, name)) return false;
@@ -306,50 +313,71 @@ export class WorkspaceManager {
     this.onActivePlanned?.(name);
     this.loading = true;
     try {
-      const result = await this.host.applyWorkspace(target, this.bindings, restoreStates);
-      this.bindings = result.bindings;
-      this.paneCache.delete(name);
-      const captured = this.captureActiveWorkspace();
-      currentWs.items[name] = captured.item;
-      currentWs.active = name;
-      this.touchRecent(name);
-      this.host.requestSaveLayout();
-      await this.persistAndMirror();
+      await runDocumentTransition({
+        snapshot: () => ({
+          previousActive,
+          from,
+          previousFromItem,
+          previousTargetItem,
+          previousRecent,
+          previousBindings,
+          previousCache,
+          previousLive,
+        }),
+        apply: async () => {
+          const result = await this.host.applyWorkspace(target, this.bindings, restoreStates);
+          this.bindings = result.bindings;
+          this.paneCache.delete(name);
+          const captured = this.captureActiveWorkspace();
+          currentWs.items[name] = captured.item;
+          currentWs.active = name;
+          this.touchRecent(name);
+          this.host.requestSaveLayout();
+        },
+        verify: () => {
+          const latest = this.getState().workspaces;
+          if (!latest || latest.active !== name || !hasOwn(latest.items, name)) {
+            throw new Error("omux: workspace load did not commit the target");
+          }
+        },
+        commit: () => this.persistAndMirror(),
+        restore: async (saved) => {
+          const latest = this.getState().workspaces;
+          if (latest) {
+            latest.active = saved.previousActive;
+            if (saved.from) {
+              if (saved.previousFromItem) latest.items[saved.from] = saved.previousFromItem;
+              else delete latest.items[saved.from];
+            }
+            if (saved.previousTargetItem) latest.items[name] = saved.previousTargetItem;
+            else delete latest.items[name];
+            if (saved.previousRecent) latest.recent = saved.previousRecent;
+            else delete latest.recent;
+          }
+          this.paneCache = saved.previousCache;
+          if (saved.from && saved.previousLive) {
+            try {
+              const restored = await this.host.applyWorkspace(
+                saved.previousLive,
+                saved.previousBindings,
+                this.paneCache.get(saved.from),
+              );
+              this.bindings = restored.bindings;
+              const current = this.getState().workspaces;
+              if (current && hasOwn(current.items, saved.from)) {
+                current.items[saved.from] = this.captureActiveWorkspace().item;
+              }
+            } catch (recoveryErr) {
+              logError("workspace", "restore live workspace failed", () => ({ error: String(recoveryErr) }));
+            }
+          } else {
+            this.bindings = saved.previousBindings;
+          }
+        },
+      });
       return true;
     } catch (err) {
       this.onActivePlanned?.(null);
-      const latest = this.getState().workspaces;
-      if (latest) {
-        latest.active = previousActive;
-        if (from) {
-          if (previousFromItem) latest.items[from] = previousFromItem;
-          else delete latest.items[from];
-        }
-        if (previousTargetItem) latest.items[name] = previousTargetItem;
-        else delete latest.items[name];
-        if (previousRecent) latest.recent = previousRecent;
-        else delete latest.recent;
-      }
-      this.paneCache = previousCache;
-      if (from && previousLive) {
-        try {
-          const restored = await this.host.applyWorkspace(
-            previousLive,
-            previousBindings,
-            this.paneCache.get(from),
-          );
-          this.bindings = restored.bindings;
-          const latest = this.getState().workspaces;
-          if (latest && hasOwn(latest.items, from)) {
-            latest.items[from] = this.captureActiveWorkspace().item;
-          }
-        } catch (recoveryErr) {
-          logError("workspace", "restore live workspace failed", () => ({ error: String(recoveryErr) }));
-          console.error("omux: failed to restore workspace after load error", recoveryErr);
-        }
-      } else {
-        this.bindings = previousBindings;
-      }
       reportError(`Failed to load workspace "${name}".`, "workspace", "load failed", { name, error: String(err) });
       return false;
     } finally {
@@ -389,6 +417,11 @@ export class WorkspaceManager {
   }
 
   async create(rawName: string): Promise<boolean> {
+    return this.lane.run(() => this.createUnlocked(rawName));
+  }
+
+  /** Creates and activates a snapshot of the current main workspace; rollback restores live/state/cache. */
+  private async createUnlocked(rawName: string): Promise<boolean> {
     const name = rawName.trim();
     let state = this.getState();
     let ws = state.workspaces;
@@ -447,7 +480,7 @@ export class WorkspaceManager {
           const latest = this.getState().workspaces;
           if (latest && hasOwn(latest.items, previous)) latest.items[previous] = this.captureActiveWorkspace().item;
         } catch (recoveryErr) {
-          console.error("omux: failed to restore workspace after create error", recoveryErr);
+          logError("workspace", "restore live workspace after create failed", () => ({ error: String(recoveryErr) }));
         }
       } else {
         this.bindings = previousBindings;
@@ -460,6 +493,11 @@ export class WorkspaceManager {
   }
 
   async rename(rawName: string, oldName?: string): Promise<boolean> {
+    return this.lane.run(() => this.renameUnlocked(rawName, oldName));
+  }
+
+  /** Renames one stored workspace; commit persists data + native mirror, failure restores the snapshot. */
+  private async renameUnlocked(rawName: string, oldName?: string): Promise<boolean> {
     const state = this.getState();
     const ws = state.workspaces;
     const name = rawName.trim();
@@ -510,12 +548,8 @@ export class WorkspaceManager {
     return true;
   }
 
-  private serializeReorder<T>(task: () => Promise<T>): Promise<T> {
-    return this.reorderLane.run(task);
-  }
-
   async swapActive(direction: SwapDirection, onPlanned?: () => void): Promise<boolean> {
-    return this.serializeReorder(async () => {
+    return this.lane.run(async () => {
       const name = this.activeName;
       const neighbor = swapNeighbor(this.names, name, direction);
       if (!neighbor || neighbor === name) return false;
@@ -524,7 +558,7 @@ export class WorkspaceManager {
   }
 
   async reorder(name: string, neighborName: string): Promise<boolean> {
-    return this.serializeReorder(() => this.reorderUnlocked(name, neighborName));
+    return this.lane.run(() => this.reorderUnlocked(name, neighborName));
   }
 
   private async reorderUnlocked(name: string, neighborName: string, onPlanned?: () => void): Promise<boolean> {
@@ -555,6 +589,11 @@ export class WorkspaceManager {
   }
 
   async delete(name: string): Promise<boolean> {
+    return this.lane.run(() => this.deleteUnlocked(name));
+  }
+
+  /** Closes a workspace, applying/verifying the next live workspace before the persist/mirror commit. */
+  private async deleteUnlocked(name: string): Promise<boolean> {
     const state = this.getState();
     const ws = state.workspaces;
     if (!ws || !hasOwn(ws.items, name) || this.loading) return false;
@@ -656,7 +695,7 @@ export class WorkspaceManager {
         const latest = this.getState().workspaces;
         if (latest && hasOwn(latest.items, name)) latest.items[name] = this.captureActiveWorkspace().item;
       } catch (recoveryErr) {
-        console.error("omux: failed to restore workspace after delete error", recoveryErr);
+        logError("workspace", "restore live workspace after delete failed", () => ({ error: String(recoveryErr) }));
       }
       reportError(`Failed to close workspace "${name}".`, "workspace", "delete failed", { name, error: String(err) });
       return false;
@@ -666,6 +705,11 @@ export class WorkspaceManager {
   }
 
   async closeTab(workspaceName: string, tabId: string): Promise<boolean> {
+    return this.lane.run(() => this.closeTabUnlocked(workspaceName, tabId));
+  }
+
+  /** Removes one tab, closing an emptied workspace when enabled; failure restores workspace and live state. */
+  private async closeTabUnlocked(workspaceName: string, tabId: string): Promise<boolean> {
     const state = this.getState();
     const ws = state.workspaces;
     if (!ws || this.loading || !hasOwn(ws.items, workspaceName) || !tabId) return false;
@@ -685,7 +729,7 @@ export class WorkspaceManager {
     const result = removeTabFromTree(mainOf(item).root, tabId);
     if (!result.removed) return false;
     if (collectWorkspaceTabs(result.tree).length === 0 && this.shouldCloseEmptyWorkspaces()) {
-      return this.delete(workspaceName);
+      return this.deleteUnlocked(workspaceName);
     }
     const previousItem = deepClone(item);
     mainOf(item).root = result.tree;
@@ -716,7 +760,7 @@ export class WorkspaceManager {
           const latest = this.getState().workspaces;
           if (latest && hasOwn(latest.items, workspaceName)) latest.items[workspaceName] = this.captureActiveWorkspace().item;
         } catch (recoveryErr) {
-          console.error("omux: failed to restore workspace after close tab error", recoveryErr);
+          logError("workspace", "restore live workspace after close tab failed", () => ({ error: String(recoveryErr) }));
         }
       }
       reportError("Failed to close tab.", "workspace", "close tab failed", { error: String(err) });
@@ -732,6 +776,16 @@ export class WorkspaceManager {
    * the pre-move layout, cache, bindings, and live workspace on failure.
    */
   async moveTabAcrossWorkspaces(
+    sourceName: string,
+    tabId: string,
+    targetName: string,
+    targetTabId: string | null,
+    position: "before" | "after",
+  ): Promise<boolean> {
+    return this.lane.run(() => this.moveTabAcrossWorkspacesUnlocked(sourceName, tabId, targetName, targetTabId, position));
+  }
+
+  private async moveTabAcrossWorkspacesUnlocked(
     sourceName: string,
     tabId: string,
     targetName: string,
@@ -841,7 +895,7 @@ export class WorkspaceManager {
               latestNow.items[snapshot.active] = this.captureActiveWorkspace().item;
             }
           } catch (recoveryErr) {
-            console.error("omux: failed to restore workspace after tab move error", recoveryErr);
+            logError("workspace", "restore live workspace after tab move failed", () => ({ error: String(recoveryErr) }));
           }
         }
       }
@@ -857,6 +911,11 @@ export class WorkspaceManager {
   }
 
   async moveCurrentTab(targetName: string): Promise<boolean> {
+    return this.lane.run(() => this.moveCurrentTabUnlocked(targetName));
+  }
+
+  /** Moves the active main tab, restoring the full state/cache/bindings snapshot on any failure. */
+  private async moveCurrentTabUnlocked(targetName: string): Promise<boolean> {
     const state = this.getState();
     const ws = state.workspaces;
     if (!ws || this.loading) return false;
@@ -873,6 +932,8 @@ export class WorkspaceManager {
     }
     const snapshot = deepClone(ws);
     const previousBindings = new Map(this.bindings);
+    const previousCache = new Map<string, Map<string, CapturedPaneState>>();
+    for (const [key, entries] of this.paneCache) previousCache.set(key, new Map(entries));
     const capturedSource = this.captureActiveWorkspace();
     ws.items[active] = capturedSource.item;
     const sourceItem = ws.items[active];
@@ -937,6 +998,7 @@ export class WorkspaceManager {
         if (snapshot.recent) latest.recent = snapshot.recent;
         else delete latest.recent;
       }
+      this.paneCache = previousCache;
       const previousSource = snapshot.items[active];
       if (previousSource) {
         try {
@@ -945,7 +1007,7 @@ export class WorkspaceManager {
           const latest = this.getState().workspaces;
           if (latest && hasOwn(latest.items, active)) latest.items[active] = this.captureActiveWorkspace().item;
         } catch (recoveryErr) {
-          console.error("omux: failed to restore workspace after tab move error", recoveryErr);
+          logError("workspace", "restore live workspace after current tab move failed", () => ({ error: String(recoveryErr) }));
         }
       }
       reportError("Failed to move current tab.", "workspace", "move current tab failed", { error: String(err) });

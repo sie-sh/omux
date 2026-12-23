@@ -311,7 +311,7 @@ export class ObsidianHost {
     try {
       await this.ws.revealLeaf(leaf);
     } catch (err) {
-      console.error("omux: failed to reveal tab", err);
+      logError("workspace-host", "reveal tab failed", () => ({ error: String(err) }));
     }
     await this.waitForLeafReady(leaf);
     activateLeaf(this.ws, leaf, true);
@@ -430,7 +430,7 @@ export class ObsidianHost {
     try {
       await leaf.loadIfDeferred?.();
     } catch (err) {
-      console.error("omux: failed to load deferred leaf", err);
+      logError("workspace-host", "load deferred leaf failed", () => ({ error: String(err) }));
     }
     const deadline = Date.now() + 5000;
     let working = "working" in leaf && (leaf as unknown as { working?: boolean }).working === true;
@@ -467,13 +467,18 @@ export class ObsidianHost {
       try {
         leaf.setPinned?.(true);
       } catch (err) {
-        console.error("omux: failed to restore pinned leaf", err);
+        logError("workspace-host", "restore pinned leaf failed", () => ({ error: String(err) }));
       }
     }
     if (desired.viewType === "localgraph") this.scheduleCloseLocalGraphSettings(leaf);
     return leaf;
   }
 
+  /**
+   * Applies a workspace tree in place, restores active leaf/cache/history, and verifies live state.
+   * Structural reconciliation failures throw; callers own the snapshot and rollback. Persistence is
+   * not performed here. Commit point is the caller's persist/mirror after this returns successfully.
+   */
   async applyWorkspace(
     item: WorkspaceItem,
     currentBindings: WorkspaceBindings,
@@ -494,6 +499,7 @@ export class ObsidianHost {
     restoreStates?: Map<string, CapturedPaneState>,
     options: WorkspaceApplyOptions = {},
   ): Promise<{ bindings: WorkspaceBindings; activeLeaf: WorkspaceLeaf | null }> {
+    // 1. Plan desired leaves by stable identity/signature/viewType and collect session state.
     const reuse = options.reuse ?? "viewType";
     const ws = this.ws;
     const target = canonicalizeWorkspaceItem(item);
@@ -552,6 +558,7 @@ export class ObsidianHost {
       const state = capturePaneState(leaf);
       if (state) localStates.set(id, state);
     }
+    // 2. Update reusable view types when allowed, then reconcile the live tree in place.
     if (!identicalLayout) {
       if (reuse === "viewType") {
         const liveByType = new Map<string, WorkspaceLeaf[]>();
@@ -611,6 +618,7 @@ export class ObsidianHost {
       const actual = matched.get(desired);
       if (actual) bindings.set(desired.id, actual);
     }
+    // 3. Bind leaves, load/activate the target active leaf, and restore pane/history state.
     const activeDesired =
       (main.activeLeafId ? findLeafById(desiredRoot, main.activeLeafId) : null) ??
       desiredLeaves.find((leaf) => leaf.viewType !== "empty") ??
@@ -639,9 +647,41 @@ export class ObsidianHost {
       const state = restoreStates?.get(desired.id) ?? localStates.get(desired.id);
       restoreLeafHistory(actual, state?.history ?? null);
     }
+    // 4. Verify the live target before returning control to the manager's commit path.
+    this.verifyWorkspaceApply(desiredRoot, bindings, activeLeaf);
     ws.requestSaveLayout();
     debugLog("workspace-host", "apply complete", () => ({ bindings: bindings.size, identicalLayout }));
     return { bindings, activeLeaf: activeLeaf ?? null };
+  }
+
+  /** Checks the live main tree, bindings, extras, and active leaf before any persistence is allowed. */
+  private verifyWorkspaceApply(
+    desiredRoot: TreeSplitNode,
+    bindings: WorkspaceBindings,
+    activeLeaf: WorkspaceLeaf | undefined,
+  ): void {
+    const liveLeaves = collectLiveLeaves(this.ws.rootSplit);
+    const desirables = collectLeaves(desiredRoot);
+    const expected = desirables.map((leaf) => bindings.get(leaf.id));
+    if (expected.some((leaf) => !leaf)) {
+      throw new Error("omux: workspace apply did not bind every desired leaf");
+    }
+    for (const [index, leaf] of expected.entries()) {
+      if (!leaf || !liveLeaves.includes(leaf)) {
+        throw new Error(`omux: workspace leaf ${desirables[index]?.id ?? ""} is not live`);
+      }
+      const desired = desirables[index];
+      if (desired && leafViewTypeFromLive(leaf) !== desired.viewType) {
+        throw new Error(`omux: workspace leaf ${desired.id} has wrong view type`);
+      }
+    }
+    const expectedSet = new Set(expected);
+    if (liveLeaves.some((leaf) => !expectedSet.has(leaf))) {
+      throw new Error("omux: workspace apply left extra live leaves");
+    }
+    if (activeLeaf && this.ws.activeLeaf !== activeLeaf) {
+      throw new Error("omux: workspace apply did not activate the target leaf");
+    }
   }
 
   captureSidebarPreset(currentBindings: SidebarBindings): { preset: SidebarPreset; bindings: SidebarBindings } {
@@ -751,7 +791,7 @@ export class ObsidianHost {
       try {
         child.detach();
       } catch (err) {
-        console.error("omux: failed to close old mobile drawer leaf", err);
+        logError("workspace-host", "close old mobile drawer leaf failed", () => ({ error: String(err) }));
       }
     }
     for (let index = 0; index < actual.length; index += 1) {
@@ -767,6 +807,7 @@ export class ObsidianHost {
     live.recomputeChildrenDimensions?.();
   }
 
+  /** Applies both sidebar surfaces with transition suppression; callers own rollback and persistence. */
   async applySidebarPreset(
     preset: SidebarPreset,
     currentBindings: SidebarBindings,
@@ -781,6 +822,11 @@ export class ObsidianHost {
     }
   }
 
+  /**
+   * Applies both sidebar surfaces, restores focus/cache/history, and verifies represented leaves.
+   * Structural failures propagate to the manager rollback; optional cleanup stays best-effort.
+   * No persistence happens here; callers commit data/native layout after this succeeds.
+   */
   private async applySidebarPresetInner(
     preset: SidebarPreset,
     currentBindings: SidebarBindings,
@@ -799,6 +845,7 @@ export class ObsidianHost {
     const oldActive = ws.activeLeaf;
     const oldActiveRoot = oldActive?.getRoot?.();
     const oldActiveMain = !!oldActive && oldActiveRoot === ws.rootSplit;
+    // 1. Reconcile each side, skipping a failed view creator and retrying the rest of the tree.
     for (const side of ["left", "right"] as const) {
       const sideStartedAt = stamp();
       const surface = target.surfaces[side];
@@ -821,11 +868,7 @@ export class ObsidianHost {
         if (!bound || !liveSet.has(bound)) continue;
         const liveType = leafViewTypeFromLive(bound);
         if (liveType !== desired.viewType) {
-          try {
-            bound.detach();
-          } catch (err) {
-            console.error("omux: failed to detach mismatched sidebar leaf", err);
-          }
+          bound.detach();
           sideBindings.delete(desired.id);
           continue;
         }
@@ -904,8 +947,8 @@ export class ObsidianHost {
         timings[`${side}TotalMs`] = elapsed(sideStartedAt);
       }
     }
+    // 2. Preserve main-note focus and restore cached cursor/scroll for represented leaves.
     const focusStartedAt = stamp();
-    // Preserve main-note focus and restore cached cursor/scroll for represented leaves.
     if (oldActiveMain && oldActive && ws.activeLeaf !== oldActive && oldActive.getRoot() === ws.rootSplit) {
       activateLeaf(ws, oldActive, true);
     } else if (ws.activeLeaf && (ws.activeLeaf.getRoot() === ws.leftSplit || ws.activeLeaf.getRoot() === ws.rightSplit)) {
@@ -928,8 +971,8 @@ export class ObsidianHost {
     }
     for (const [leaf, state] of restore) restorePaneState(leaf, state, false);
     if (timings) timings.focusRestoreMs = elapsed(focusStartedAt);
+    // 3. Verify represented leaves and open state before returning to the commit path.
     const verifyStartedAt = stamp();
-    // Verify represented leaves and open state.
     for (const side of ["left", "right"] as const) {
       const surface = target.surfaces[side];
       const sideRoot = side === "left" ? ws.leftSplit : ws.rightSplit;
@@ -942,11 +985,13 @@ export class ObsidianHost {
       if (!desiredFiltered) continue;
       const desiredLeaves = collectLeaves(desiredFiltered);
       const bindings = nextBindings[side];
+      const expectedLeaves = new Set<WorkspaceLeaf>();
       for (const desired of desiredLeaves) {
         const leaf = bindings.get(desired.id);
         if (!leaf || !collectLiveLeaves(sideRoot).includes(leaf)) {
           throw new Error(`omux: sidebar ${side} leaf ${desired.id} was not applied`);
         }
+        expectedLeaves.add(leaf);
         if (leafViewTypeFromLive(leaf) !== desired.viewType) {
           throw new Error(`omux: sidebar ${side} leaf ${desired.id} has wrong view type`);
         }
@@ -954,6 +999,9 @@ export class ObsidianHost {
         if (cached || !options.preserveUncachedHistory) {
           restoreLeafHistory(leaf, cached?.history ?? null);
         }
+      }
+      if (collectLiveLeaves(sideRoot).some((leaf) => !expectedLeaves.has(leaf))) {
+        throw new Error(`omux: sidebar ${side} apply left extra live leaves`);
       }
     }
     if (timings) timings.verifyMs = elapsed(verifyStartedAt);

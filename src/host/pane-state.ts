@@ -6,6 +6,7 @@ import type {
 } from "../base/pane-state";
 import type { LeafHistoryState } from "../base/tree";
 import { deepClone } from "../core/utils";
+import { logError } from "../logging";
 
 interface FileExplorerItemLike {
   collapsible?: boolean;
@@ -184,7 +185,7 @@ export function capturePaneState(leaf: WorkspaceLeaf): CapturedPaneState | null 
       }
     }
   } catch (err) {
-    console.error("omux: failed to capture pane state", err);
+    logError("pane-state", "capture pane state failed", () => ({ error: String(err) }));
   }
   const scrolls: DomScrollSnapshot[] = [];
   const deferred = Boolean((leaf as unknown as { isDeferred?: boolean }).isDeferred);
@@ -270,7 +271,7 @@ export function restorePaneState(leaf: WorkspaceLeaf, captured: CapturedPaneStat
         anyLeaf.setEphemeralState?.(captured.ephemeral);
       }
     } catch (err) {
-      console.error("omux: failed to restore pane state", err);
+      logError("pane-state", "restore pane state failed", () => ({ error: String(err) }));
     }
   }
   if (captured.fileExplorer) restoreFileExplorerState(leaf, captured.fileExplorer);

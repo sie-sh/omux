@@ -27,6 +27,17 @@ export class LeafCache {
     this.entries.clear();
   }
 
+  /** Returns an independent copy so a failed transition can restore session state. */
+  clone(): LeafCache {
+    const copy = new LeafCache();
+    for (const [id, state] of this.entries) copy.entries.set(id, state);
+    return copy;
+  }
+
+  replaceWith(other: LeafCache): void {
+    this.entries = new Map(other.entries);
+  }
+
   get size(): number {
     return this.entries.size;
   }

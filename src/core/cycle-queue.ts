@@ -12,6 +12,10 @@ export class CycleQueue {
 
   constructor(private options: CycleQueueOptions) {}
 
+  /**
+   * Coalesces rapid delta requests into the latest pending target.
+   * `onPlanned` may throw without leaving the queue permanently busy; state resets in `finally`.
+   */
   async cycle(
     delta: number,
     onPlanned?: (info: { target: string; exited: string }) => void,
@@ -38,16 +42,24 @@ export class CycleQueue {
       if (!target) return;
       this.plannedTarget = target;
       this.pending = true;
-      onPlanned?.({ target, exited: plannedCurrent });
+      try {
+        onPlanned?.({ target, exited: plannedCurrent });
+      } catch {
+        // A UI callback failure must not leave the coalescing state busy.
+      }
       return;
     }
     const before = this.options.getActive();
     let target = stepFrom(before, names);
     if (!target) return;
-    this.cycling = true;
-    this.plannedTarget = target;
-    onPlanned?.({ target, exited: before });
     try {
+      this.plannedTarget = target;
+      try {
+        onPlanned?.({ target, exited: before });
+      } catch {
+        // A UI callback failure must not leave the coalescing state busy.
+      }
+      this.cycling = true;
       await this.waitForIdle();
       if (this.pending && this.plannedTarget && this.plannedTarget !== target) {
         target = this.plannedTarget;

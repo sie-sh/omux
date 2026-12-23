@@ -1,5 +1,6 @@
 import type { Workspace, WorkspaceLeaf } from "obsidian";
 import { randomId } from "../../core/utils";
+import { logError } from "../../logging";
 import type { AnyCtor, DesiredSplit, DesiredTabs, LiveNodeLike, SplitPlan } from "./types";
 
 export function requestWorkspaceResize(ws: Workspace): void {
@@ -8,7 +9,7 @@ export function requestWorkspaceResize(ws: Workspace): void {
   try {
     requestResize.call(ws);
   } catch (err) {
-    console.error("omux: failed to request workspace resize", err);
+    logError("reconcile", "request workspace resize failed", () => ({ error: String(err) }));
   }
 }
 
@@ -63,11 +64,8 @@ export function removeLeafFromParent(leaf: WorkspaceLeaf): void {
   const live = leaf as unknown as LiveNodeLike;
   const parent = live.parent;
   if (!parent) return;
-  try {
-    removeChildLike(parent, live);
-  } catch (err) {
-    console.error("omux: failed to detach leaf for reuse", err);
-  }
+  // Detach/removal is structural: failures must reach the transition rollback, not hide here.
+  removeChildLike(parent, live);
 }
 
 export function createEmptyContainer(

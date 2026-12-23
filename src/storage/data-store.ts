@@ -224,6 +224,19 @@ export class DataStore {
   }
 
   /**
+   * Backs up data.json when present; returns null when no data file exists.
+   * Used by reset, which can safely regenerate from the live layout without a backup.
+   */
+  async backupExisting(): Promise<string | null> {
+    const adapter = this.adapter;
+    if (!adapter || typeof adapter.exists !== "function") {
+      throw new Error("StorageAdapter.exists is required");
+    }
+    if (!(await adapter.exists(this.dataPath))) return null;
+    return this.backupCurrent();
+  }
+
+  /**
    * Copies current data.json content to a non-overwriting timestamped backup and returns its path.
    * Throws on missing adapter methods/source, read failure, exhausted collision probing, or write failure.
    * Commit point: adapter.write resolves; source data.json is never modified, existing backups are

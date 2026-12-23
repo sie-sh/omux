@@ -18,6 +18,7 @@ import { StatusBarController } from "./ui/status-bar";
 import { NavigationHud } from "./ui/navigation-hud";
 import { reportError } from "./errors";
 import { debugLog, logger, logError, setDebugLogging } from "./logging";
+import { OperationLane } from "./state/operation-lane";
 
 interface RibbonItemState {
   id: string;
@@ -58,6 +59,7 @@ export default class OmuxPlugin extends Plugin {
   private unhookSidebarToggle: (() => void) | null = null;
   private unhookSidebarOpenTracing: (() => void) | null = null;
   private readyListeners = new Set<() => void>();
+  private readonly documentLane = new OperationLane();
   private commandController!: CommandController;
   private ribbonController!: RibbonController;
 
@@ -115,6 +117,7 @@ export default class OmuxPlugin extends Plugin {
       () => this.persistData(),
       () => this.updateStatusBar(),
       (name) => this.statusBar?.setPlanned("workspace", name),
+      this.documentLane,
     );
     this.sidebars = new SidebarManager(
       host,
@@ -123,6 +126,7 @@ export default class OmuxPlugin extends Plugin {
       () => this.updateStatusBar(),
       () => this.initialized,
       (name) => this.statusBar?.setPlanned("sidebar", name),
+      this.documentLane,
     );
     this.statusBar = new StatusBarController(this, {
       openAllPicker: () => this.openAllPicker(),
@@ -217,7 +221,11 @@ export default class OmuxPlugin extends Plugin {
    * backed up, then initializes workspaces/sidebars and commits the fresh snapshot.
    * Commit point: managers persist; rollback/abort leaves data.json untouched and persistence blocked.
    */
-  private async initialize(): Promise<void> {
+  private initialize(): Promise<void> {
+    return this.documentLane.run(() => this.initializeUnlocked());
+  }
+
+  private async initializeUnlocked(): Promise<void> {
     // 1. Load persisted state; a failed corrupt backup aborts before any overwrite.
     if (!this.prefetchedDataLoad) this.startDataPrefetch();
     const loaded = await this.prefetchedDataLoad!;
@@ -557,16 +565,18 @@ export default class OmuxPlugin extends Plugin {
     await this.updateSetting({ pickerKeybinds });
   }
 
-  private async updateSetting(patch: Partial<OmuxSettings>): Promise<void> {
-    const previous = this.state.settings;
-    this.state.settings = { ...(this.state.settings ?? {}), ...patch };
-    try {
-      await this.persistData();
-    } catch (err) {
-      if (previous) this.state.settings = previous;
-      else delete this.state.settings;
-      reportError("Failed to save Omux setting.", "settings", "setting persist failed", { error: String(err) });
-    }
+  private updateSetting(patch: Partial<OmuxSettings>): Promise<void> {
+    return this.documentLane.run(async () => {
+      const previous = this.state.settings;
+      this.state.settings = { ...(this.state.settings ?? {}), ...patch };
+      try {
+        await this.persistData();
+      } catch (err) {
+        if (previous) this.state.settings = previous;
+        else delete this.state.settings;
+        reportError("Failed to save Omux setting.", "settings", "setting persist failed", { error: String(err) });
+      }
+    });
   }
 
   resetPluginState(): void {
@@ -579,9 +589,13 @@ export default class OmuxPlugin extends Plugin {
     }).open();
   }
 
-  private async performResetPluginState(): Promise<void> {
+  private performResetPluginState(): Promise<void> {
+    return this.documentLane.run(() => this.performResetUnlocked());
+  }
+
+  private async performResetUnlocked(): Promise<void> {
     try {
-      await this.dataStore.backupCurrent();
+      await this.dataStore.backupExisting();
     } catch (err) {
       logError("lifecycle", "reset backup failed", () => ({ error: String(err) }));
       reportError("Could not back up Omux data; reset cancelled.", "lifecycle", "reset backup failed", { error: String(err) });

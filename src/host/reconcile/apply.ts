@@ -37,7 +37,13 @@ import type {
 } from "./types";
 import { debugLog } from "../../logging";
 
+/**
+ * Reconciles one live tree in place to `options.desiredRoot` using already-matched leaves.
+ * Structural mutations throw so the caller restores its snapshot; optional cleanup (pinning,
+ * deferred loads, resize request) stays best-effort. Callers must verify the live result before commit.
+ */
 export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<DesiredLeaf, WorkspaceLeaf>> {
+  // 1. Inventory the live tree and build the desired plan.
   const ws = options.workspace;
   const root = options.root as unknown as LiveNodeLike;
   const matched = options.matchedLeaves ?? new Map<DesiredLeaf, WorkspaceLeaf>();
@@ -67,6 +73,7 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
   const plans: { tabs: TabsPlan[]; splits: SplitPlan[] } = { tabs: [], splits: [] };
   collectPlans(rootPlan, plans);
 
+  // 2. Match/reconcile tabs: create missing leaves, move reused leaves, close stale leaves.
   for (const plan of plans.splits) {
     if (!plan.live || plan.live === root) continue;
     const dir = plan.desired.direction ?? "horizontal";
@@ -103,7 +110,7 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
         try {
           leaf.setPinned?.(true);
         } catch (err) {
-          console.error("omux: failed to restore pinned leaf", err);
+          debugLog("reconcile", "restore pinned leaf failed", () => ({ error: String(err) }));
         }
       }
     }
@@ -116,11 +123,7 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
         if ((childLeaf as unknown as LiveNodeLike).parent === tabs) removeLeafFromParent(childLeaf);
       } else if (!closedOldLeaves.has(childLeaf)) {
         closedOldLeaves.add(childLeaf);
-        try {
-          childLeaf.detach();
-        } catch (err) {
-          console.error("omux: failed to close old leaf", err);
-        }
+        childLeaf.detach();
       }
     }
     reorderTabLeaves(tabs, desiredActual, options.onMovedLeaf);
@@ -149,16 +152,13 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
     cleanupStaleTabHeaders(tabs, desiredActual);
   }
 
+  // 3. Close unmatched live leaves and remove unused containers.
   for (const leaf of oldLiveLeaves) {
     if (matchedOldLeaves.has(leaf) || closedOldLeaves.has(leaf)) continue;
     const liveLeaf = leaf as unknown as LiveNodeLike;
     if (!liveLeaf.parent) continue;
     closedOldLeaves.add(leaf);
-    try {
-      leaf.detach();
-    } catch (err) {
-      console.error("omux: failed to close old leaf", err);
-    }
+    leaf.detach();
   }
 
   const keptContainers = new Set<LiveNodeLike>();
@@ -181,14 +181,11 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
     if (keptContainers.has(container)) continue;
     const parent = container.parent;
     if (parent && Array.isArray(parent.children) && parent.children.includes(container)) {
-      try {
-        removeChildLike(parent, container);
-      } catch (err) {
-        console.error("omux: failed to remove old layout node", err);
-      }
+      removeChildLike(parent, container);
     }
   }
 
+  // 4. Order split children, apply dimensions/direction, and load deferred active tabs.
   for (const plan of plans.splits) {
     if (!plan.live || !Array.isArray(plan.live.children)) continue;
     const ordered = plan.children
@@ -222,7 +219,7 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
       const current = tabs.children[index];
       if (current && typeof current.loadIfDeferred === "function") {
         loads.push(Promise.resolve(current.loadIfDeferred()).catch((err) => {
-          console.error("omux: failed to load deferred leaf", err);
+          debugLog("reconcile", "deferred leaf load failed", () => ({ error: String(err) }));
         }));
       }
     }
