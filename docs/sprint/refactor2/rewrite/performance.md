@@ -4,12 +4,12 @@
 
 - **Deferred loading:** `reconcileTree` loads the current leaf of each tabs group after reconcile by default (`loadDeferred?: boolean`, default `true`); workspace and sidebar applies use the default. The focused main leaf is also loaded with `loadIfDeferred()` before activation.
 - **Transition suppression:** workspace and sidebar apply wrap their DOM mutation with `.app-container.no-transition` (Obsidian’s CSS hook) and keep it for 500ms after apply, suppressing tab-row transitions during switches.
+- **Workspace motion guard:** `src/host/switch-motion.ts` makes smooth main-tab scroll instant, suppresses sliding/visibility updates during reconciliation, finishes header WAAPI animations immediately, and finalizes geometry/stacked scroll once before verification; wrappers restore in `finally`.
 - **Fast path:** `applyWorkspace` scans live leaves and compares canonical workspace shape. If the target tree already matches, it skips `reconcileTree` and only updates bindings/focus.
 - **Reuse policy:** `applyWorkspace` accepts `reuse: "exact" | "signature" | "viewType"` (default `"viewType"`). Stable-ID matches run first, then exact `type|file` signature fallback, then same-`viewType` leaf reuse with parallel `setViewState` updates.
 - **Batched side effects:** `reconcileTree` has `requestResize?: boolean` (default `true`). Workspace uses the default; sidebar passes `false` for both side reconciles and requests resize once after apply.
 - **Lightweight pane capture:** scroll capture reads only leaf root, direct children, `.view-content` and direct children, `.cm-scroller`, and `.markdown-preview-view`; no full descendant or shadow-DOM walk. Cursor/ephemeral state comes from `getEphemeralState()`/deferred `estate`.
-- **Background persistence:** workspace switches schedule `persistAndMirror()` after returning to the UI; persistence/mirror failures show a toast instead of blocking or rolling back the switch.
-- **Targeted load rollback:** workspace switch rollback stores only the active name, from/target items, recent list, and pane-cache snapshot instead of deep-cloning the whole workspace collection.
+- **Commit path:** `OperationCoordinator` serializes operations, deep-clones the document snapshot before each operation, runs host apply/verify, saves `data.json` once, and writes the native mirror post-commit. Apply, verification, or persistence failures restore the document snapshot and live/session state and report a Notice; there is no background persistence or targeted partial rollback.
 
 ## Benchmark plan
 
@@ -28,7 +28,7 @@ Create a fresh isolated headless benchmark harness under `tests/bench/` (separat
 
 ## Initial baseline
 
-`bun run bench` against the deterministic 8-workspace/6-tab/3-preset/12-note fixture recorded:
+`bun run bench` against the deterministic 8-workspace/6-tab/3-preset/12-note fixture recorded (at that checkpoint; timings are not gates):
 - workspace switch median 27.2ms, p95 29.4ms
 - sidebar select median 26.1ms, p95 28.9ms
 - 0 plugin errors
@@ -41,5 +41,5 @@ Logs: `artifacts/bench.log`, per-run `artifacts/bench-<timestamp>.json`. E2E act
 2. Smoke test against copied old `data.json` + `.obsidian/workspaces.json`.
 3. E2E per-test timing baseline (no performance gates; timings are recorded as evidence).
 4. Benchmark harness for general performance metrics over time.
-5. Fresh E2E suite for workspace/sidebar/picker/settings/fault flows.
+5. E2E runs for workspace/sidebar/picker/settings (`tests/e2e/run.mjs`) and fault regressions (`tests/e2e/run-faults.mjs`).
 6. Real-plugin compatibility matrix from `docs/research/sidebar-plugin-source-study.md`.

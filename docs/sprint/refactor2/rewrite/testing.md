@@ -1,5 +1,7 @@
 # Testing and verification plan
 
+> **Status:** this is the rewrite testing record. Current commands and test layout live in [Development and testing](../../../architecture/development.md); test layers below are target coverage, with landed coverage summarized under [Current status](#current-status). Remaining work is the real-plugin compatibility matrix and CI/release automation.
+
 ## Goals
 
 - Verify model/DOM truth, not just `getLayout()` or internal state.
@@ -42,7 +44,7 @@ Separate manual harness, not part of normal unit test runs:
 
 ### 4. Fresh E2E suite (`tests/e2e/`)
 
-New isolated harness under `tests/e2e/`; old suites remain reference in `old/`.
+Target coverage; current landed coverage is listed under [Current status](#current-status). New isolated harness under `tests/e2e/`; old suites remain reference in `old/`.
 
 - **Fixture:** each run generates a random initial dataset (workspaces, sidebar presets, placeholder markdown notes) via `tests/support/fixtures.mjs`; tests assert against the generated fixture and report its seed.
 - **Boot/state:** first install/no data, normal load, migration, restart, disable/enable, corrupt `data.json` dated backup/regeneration, missing/corrupt native workspaces.
@@ -71,7 +73,11 @@ Separate from the core E2E suite, driven by `docs/research/sidebar-plugin-source
 - **Observability:** every failure has an error bundle/debug log path and screenshot/artifact where relevant.
 - **Keep Omux lightweight:** zero runtime dependencies, local isolated harness, no broad compatibility framework before concrete failures; adopt release/version automation only when the test suite is stable.
 
-## Remaining workstreams and fan-out plan
+## Historical workstreams and fan-out plan
+
+The first-wave fan-out below landed as the shared suites and runners described in the current status. It is kept as the delegation record.
+
+The lane-local suite filenames below were planned names; the landed suites are `suites/core.mjs`, `suites/startup.mjs`, and `suites/faults.mjs`.
 
 Wave 1 (parallel, disjoint file ownership):
 
@@ -103,8 +109,9 @@ Wave 3: CI gate, release/versioning automation, docs cleanup, final verification
 
 ## Current status
 
-- Unit, build, smoke, and old-data migration checks pass.
-- Initial fresh E2E core suite is written under `tests/e2e/` with random generated fixtures, per-test/per-action timing output, JSON artifacts, and `artifacts/e2e-timings.log`.
-- General benchmark harness `tests/bench/run.mjs` uses the deterministic 8-workspace/6-tab/3-preset/12-note fixture; initial metrics are recorded in `artifacts/bench.log` and `artifacts/bench-*.json`.
-- Existing old suites live in `old/` as reference only.
-- Remaining work is the Wave 1 suites/instrumentation, quality audit, real-plugin matrix, and CI/release automation.
+- `bun run verify:fast` covers build, source/test/config typechecks, and the pure unit suite (migration, planners, storage, coordinator, queues, picker, diagnostics, fault regressions).
+- E2E runs are split: `bun run test:e2e` builds fresh `main.js` then runs `tests/e2e/run.mjs` (`suites/core.mjs`, `suites/startup.mjs`); `tests/e2e/run-faults.mjs` builds by default and runs `suites/faults.mjs`. Both use generated isolated fixtures.
+- Timing/failure artifacts are wired: `artifacts/e2e-timings.log`, `artifacts/e2e-timings-*.json`, `artifacts/e2e-failures/`, and `artifacts/fault-e2e-*.json`.
+- Benchmarks live in `tests/bench/run.mjs` (deterministic 8-workspace/6-tab/3-preset/12-note fixture) and `tests/bench/workspace-switch/` (strategy harness with baseline, instant-stacked, CSS-transition, WAAPI, and change-layout methods).
+- `old/` remains reference-only and is excluded from unit/test typecheck paths.
+- Remaining/future: real-plugin compatibility matrix and CI/release automation; broader cross-platform coverage.

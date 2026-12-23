@@ -1,5 +1,7 @@
 # Refactor 2 architecture
 
+> **Status: historical first-wave target design.** The module boundaries below (`features/`, `state/`, `core/` split) were later completed and evolved into the current `app` / `domain` / `runtime` / `host` model documented in [Architecture overview](../../architecture/overview.md). Use that document for current dependency direction and ownership; this file is the sprint design record.
+
 ## Purpose
 
 Refactor 2 keeps the product behavior of the current rewrite—normalized tree layouts, workspaces, sidebar presets, picker, HUD, settings, and recovery—while removing duplicated state ownership, capture paths, apply pipelines, and rollback logic. The target is a small shared spine that domains plug into; domain policy stays explicit rather than being reimplemented in each manager and host method.

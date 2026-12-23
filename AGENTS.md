@@ -4,7 +4,7 @@ Pointers and working tricks for the Omux repo. Feature behavior and authoritativ
 
 ## Verification and headless Obsidian
 
-- Primary live drive/verification: isolated headless Obsidian through the Obsidian CLI, `bun run test:e2e` (self-building: runs `bun run build` first; temporary vault/profile/runtime dir; failure artifacts under `artifacts/e2e-failures/`; clean up after).
+- Primary live drive/verification: isolated headless Obsidian through the Obsidian CLI, `bun run test:e2e` (self-building: runs `bun run build` first; temporary vault/profile/runtime dir; failure artifacts under `artifacts/e2e-failures/`; clean up after). Fault E2E: `bun tests/e2e/run-faults.mjs`.
 - Never touch the user's running Obsidian or `~/o/sisi2` / `~/o/obsidian-vault`.
 - Headless flags: `--ozone-platform=headless --disable-gpu`; Electron env must include `ELECTRON_IS_DEV=0` and `ELECTRON_FORCE_IS_PACKAGED=true` so the Obsidian CLI wrapper shares the single-instance lock.
 - The E2E launcher is `tests/e2e/harness.mjs`; it uses `/usr/bin/obsidian`, `/usr/lib/obsidian/app.asar`, and the temp profile setup. Reuse it rather than inventing another launcher.
@@ -27,15 +27,15 @@ Pointers and working tricks for the Omux repo. Feature behavior and authoritativ
 
 - Product behavior: `docs/product/workspaces.md`, `docs/product/sidebar-presets.md`, `docs/product/interface.md`.
 - Architecture/ownership: `docs/architecture/overview.md` (shared tree model, migration, concurrency), `docs/architecture/development.md` (commands, test layout, invariants), `docs/architecture/code-style.md` (contract comments, numbered phases, commit/rollback review rules), `docs/architecture/interop.md` (private API boundary, focus guard, hooks), `docs/architecture/reconciler.md` (shared reconciler rules).
-- Rewrite rationale: `docs/sprint/refactor2/rewrite/README.md`, `spec.md`, `plan.md`, `performance.md`, `testing.md`. Treat these as context, not gospel: several sections describe earlier module layouts or contradict newer product/source behavior.
+- Rewrite rationale (implementation record): `docs/sprint/refactor2/rewrite/README.md`, `spec.md`, `plan.md`, `performance.md`, `testing.md`. Treat these as historical context where they differ from current architecture/product/source.
 - Research/API evidence: `docs/research/obsidian-api-support.md` (public vs undocumented APIs), `sidebar-plugin-source-study.md`, `sidebar-plugin-targets.md`, `notebook-navigator-internal-state.md`, `vim-motions-devops.md` (testing, verification, release/docs, and agent-tooling reference).
-- Active sprint: `docs/sprint/refactor2/README.md` is the central refactor/delegation document; architecture is in `docs/sprint/refactor2/architecture.md`; rewrite rationale is under `docs/sprint/refactor2/rewrite/`; lane specs live beside the README. Read the assigned spec before doing domain work.
+- Completed sprint record: `docs/sprint/refactor2/README.md` and `architecture.md` are historical planning/delegation documents; current architecture is in `docs/architecture/overview.md`, and current behavior is under `docs/product/`. Lane specs beside the sprint README are historical.
 
 ## Reference material and tooling tricks
 
 - Local reference repos under `/home/sisi/src/obsidian/ref/`: `obsidian-api`, `obsidian-developer-docs`, `obsidian-typings`, `motions`, `notebook-navigator`. Use freely for API patterns and source comparisons; they are not part of this repo.
 - Obsidian declarations: `node_modules/obsidian/obsidian.d.ts`; installed app for source/UI evidence: `/usr/lib/obsidian/app.asar` (read-only). Unofficial/internal typings are in the reference repos.
-- All undocumented/private Obsidian API access is isolated in `src/host/` (host adapter/interop/reconcile). Keep new private access there, guard it with runtime/capability checks, and document it in `docs/research/obsidian-api-support.md`.
+- All undocumented/private Obsidian API access is isolated in `src/host/` (host adapter/interop/reconcile/motion/pane-state). Keep new private access there, guard it with runtime checks, and document it in `docs/research/obsidian-api-support.md`.
 - `main.js` is generated and ignored; edit TypeScript under `src/` and run `bun run build`/`verify:fast`. `styles.css` and `manifest.json` are tracked runtime files.
 - Shared domain types live in `src/base/{tree,data,pane-state,picker-ids}.ts`; serialization lives in `src/core/tree.ts`, `src/core/workspaces.ts`, `src/core/sidebars.ts`; persistence schema/migration lives in `src/core/migration.ts`. Data changes must preserve existing schema/migration and not break the fixture format.
 
@@ -44,4 +44,4 @@ Pointers and working tricks for the Omux repo. Feature behavior and authoritativ
 - Keep changes focused: reuse existing patterns, delete obsolete code, add no dependency or abstraction unless it removes real duplication.
 - Preserve test isolation and cleanup: kill temporary Obsidian/Electron processes, remove temp vault/profile/runtime dirs on success (keep only on explicit debugging failure), and never reuse a live profile.
 - Comments should explain contracts, phase order, invariants, or non-obvious Obsidian quirks; no session-history comments or line-by-line narration.
-- Local docs can lag source; when docs and current behavior conflict, verify against source/tests and report the discrepancy rather than silently codifying stale claims.
+- Local docs can lag source; when docs and current behavior conflict, verify against source/tests and update current-state docs rather than preserving stale claims.

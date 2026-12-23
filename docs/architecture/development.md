@@ -38,8 +38,8 @@ old/        reference-only earlier tests, excluded from unit runs
 ```
 
 - `tests/unit/` uses `bun:test` (`describe`/`test`/`expect`) and imports source modules directly; no Obsidian runtime or module mocks. Covers migration, settings, logging, tree/workspace helpers, picker actions/keybinds, and `CycleQueue`.
-- `tests/e2e/` launches an isolated headless Obsidian vault (`harness.mjs`) and runs `suites/core.mjs` and `suites/startup.mjs`: boot/fixture, workspaces, sidebars, picker, HUD, startup/corrupt-data recovery, and fault injection.
-- `tests/e2e/diagnostics.ts` collects bounded failure artifacts; `tests/e2e/run.mjs` writes timings to `artifacts/e2e-timings-*.json` and `artifacts/e2e-timings.log`.
+- `tests/e2e/` launches an isolated headless Obsidian vault (`harness.mjs`) and runs `suites/core.mjs` and `suites/startup.mjs` via `run.mjs`: boot/fixture, workspaces, sidebars, picker, HUD, and startup/corrupt-data recovery. `run-faults.mjs` runs `suites/faults.mjs` separately for injected apply/save/backup/mirror failures and concurrency/regression scenarios.
+- `tests/e2e/diagnostics.ts` collects bounded failure artifacts; `run.mjs` writes timings to `artifacts/e2e-timings-*.json` and `artifacts/e2e-timings.log` and keeps diagnostics/temp artifacts on failure; `run-faults.mjs` writes `artifacts/fault-e2e-*.json` and cleans up its temp vault.
 - `tests/support/fixtures.mjs` generates the seeded E2E/benchmark fixture; preserve its defaults when changing it.
 
 ## Testing rules
@@ -55,7 +55,7 @@ old/        reference-only earlier tests, excluded from unit runs
 
 - **Static checks** catch source, test, and build-config type errors before runtime.
 - **Unit tests** cover pure logic without Obsidian: migration, comparison/capture policies, planning, keybinds, command registration, and queue semantics.
-- **E2E suites** cover live Obsidian behavior: user-facing commands, status bar, picker modes, HUD geometry, global search routing, startup/corrupt-data recovery, restart/disable-enable, and mobile emulation.
+- **E2E suites** cover live Obsidian behavior: user-facing commands, status bar, picker modes, HUD geometry, global search routing, startup/corrupt-data recovery, and restart/disable-enable.
 - **Real-plugin compatibility** can be checked by copying a plugin set read-only into a temporary vault; targets are in [Sidebar plugin compatibility targets](../research/sidebar-plugin-targets.md).
 
 ## Non-obvious invariants
@@ -66,5 +66,6 @@ old/        reference-only earlier tests, excluded from unit runs
 
 ## Limits
 
-- Capability probing verifies API presence, not future Obsidian behavioral compatibility.
+- Runtime interop checks guard optional/private Obsidian methods at the host boundary; they cannot guarantee future Obsidian behavioral compatibility. E2E remains the source of truth for live behavior.
+- `old/` is historical reference only; current source and tests have no imports from it.
 - Headless Electron can occasionally fail on CDP/GPU startup. Treat that as a test-side environment issue until classified with evidence in `tests/flaky-inventory.md`; a lone rerun is not proof of determinism.

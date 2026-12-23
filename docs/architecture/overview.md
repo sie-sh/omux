@@ -12,7 +12,7 @@ Workspaces and sidebar presets use the normalized `split` / `tabs` / `leaf` tree
 
 The tree is the persisted model. Obsidian's live workspace tree is an execution target, not the source of truth. Host adapters translate between the two.
 
-Workspace leaves keep stable IDs across captures. Sidebar leaves are matched by view type and occurrence because sidebar panes are interchangeable across presets. Tree editing helpers (`src/core/workspaces.ts`, `src/core/sidebars.ts`) stay pure and synchronous.
+Workspace leaves keep stable IDs and full `viewState` across captures. Sidebar preset leaves keep stable IDs and `viewType` only (placement, not plugin view state). When a target preset uses a different leaf ID for a pane, `SidebarRuntime.bindLiveToTarget` maps it onto a live leaf by view-type occurrence; the host then matches bound leaves by stable ID. Session pane state is cached by stable leaf ID, including for sidebar panes. Tree editing helpers (`src/core/workspaces.ts`, `src/core/sidebars.ts`) stay pure and synchronous.
 
 ## Operation ownership
 
@@ -29,7 +29,11 @@ src/runtime/
   workspace-runtime.ts     live bindings, pane cache, capture/apply/restore, layout flags/timers, host calls
   sidebar-runtime.ts       live bindings, pane cache, capture/apply/restore, applying flag/timer, host calls
 src/host/
-  obsidian-host.ts         Obsidian private-API facade and live apply/verify implementation
+  obsidian-host.ts         Obsidian private-API facade and live capture/apply/verify implementation
+  interop.ts               scoped focus/search/sidebar hooks and resize requests
+  switch-motion.ts         scoped main-workspace switch motion guards
+  transitions.ts           scoped .app-container.no-transition toggle
+  pane-state.ts            session pane capture/restore (ephemeral, scroll, history, explorer)
   reconcile/               in-place live tree mutation
 src/storage/
   data-store.ts            authoritative data.json load/save/backup
@@ -39,7 +43,7 @@ src/storage/
 Rules:
 
 - `DocumentStore` holds `OmuxData`. No controller, runtime, or host keeps a second mutable document.
-- `OperationCoordinator` owns the single lane, deep-clones the document before each operation, verifies after apply, saves `data.json` once, and writes the native mirror post-commit.
+- `OperationCoordinator` owns the single lane, deep-clones the document before each operation, runs apply plus an optional verify callback from the operation, saves `data.json` once, and writes the native mirror post-commit. Domain apply paths verify the live host result before returning.
 - On apply/verify/save failure the coordinator restores the document and calls the controller's live/session restore callback. Live rollback is best effort through the host; document rollback is exact.
 - `data.json` is authoritative. A native mirror failure is reported but does not roll back committed plugin state.
 - Pure planners take the current document (and captured plain live data), do not import Obsidian or timer/async APIs, and return the next document plus a live target/reveal descriptor. The controller passes the next document to the store and asks the runtime to execute the live plan.
@@ -63,7 +67,9 @@ Current migration covers: settings defaults and `autoSelectSidebarWithPane` -> `
 
 - **Versioned preset schema.** `SidebarPreset` stores `left` and `right` `SurfaceLayout` values (root tree, optional `open`, optional `width`, active leaf id). Sidedock width belongs to the side; flex `dimension` belongs to tree containers.
 - **Capture policy.** Capture may strip dimensions/open state according to sidebar settings; apply verification ignores missing optional fields where policy allows.
-- **Occurrence bindings.** Live sidebar leaves bind to preset leaves by view type occurrence; cache entries are occurrence-keyed so multiple panes of one view type keep distinct scroll/history state.
+- **Stable leaf identity.** Preset leaves persist stable IDs and view type only (no plugin `viewState`). `SidebarRuntime.bindLiveToTarget` maps target IDs onto live leaves by view-type occurrence when they differ; host apply matches bound leaves by stable ID.
+- **Session pane cache.** `LeafCache` is keyed by stable leaf ID and lives only in `SidebarRuntime`; it stores ephemeral/cursor state, DOM scroll snapshots, native leaf history, and file-explorer expansion/scroll. It is restored onto matched or moved pane leaves without entering `data.json`.
+- **Host apply.** `applySidebarPreset` reconciles both surfaces in place (including the mobile drawer), skips and reports a view type whose creator fails while retrying the rest of the tree, restores focus/cache/history, and verifies represented leaves, no extras, and open state before returning. Sidebar application saves the native layout after verification.
 - **Startup failure safety.** A failed startup preset apply restores the current live layout but never rewrites the saved preset with the fallback layout; the live/saved mismatch is left for a later successful selection.
 
 ## Workspace model
@@ -73,12 +79,23 @@ Workspace leaves keep stable leaf IDs and `activeLeafId`. Pane scroll/cursor/his
 Obsidian host code (`src/host/obsidian-host.ts`) remains the private-API boundary:
 
 - `captureWorkspace` normalizes the live main tree and updates leaf-ID bindings.
-- `applyWorkspace` matches bound leaves first, then reuses live leaves by view signature, reconciles the tree, restores pane state, activates the selected leaf, and verifies the result.
+- `applyWorkspace` matches bound leaves by ID and view signature first, then by signature or `viewType` reuse, reconciles the tree in place, restores pane cache/scroll/history, activates the selected leaf, and verifies the live result. Identical layouts skip reconciliation; reconciliation loads the current tab of each tabs group, then the target active leaf is awaited ready; non-current tabs remain deferred.
 - Sidebar apply verifies represented leaves and prunes unrepresented live leaves; a failed view creator is skipped and reported without discarding valid panes.
 - `writeNativeWorkspaceCopy` mirrors plugin-owned workspaces into `.obsidian/workspaces.json`; mirror failures are derived-output errors and do not undo `data.json`.
 
+### Workspace switch motion guard
+
+`src/host/switch-motion.ts` scopes motion suppression to one workspace apply on Obsidian's main root; it restores all wrappers in `finally`:
+
+- Tab-container `scrollTo`/`scrollIntoView` smooth calls become `auto`.
+- `WorkspaceTabs.updateSlidingTabs` and `onContainerScroll` are suppressed during reconciliation; `finalize()` runs geometry refresh and stacked-tab scroll once before verification.
+- Header `Element.animate` calls are finished immediately to suppress tab-header churn.
+- `src/host/transitions.ts` adds `.app-container.no-transition` for the apply window and removes it 500 ms after the last release.
+
+Sidebar apply uses `beginNoTransitions()` only; workspace reconcile owns motion and geometry finalization.
+
 ## Tests
 
-Unit tests cover pure planners, migration, storage, coordinator rollback/commit semantics, queue recovery, picker logic, and sidebar controller regressions. Headless Obsidian E2E tests cover live apply/verify, dirty state, HUD/picker/settings interactions. The fault suite covers injected apply/save/backup/native-mirror failures, concurrent rename/load, cross-workspace tab moves, and prototype-key safety.
+Unit tests cover pure planners, migration, storage, coordinator rollback/commit semantics, queue recovery, picker logic/actions/keybinds, diagnostics, and sidebar controller regressions. Headless Obsidian E2E tests (`tests/e2e/run.mjs`) cover live apply/verify, dirty state, HUD/picker/settings interactions. The fault E2E suite (`tests/e2e/run-faults.mjs`) covers injected apply/save/backup/native-mirror failures, concurrent rename/load, cross-workspace tab moves, and prototype-key safety. `verify:fast` builds, typechecks source/tests/build config, and runs unit tests.
 
 Related: [Obsidian interop](interop.md), [Reconciler](reconciler.md), [Development and testing](development.md), [Code style](code-style.md), [Obsidian API support](../research/obsidian-api-support.md).

@@ -2,18 +2,20 @@
 
 All private/unofficial Obsidian access is confined to host modules.
 
-- `WorkspaceInterop` owns scoped `setActiveLeaf` suppression, the post-apply focus guard, native sidebar collapse/expand hooks, resize requests, and global-search interception.
-- `probeSidebarCapabilities` classifies every used API as public or unofficial and reports presence at runtime. The API boundary is documented in [Obsidian API support](../research/obsidian-api-support.md).
+- `WorkspaceInterop` owns scoped `setActiveLeaf` suppression, the post-apply focus guard, native sidebar collapse/expand hooks, resize requests, sidebar-open tracing, and global-search interception.
+- Runtime checks guard optional/private APIs at the call site (`canCreateView`, optional `requestResize`/`getLeafById`/`saveLayout`, reconcile method checks). Structurally required methods throw a logged apply failure rather than silently updating only the model. Public/unofficial usage is documented in [Obsidian API support](../research/obsidian-api-support.md).
 - Public methods are wrapped only where needed to observe behavior Obsidian does not emit events for, notably `WorkspaceSidedock.collapse()`/`expand()` and global search. Wrappers restore originals and check identity before restoring.
 - Sidebar-open tracing wraps the workspace leaf-creation methods only for diagnostics; it is gated by debug logging so disabled runs skip stack capture, tree scans, and session-log writes. It observes opens and does not perform the preset prune.
+- `src/host/switch-motion.ts` installs temporary wrappers on main-area tab scroll/geometry/WAAPI methods for one workspace apply and restores them in `finally`; `beginNoTransitions()` in `src/host/transitions.ts` temporarily adds `.app-container.no-transition`. These are scoped apply guards, not persistent event hooks.
 
 ## Focus guard
 
 Third-party sidebar views can call `setActiveLeaf` asynchronously after mount, moving focus from the main note into the sidebar. The guard exists to keep sidebar switching from stealing focus:
 
 - During leaf creation, `suppressSidebarActivation` ignores sidebar-targeted `setActiveLeaf` calls.
-- After a successful apply started from a main leaf, a short guard ignores passive sidebar activation, cancels on user input or explicit `focus: true`, and restores the original method on timeout.
+- After a successful apply started from a main leaf, `installFocusGuard` ignores passive sidebar activation, cancels on pointer/key input or explicit `focus: true`, and restores the original method on timeout.
 - Global search routing cancels the guard because it intentionally focuses a Search leaf.
+- The guard is skipped on mobile and installed only for applicable sidebar switches; it never blocks deliberate sidebar focus.
 
 The guard is scoped, not global. Deliberate sidebar focus continues to work.
 

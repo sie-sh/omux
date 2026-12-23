@@ -1,5 +1,7 @@
 # Rewrite documentation
 
+> **Implementation record.** Current behavior and module boundaries are documented in [Architecture overview](../../../architecture/overview.md) and `docs/product/`; current commands and test layout are in [Development and testing](../../../architecture/development.md). This folder records the clean-room rewrite spec and its decisions; where a planning checkbox differs from the source, the source and current docs win.
+
 Working spec and implementation record for the Omux sidebar/workspace rewrite.
 
 - [Specification](spec.md)
@@ -20,9 +22,10 @@ Current product/architecture/research docs remain under `docs/product`, `docs/ar
 - Main workspace capture persists tree placement, stable leaf IDs, full `viewState`, `pinned`, `activeLeafId`; cursor/selection and scroll go in the deep cache.
 - Sidebar capture persists left/right surface placement, stable leaf IDs, `viewType`, active-tab metadata, tree `dimension`, and policy-gated `open`/`width`; plugin view state and contextual/file-bound behavior are ignored in the first implementation. Cursor/selection and scroll go in the deep cache.
 - Flex `dimension` is always captured/restored. Sidebar `width` is optional (default off); open-sidebar capture is optional (default on).
-- Exact reuse only: same stable leaf identity + same `viewType`; no `viewType + occurrence` matching. Revisit broader reuse later.
+- Workspace reuse: `applyWorkspace` matches stable leaf ID + matching view signature first, then signature (`viewType|state.file`) and `viewType` fallback according to `reuse: "exact" | "signature" | "viewType"` (default `"viewType"`). Sidebar applies use stable ID bindings; `SidebarRuntime.bindLiveToTarget` maps target IDs onto live leaves by view-type occurrence when IDs differ.
 - Sidebar apply is strict: leaves not represented in the target preset are detached, not preserved. No per-plugin ownership list.
 - Focus: sidebar switches keep keyboard focus/cursor in the main note/current location; preserve active tab per tabs group/side and cursor/scroll for all leaves. Workspace `activeLeafId` is the focused main leaf.
+- Switch motion: workspace apply wraps reconciliation in `src/host/switch-motion.ts` guards: smooth main-tab scroll becomes instant, sliding/visibility updates are deferred to `finalize()` before verification, and header WAAPI animations finish immediately. `.app-container.no-transition` is held for the apply window plus 500 ms; sidebar apply uses transition suppression only.
 - Workspace internal shape is ours; native `.obsidian/workspaces.json` writes use Obsidian’s serialized workspace shape. Live layout (including sidebars) is saved to Obsidian’s `workspace.json` via undocumented `Workspace.saveLayout()` after sidebar changes.
 - Missing view creator: skip the leaf, continue applying, and toast the failed view-type IDs. Abort/restore only when the apply cannot continue structurally or persistence fails.
 - First install/no data: seed main workspaces from native Obsidian workspaces; seed one sidebar preset from a live capture of current sidebars (no per-workspace sidebar import).
@@ -35,6 +38,6 @@ Current product/architecture/research docs remain under `docs/product`, `docs/ar
 
 ## Future/non-blocking
 
-- Broader pane reuse.
+- Further workspace reuse strategies beyond exact/signature/viewType and sidebar mapping rules.
 - Sidebar `pinned` capture.
 - Real-plugin compatibility exceptions discovered by the compatibility test matrix.

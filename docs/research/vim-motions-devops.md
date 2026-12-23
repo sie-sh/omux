@@ -1,5 +1,7 @@
 # Vim Motions devops, testing, and agent-tooling reference
 
+> **Historical snapshot.** The Omux comparison below was captured at commit `688ef8e`. Its statements about Omux's then-stale `development.md`, missing test/config typechecks, and non-self-building E2E are superseded: current commands and test layout are in [Development and testing](../architecture/development.md), and `verify:fast`, `check:tests`, `check:config`, self-building `test:e2e`, failure diagnostics, `artifacts/e2e-timings.log`, and `tests/flaky-inventory.md` are implemented. The Vim Motions reference findings and adoption checklist remain useful background.
+
 Practical study of `/home/sisi/src/obsidian/ref/motions` (Vim Motions) for Omux. Shorthand used below: `ref/motions/...` means `/home/sisi/src/obsidian/ref/motions/...`; `omux/...` means `/home/sisi/src/obsidian/omux/...`.
 
 ## 1. Provenance and scope
@@ -20,7 +22,7 @@ Purpose: make the reference's verification and agent practices usable for Omux w
 - **Omux unit tests are real `bun:test` cases now**, not `.mjs` top-level assertion scripts loading built `main.js`: `omux/tests/unit/*.test.ts` (7 files, 23 `test(...)` cases) import `src/**` directly and use `describe`/`test`/`expect` from `bun:test`. No `mock-obsidian.mjs` exists in the current tree.
 - **`omux/bun.lock` is tracked** (seed said untracked). `omux/.npmrc` sets `tag-version-prefix=""`.
 - **`omux/AGENTS.md` is now ~5 KB with real sections** (verification/headless Obsidian, docs map, reference material/private API boundary, working constraints), not a 7-line file.
-- **`docs/architecture/development.md` is stale**: it lists `test:sidebar`, `tests/sidebar/`, `verify` including sidebar + E2E, unit tests loading built `main.js` through a mock, and `bun test` reporting zero registered tests. Current `package.json` has no `test:sidebar`; `tests/sidebar/` is only in `old/old-tests/`; unit tests import source directly. The "zero registered tests" statement is stale relative to the new `bun:test` files (and was not re-measured by running tests).
+- **At capture time, `docs/architecture/development.md` was stale**: it listed `test:sidebar`, `tests/sidebar/`, `verify` including sidebar + E2E, unit tests loading built `main.js` through a mock, and `bun test` reporting zero registered tests. It has since been rewritten to match the current commands and test layout; see [Development and testing](../architecture/development.md).
 - **Seed study's reference counts are still accurate** (160 unit files, 271 specs, 32 golden datasets, 6 ast-grep rules, 4 skills, 45 docs pages). One reference-side drift: `ref/motions/AGENTS.md` says "233 spec files (232 sharded)" in its runtime estimate, while the checkout has 271 specs / 269 sharded.
 - **Local Omux work exists** (`tests/support/fixtures.mjs` modified, `tests/bench/workspace-switch/` untracked, referenced by `omux/AGENTS.md`). Treat those as active work, not a stable baseline.
 
@@ -239,7 +241,7 @@ Agent-relevant behavior encoded there: verify commands and gate rationale; read 
 
 1. **Make E2E self-building and fix stale commands/docs.**
    - Change `omux/package.json`: `"test:e2e": "bun run build && bun tests/e2e/run.mjs"` (or add `"build:test"` esbuild mode with non-minified output/sourcemap if debugging needs it). This mirrors `ref/motions`' `test:e2e` and eliminates the stale-`main.js` trap.
-   - Update `omux/docs/architecture/development.md` to the real commands (`build`, `verify:fast`, `test:e2e`, `bench`, `install:vault`), remove `test:sidebar`/`tests/sidebar/`, describe unit tests as `bun:test` importing `src/**` directly, and remove the stale "zero registered tests" limit.
+   - Update `omux/docs/architecture/development.md` to the real commands (`build`, `verify:fast`, `test:e2e`, `bench`, `install:vault`), remove `test:sidebar`/`tests/sidebar/`, describe unit tests as `bun:test` importing `src/**` directly, and remove the stale "zero registered tests" limit. *(Done; current layout is in that doc.)*
    - Update `docs/sprint/refactor2/rewrite/testing.md` "Current status"/remaining work so it does not claim the tests/sidebar layout or older suite shape.
 2. **Make smoke isolation-safe.** `tests/smoke/run.mjs` currently defaults `OMUX_OLD_DATA` to `/home/sisi/o/sisi2/...` and `OMUX_OLD_WORKSPACES` to a live vault. Require explicit fixture paths (or copy a sanitized old-data fixture into the repo) and reuse `createE2EHarness` setup instead of duplicating launch code. Add a `test:smoke` script only if it can run from tracked fixtures.
 3. **Close the test/config typecheck hole.**
@@ -330,7 +332,7 @@ Agent-relevant behavior encoded there: verify commands and gate rationale; read 
 - Docs generation: `ref/motions/.github/workflows/docs.yml` — builds `docs/reference/changelog.md` with frontmatter from root `CHANGELOG.md`, same for `KNOWN_LIMITATIONS.md`.
 - Omux E2E isolation: `omux/tests/e2e/harness.mjs:9-11` — Electron 43, `/usr/lib/obsidian/app.asar`, `/usr/bin/obsidian`; lines 30-64 temp dirs + generated fixture + `--ozone-platform=headless --disable-gpu`; lines 207-212 cleanup kills process group and removes temp unless kept; `run.mjs` writes timing JSON/log and keeps temp on failure.
 - Omux current test runner: `omux/package.json:19` — `"test": "bun test --path-ignore-patterns='old/**' tests/unit"`; `omux/tests/unit/core.test.ts:1` imports `{ describe, expect, test } from "bun:test"` and `src/core/*` directly.
-- Omux stale docs: `omux/docs/architecture/development.md:8-9,28,32,51,55` reference nonexistent `test:sidebar`, `tests/sidebar/`, built-`main.js` unit tests, and zero registered Bun tests; `omux/package.json` has no `test:sidebar` and `verify` = `verify:fast`.
+- Omux stale docs at capture: `omux/docs/architecture/development.md:8-9,28,32,51,55` referenced nonexistent `test:sidebar`, `tests/sidebar/`, built-`main.js` unit tests, and zero registered Bun tests; `omux/package.json` has no `test:sidebar` and `verify` = `verify:fast`. Since updated in the current tree.
 - Omux smoke default live path: `omux/tests/smoke/run.mjs` top constants `OLD_DATA = ... "/home/sisi/o/sisi2/..."`, `OLD_WORKSPACES = ... "/home/sisi/o/sisi2/.obsidian/workspaces.json"`.
 
 ### What was not inspected or run

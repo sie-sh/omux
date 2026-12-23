@@ -1,5 +1,7 @@
 # Refactor 2 sprint
 
+> **Status: completed historical sprint plan.** The source now lives under `src/app`, `src/domain`, `src/runtime`, `src/host`, `src/state`, `src/storage`, `src/picker`, `src/settings`, and `src/ui`; current architecture is in [Architecture overview](../../architecture/overview.md) and current test commands/layout in [Development and testing](../../architecture/development.md). Paths in the lane map and shared-ownership section below describe the sprint-time worktrees, not current imports.
+
 ## Thesis
 
 Omux keeps one simple shared domain model—the normalized split / tabs / leaf tree—and one persisted data model, while collapsing switching into a single serialized, verified transition architecture. A switch operates over three explicitly owned states: persisted layout data in the Store, live Obsidian leaves and bindings in the host, and the session-only pane cache. The pipeline captures once, applies through a narrow host/strategy boundary, verifies the live result independently, and only then commits state and persistence; any failure restores the pre-apply snapshot through the baseline safe path.
@@ -57,7 +59,7 @@ Improvements for the next wave:
 - **Verify agent-reported results independently.** The benchmark lane must include reproducible commands and artifact paths for stress, cold, and throttled runs; the orchestrator runs at least one representative run of each advertised mode before accepting the results. Do not merge on an agent summary alone.
 - **Keep review depth proportional to risk.** Read changed runtime paths line by line (not only diff stats/style markers), run targeted failure cases, and record accepted limitations. Picker-style consolidation needs the same failure/behavior review as host/storage lanes.
 
-Current `src` baseline after first-wave integration is **9,983 lines** against the **8,100-line** ceiling; Wave 2 must reduce duplication rather than add more.
+At the end of first-wave integration, `src` stood at **9,983 lines** against the **8,100-line** ceiling; Wave 2 focused on reducing duplication rather than adding code. The current tree is larger than the original target after the runtime/planner model and host motion work; do not treat the old ceiling as a current check.
 
 ## Worktree protocol
 
@@ -79,10 +81,10 @@ Current `src` baseline after first-wave integration is **9,983 lines** against t
 
 Unless a lane spec explicitly grants a file, lanes must not edit:
 
-- `src/state/**`, shared schema/types (`src/base/**`), `src/main.ts`;
-- `src/features/workspace-manager.ts` / `workspace-controller.ts`, `src/features/sidebar-manager.ts` / `sidebar-controller.ts`;
-- host adapters/controllers (`src/host/obsidian-host.ts`, `src/host/adapter.ts`, `workspace-host.ts`, `sidebar-host.ts`, `hooks.ts`);
-- `src/core/migration.ts`, `src/support/fixtures.mjs`, and benchmark/research files under `tests/bench/workspace-switch/`.
+- `src/app/document-store.ts`, `src/app/operation-coordinator.ts`, `src/app/workspace-controller.ts`, `src/app/sidebar-controller.ts`, `src/main.ts`;
+- `src/domain/**`, `src/runtime/**`, `src/state/**`, `src/base/**`;
+- `src/host/obsidian-host.ts`, `src/host/interop.ts`, `src/host/switch-motion.ts`, `src/host/transitions.ts`, `src/host/pane-state.ts`, `src/host/reconcile/**`;
+- `src/core/migration.ts`, `tests/support/fixtures.mjs`, and benchmark/research files under `tests/bench/workspace-switch/`.
 
 ## Common quality directives
 

@@ -12,7 +12,7 @@
 
 ## Terminology
 
-Use **sidebar** and **sidebar preset** everywhere in product, docs, and code (`SidebarPreset`, `SidebarManager`, `SidebarApplier`, `sidebars` persisted key). “View” means an Obsidian `View` (e.g. Outline); “leaf” means a `WorkspaceLeaf`; “pane” is UI shorthand only.
+Use **sidebar** and **sidebar preset** everywhere in product, docs, and code (`SidebarPreset`, `SidebarController`, `SidebarRuntime`, `sidebars` persisted key; host implementation in `ObsidianHost`). “View” means an Obsidian `View` (e.g. Outline); “leaf” means a `WorkspaceLeaf`; “pane” is UI shorthand only.
 
 ## Non-goals for the first rewrite
 
@@ -122,7 +122,7 @@ type CapturedPaneState = {
 - Rekey on rename/move; never merge outgoing item state into incoming slots.
 - Captures/restores cursor/selection and DOM scroll snapshots. Native per-leaf navigation history is captured from `leaf.history` (`backHistory`/`forwardHistory`) and restored with `history.deserialize()`; history is session-only in this cache, never persisted to `data.json`.
 - Native File explorer panes additionally capture expanded folder paths and `.nav-files-container` scroll in the same cache; restore toggles folder items and refreshes Obsidian's virtualized tree scroll.
-- Deferred-load rule: `reconcileTree` loads the current leaf of each tabs group after reconcile by default (`loadDeferred` default `true`); the focused main leaf is loaded and awaited before activation. Apply wraps mutations with `.app-container.no-transition` and keeps it for 500ms to suppress tab-row transitions.
+- Deferred-load rule: `reconcileTree` loads the current leaf of each tabs group after reconcile by default (`loadDeferred` default `true`); the focused main leaf is loaded and awaited before activation. Apply wraps mutations with `.app-container.no-transition` and keeps it for 500ms to suppress tab-row transitions. Workspace apply also uses `src/host/switch-motion.ts`: smooth main-tab scroll becomes instant, `updateSlidingTabs`/`onContainerScroll` are deferred until `finalize()` before verification, and header WAAPI animations finish immediately.
 
 ## Persistence and migration
 
@@ -203,9 +203,9 @@ Shared operation coordinator:
 1. Queue operation exclusively; mark applying; cancel pending autosave.
 2. Capture current live state once.
 3. Resolve target layout/preset and policy (mask optional fields; dimensions always active).
-4. Plan desired roots, leaf matches (exact reuse only when stable ID and `viewType` match; no occurrence fallback), create/update specs, active/focus, sidebar open actions, cache lookups, and view-creator preflight. Sidebar apply is strict: leaves not represented in the target preset are detached, not preserved.
+4. Plan desired roots, leaf matches (workspace: stable ID + matching view signature first, then signature and `viewType` reuse per `reuse` policy; sidebar: stable ID bindings with target-ID remapping by view-type occurrence in `bindLiveToTarget`), create/update specs, active/focus, sidebar open actions, cache lookups, and view-creator preflight. Sidebar apply is strict: leaves not represented in the target preset are detached, not preserved.
 5. Host adapter creates/updates represented leaves and calls `reconcileTree` per surface. Missing view creators are skipped and reported; apply continues with the rest.
-6. Apply open/width/focus; load the current leaf of each tabs group (`loadDeferred` default true) and await the focused main leaf; restore cache scroll/ephemeral state where the view is mounted. Apply suppresses transitions via `.app-container.no-transition` for 500ms. Sidebar apply preserves main-note keyboard focus/cursor.
+6. Apply open/width/focus; load the current leaf of each tabs group (`loadDeferred` default true) and await the focused main leaf; restore cache scroll/ephemeral state where the view is mounted. Apply suppresses transitions via `.app-container.no-transition` for 500ms. Workspace apply additionally installs switch-motion guards and finalizes geometry/stacked scroll before verification; sidebar apply preserves main-note keyboard focus/cursor.
 7. Verify live result against target/plan.
 8. Persist plugin data; save the current live layout to Obsidian's `workspace.json` via the undocumented `Workspace.saveLayout()` after sidebar apply and native sidebar autosave; write the native workspaces mirror after successful verification.
 9. Update bindings/active/recency and request save/resize.
@@ -233,7 +233,7 @@ Shared operation coordinator:
 ### Workspace
 
 - `main` surface only; stable IDs, `viewState`, `pinned`, `activeLeafId`.
-- Match by stable ID/bindings; exact reuse only when stable ID + `viewType` match; apply viewState for created/updated leaves.
+- Match by stable ID/bindings and view signature; `applyWorkspace` supports `reuse: "exact" | "signature" | "viewType"` (default `"viewType"`); apply viewState for created/updated leaves.
 - Capture/restore focused main leaf (`activeLeafId`) and cursor/scroll for all main leaves.
 - Preserve close-on-empty, tab moves, recent, cycle, status bar, workspace picker.
 
@@ -243,9 +243,10 @@ Shared operation coordinator:
 - Flex `dimension` always captured/restored; sidebar width optional; open state optional.
 - No hardcoded pane catalog/file-bound types; discover available views from `viewRegistry`/live view metadata, with fallback only if registry is missing.
 - No plugin `viewState`/ephemeral mutation except deep-cache cursor/scroll restoration.
-- Preserve unrepresented live leaves; only change leaves represented in the target preset.
+- Strict apply: detach live leaves not represented in the target preset; only change leaves represented in the target preset.
 - Preserve active tab per tabs group/side and cursor/scroll for all leaves; keep keyboard focus/cursor in the main note or current location.
 - Preserve mobile reserved preset, unique pane behavior, global search routing, focus guard, transient-change suppression.
+- Sidebar apply suppresses CSS transitions; workspace apply adds switch-motion guards finalized before verification.
 
 ## Logging and diagnostics
 
