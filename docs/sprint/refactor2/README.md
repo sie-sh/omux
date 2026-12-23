@@ -62,6 +62,7 @@ Unless a lane spec explicitly grants a file, lanes must not edit:
 
 ## Common quality directives
 
+- Follow `docs/architecture/code-style.md`: contract comments on non-trivial/long functions, numbered phase comments, explicit commit/rollback points in async apply/manager methods, and named helpers when phases exceed ~6.
 - Prefer deletion and reuse over new layers. No helper files that exist only to shorten a function.
 - No new runtime dependencies. Standard library/platform behavior first.
 - No swallowed errors. A failure that changes visible or persisted state must produce a structured result or throw and be reported by the caller.

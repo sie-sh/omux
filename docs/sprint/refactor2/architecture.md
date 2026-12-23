@@ -109,6 +109,7 @@ Reuse/apply variants (exact reuse, deferred loading, transition suppression, scr
 
 ## Design constraints
 
+- Follow `docs/architecture/code-style.md` for contract comments, numbered phase comments, commit/rollback boundaries, and splitting long functions.
 - Reuse or delete before adding layers. New modules need a clear owner and a dependency direction that keeps `base` and `core` pure.
 - One implementation of serialization, capture, planning, verification, backup naming, path joining, and queue recovery. Storage, state, and host share primitives instead of re-growing parallel copies.
 - Types are imported from `src/base/**`; domain helpers live in `core/`; runtime orchestration lives in `state/`; Obsidian details stay in `host/`. No compatibility shims or duplicate legacy paths for pre-release internals.

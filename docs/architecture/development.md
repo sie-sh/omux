@@ -19,6 +19,7 @@ bun run install:vault [vault] # copy built plugin into $VAULT/.obsidian/plugins/
 
 ## Working constraints
 
+- Follow [Code style](code-style.md) for function contracts, numbered phase comments, commit/rollback boundaries, and splitting rules.
 - Drive and verify Obsidian through the Obsidian CLI; keep runs headless and isolated.
 - Use a temporary `--user-data-dir`, `HOME`, and `XDG_RUNTIME_DIR`. Never touch the user's running Obsidian or vault.
 - Keep Obsidian-specific private access in host modules; do not add direct workspace-internal calls to managers or UI code.
