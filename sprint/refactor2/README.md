@@ -38,6 +38,13 @@ Wave 2 (workspace/sidebar domain/host/controller slices) gets specs after the or
 - Commit one focused commit on the lane branch with only owned files. The worktree must have no unrelated untracked files after finishing.
 - The orchestrator reviews the diff, runs gates, and merges conditionally. Rejected lanes stay unmerged and get concrete fix requests.
 
+## Conditional merge review
+
+- Inspect the lane commit(s), `git diff --stat main...<branch>`, and full diff; verify only owned files changed and no forbidden files, new deps, secrets, live-vault access, dead code, or unexplained LOC growth slipped in.
+- Run the lane's required commands in the worktree plus `bun run verify:fast` and targeted E2E where applicable; reject/return for fixes on any failure or incomplete behavior.
+- Check the lane's Good work conditions and report evidence; merge only after all pass. Rejected lanes stay in their worktree until fixed or explicitly discarded.
+- Worktree/branch removal, pruning, and commits on main remain orchestrator actions requiring explicit user approval when destructive.
+
 ## Shared ownership (orchestrator only)
 
 Unless a lane spec explicitly grants a file, lanes must not edit:

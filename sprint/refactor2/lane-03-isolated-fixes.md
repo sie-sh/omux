@@ -2,7 +2,7 @@
 
 - Branch: `omos/isolated-fixes`
 - Worktree: `.agent/worktrees/isolated-fixes`
-- Base: commit that added this spec
+- Base: main commit recorded in the dispatch message (includes this spec and AGENTS.md)
 - Owned files: `src/core/cycle-queue.ts`, new `src/host/focus-guard.ts`, `tests/unit/cycle-queue.test.ts`, new `tests/unit/focus-guard.test.ts`
 - Forbidden: every other file (especially `src/host/interop.ts`, `src/host/obsidian-host.ts`, `src/main.ts`, managers, docs, benchmark/fixture files)
 

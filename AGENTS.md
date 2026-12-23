@@ -1,17 +1,38 @@
 # Agent notes
 
-- Primary live Obsidian driving/verification: Obsidian CLI (`bun run test:e2e`), headless and isolated.
-- Never touch the user's running Obsidian or `~/o/sisi2`; E2E uses a temporary vault/profile/runtime dir and cleans up.
-- Use the mock harness (`bun test`) for fast non-UI checks; Obsidian CLI `dev:cdp` is for keyboard events in E2E.
-- Network/CDP flags are not needed to launch the app (`--ozone-platform=headless --disable-gpu`), and Electron env must include `ELECTRON_IS_DEV=0` and `ELECTRON_FORCE_IS_PACKAGED=true` so the Obsidian CLI wrapper shares the single-instance lock.
-- Fast checks before E2E: `bun run verify:fast`.
+Pointers and working tricks for the Omux repo. Feature behavior and authoritative specs live in the listed docs, source, and tests; delegation/roadmap details live in the active sprint directory.
 
-## Refactor worktrees and specs
+## Verification and headless Obsidian
 
-- Refactor work is specified under `sprint/refactor2/`. Read the assigned lane spec before editing. Do not edit files outside the lane's owned-file list.
-- Delegated lanes use separate Git worktrees under `.agent/worktrees/<slug>` with branches `omos/<slug>`, forked from the base commit named in the spec. Lane agents never edit the main checkout, never merge/rebase/push, and never delete or prune worktrees.
-- Lane agents commit only their owned files on their lane branch and report changed files, diff stat, LOC delta, commands/results, and remaining risks. The orchestrator reviews and conditionally merges; worktree cleanup requires explicit approval.
-- Shared core files (`src/state/**`, shared types, `src/main.ts`, controllers, shared host adapters, and integration wiring) belong to the orchestrator unless a lane spec explicitly grants ownership.
-- Local docs under `docs/` are the fallback reference. If docs conflict with current code or the lane spec, report the discrepancy; do not silently rewrite docs inside a code lane.
-- Benchmark and research files under `tests/bench/workspace-switch/` and `tests/support/fixtures.mjs` are maintained separately while the refactor runs; do not include them in lane branches.
-- Never touch a live Obsidian process or user vault (`~/o/sisi2`, `~/o/obsidian-vault`). All runtime checks use isolated temporary vault/profile/runtime directories and must clean up processes and temp files.
+- Primary live drive/verification: isolated headless Obsidian through the Obsidian CLI, `bun run test:e2e` (temporary vault/profile/runtime dir, clean up after).
+- Never touch the user's running Obsidian or `~/o/sisi2` / `~/o/obsidian-vault`.
+- Headless flags: `--ozone-platform=headless --disable-gpu`; Electron env must include `ELECTRON_IS_DEV=0` and `ELECTRON_FORCE_IS_PACKAGED=true` so the Obsidian CLI wrapper shares the single-instance lock.
+- The E2E launcher is `tests/e2e/harness.mjs`; it uses `/usr/bin/obsidian`, `/usr/lib/obsidian/app.asar`, and the temp profile setup. Reuse it rather than inventing another launcher.
+- Fast checks before E2E: `bun run verify:fast` (typecheck/build + pure unit tests). `bun run check` is typecheck only; `bun run test` is pure unit tests; `bun run test:e2e` is the isolated Obsidian suite (~25 s) and needs a current `main.js` build.
+- Unit tests under `tests/unit/` import source modules directly where possible (no Obsidian runtime); E2E tests use `actionEval`/`evalJs` to reach `app.plugins.plugins.omux` and internals. `old/` is reference-only and ignored by the unit path pattern.
+- Benchmark/trace runs: `bun run bench` (`tests/bench/run.mjs`) and the main-workspace visual-churn harness `tests/bench/workspace-switch/` (read its `README.md`; animation research is in `research/animations.md`). Build first if source changed.
+- Shared fixture generator: `tests/support/fixtures.mjs` feeds E2E/benchmark suites; preserve default behavior when changing it. Timing output goes to `artifacts/` and `artifacts/e2e-timings.log` (ignored by Git).
+- Debugging a session: debug logging is a setting; errors/error context are kept even when debug logging is off. `p.getErrorBundle()` returns the session error bundle JSON; session log files live under the plugin directory (`sessions/`). Check error bundles in E2E assertions when investigating failures.
+
+## Local docs map
+
+- Product behavior: `docs/product/workspaces.md`, `docs/product/sidebar-presets.md`, `docs/product/interface.md`.
+- Architecture/ownership: `docs/architecture/overview.md` (shared tree model, migration, concurrency), `docs/architecture/development.md` (commands, test layout, invariants), `docs/architecture/interop.md` (private API boundary, focus guard, hooks), `docs/architecture/reconciler.md` (shared reconciler rules).
+- Rewrite rationale: `docs/rewrite/README.md`, `spec.md`, `plan.md`, `performance.md`, `testing.md`. Treat these as context, not gospel: several sections describe earlier module layouts or contradict newer product/source behavior.
+- Research/API evidence: `docs/research/obsidian-api-support.md` (public vs undocumented APIs), `sidebar-plugin-source-study.md`, `sidebar-plugin-targets.md`, `notebook-navigator-internal-state.md`.
+- Active sprint: `sprint/refactor2/README.md` is the central refactor/delegation document; lane specs live beside it. Read the assigned spec before doing domain work.
+
+## Reference material and tooling tricks
+
+- Local reference repos under `/home/sisi/src/obsidian/ref/`: `obsidian-api`, `obsidian-developer-docs`, `obsidian-typings`, `motions`, `notebook-navigator`. Use freely for API patterns and source comparisons; they are not part of this repo.
+- Obsidian declarations: `node_modules/obsidian/obsidian.d.ts`; installed app for source/UI evidence: `/usr/lib/obsidian/app.asar` (read-only). Unofficial/internal typings are in the reference repos.
+- All undocumented/private Obsidian API access is isolated in `src/host/` (host adapter/interop/reconcile). Keep new private access there, guard it with runtime/capability checks, and document it in `docs/research/obsidian-api-support.md`.
+- `main.js` is generated and ignored; edit TypeScript under `src/` and run `bun run build`/`verify:fast`. `styles.css` and `manifest.json` are tracked runtime files.
+- Shared tree types and serialization live in `src/types.ts`, `src/core/tree.ts`, `src/core/workspaces.ts`, `src/core/sidebars.ts`; persistence schema/migration lives in `src/core/migration.ts`. Data changes must preserve existing schema/migration and not break the fixture format.
+
+## Working constraints
+
+- Keep changes focused: reuse existing patterns, delete obsolete code, add no dependency or abstraction unless it removes real duplication.
+- Preserve test isolation and cleanup: kill temporary Obsidian/Electron processes, remove temp vault/profile/runtime dirs on success (keep only on explicit debugging failure), and never reuse a live profile.
+- Comments should explain contracts, phase order, invariants, or non-obvious Obsidian quirks; no session-history comments or line-by-line narration.
+- Local docs can lag source; when docs and current behavior conflict, verify against source/tests and report the discrepancy rather than silently codifying stale claims.

@@ -2,7 +2,7 @@
 
 - Branch: `omos/picker-cleanup`
 - Worktree: `.agent/worktrees/picker-cleanup`
-- Base: commit that added this spec (or the dispatch message's base commit)
+- Base: main commit recorded in the dispatch message (includes this spec and AGENTS.md)
 - Owned files: `src/picker/**`, `tests/unit/picker*.test.ts`
 - Forbidden: every other file (especially `src/main.ts`, `src/types.ts`, `src/ui/**`, `tests/e2e/**`, docs, benchmark/fixture files)
 

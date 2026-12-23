@@ -2,7 +2,7 @@
 
 - Branch: `omos/fault-regressions`
 - Worktree: `.agent/worktrees/fault-regressions`
-- Base: commit that added this spec
+- Base: main commit recorded in the dispatch message (includes this spec and AGENTS.md)
 - Owned files: **new** test/runner files only, e.g. `tests/unit/fault-regressions.test.ts`, `tests/e2e/suites/faults.mjs`, `tests/e2e/run-faults.mjs`
 - Forbidden: all production files, existing tests/harness files, docs, benchmark/fixture files. Do not edit `tests/e2e/harness.mjs`, `tests/e2e/run.mjs`, `tests/e2e/suites/core.mjs`, `tests/unit/migration.test.ts`, or `tests/support/fixtures.mjs`.
 

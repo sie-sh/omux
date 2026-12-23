@@ -2,7 +2,7 @@
 
 - Branch: `omos/storage-boundary`
 - Worktree: `.agent/worktrees/storage-boundary`
-- Base: commit that added this spec
+- Base: main commit recorded in the dispatch message (includes this spec and AGENTS.md)
 - Owned files: new `src/storage/**`, new `tests/unit/storage*.test.ts`
 - Forbidden: every existing file (`src/main.ts`, `src/core/migration.ts`, `src/host/**`, managers, package/manifest, docs, benchmark/fixture files)
 
