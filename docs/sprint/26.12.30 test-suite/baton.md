@@ -32,13 +32,13 @@ Done:
   [testing philosophy](../../research/testing-philosophy.md), comparable-plugin testing survey
   (`docs/refs/similar-plugins/`), and clone/analysis of ten reference repos under ignored `ref/`.
 - Baseline counts recorded in the plan: 93 unit cases; 37 core+startup E2E, 11 fault E2E, 3
-  stress E2E; bench harnesses are non-gating; `tests/smoke` is legacy/manual.
+  stress E2E; bench harnesses are non-gating; legacy `tests/smoke` was removed during cutover.
 - Phase 1 mapping: [contract map](contract-map.md) maps all 144 active cases (93 unit + 51 live)
   to target contracts/layers and dispositions (`keep`/`consolidate`/`delete`/`visual`).
 - Phase 1 foundation landed in `21e2def`: `tests/support/live-oracle.mjs` (shared consistency
   oracle + `assertLiveConsistency`), `generateCanonicalFixture()` in `tests/support/fixtures.mjs`,
   and `tests/support/fakes.ts` (`FakeStorageAdapter`/`FakeHost` with failure injection). Core
-  boot/workspace/sidebar flow calls the oracle after mutations;   oracle unit negative controls in
+  boot/workspace/sidebar flow calls the oracle after mutations; oracle unit negative controls in
   `tests/unit/live-oracle.test.mjs`.
 - Phase 2 pure layer landed: 12 contract files / 57 unit tests (down from 93 across 17 files),
   including deterministic seeded property/invariant coverage in `tests/unit/property-invariants.test.mjs`.
