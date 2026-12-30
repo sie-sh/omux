@@ -113,5 +113,6 @@ export async function run(ctx) {
     assert.ok(quiet.presets > 0);
     assert.equal(quiet.errors, 0);
     assert.equal(quiet.traceEvents, 0);
+    await assertLiveConsistency(ctx, { focus: "any" }, "startup.quietReload");
   });
 }
