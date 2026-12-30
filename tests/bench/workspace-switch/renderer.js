@@ -3,17 +3,27 @@
 (() => {
   "use strict";
 
+  const {
+    round,
+    deepClone,
+    waitFrame,
+    compileMethod,
+    findMethodOwner,
+    sidebarRoot,
+    mainRootEl,
+    leafId,
+    arraysEqual,
+    writeResult,
+    disablePlugin,
+    enablePlugin,
+  } = globalThis.__omuxBenchCommon;
+
   const BENCH_DIR = ".obsidian/omux-bench";
   const METHOD_PATH = `${BENCH_DIR}/method.js`;
   const RESULT_PATH = `${BENCH_DIR}/result.json`;
   const DEFAULT_MAX_FRAMES = 1500;
   const MAX_META_BYTES = 16384;
 
-  function round(value, digits = 2) {
-    if (typeof value !== "number" || !Number.isFinite(value)) return null;
-    const factor = 10 ** digits;
-    return Math.round(value * factor) / factor;
-  }
 
   function shortHash(input) {
     let h = 2166136261;
@@ -47,14 +57,7 @@
     }
   }
 
-  function deepClone(value) {
-    return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
-  }
 
-  function leafId(leaf) {
-    if (!leaf || typeof leaf !== "object") return "";
-    return typeof leaf.id === "string" ? leaf.id : String(leaf.id ?? "");
-  }
 
   function leafInfo(leaf) {
     let state = null;
@@ -108,15 +111,6 @@
     return out;
   }
 
-  function mainRootEl(ws) {
-    try {
-      const root = ws.rootSplit;
-      if (root?.containerEl) return root.containerEl;
-      return ws.containerEl?.querySelector?.(".workspace-split.mod-root") ?? ws.containerEl ?? null;
-    } catch {
-      return null;
-    }
-  }
 
   function treeSummary(node, ws) {
     if (!node) return null;
@@ -261,9 +255,6 @@
     return out;
   }
 
-  function sidebarRoot(ws, side) {
-    return side === "left" ? ws.leftSplit : side === "right" ? ws.rightSplit : null;
-  }
 
   function emptyMutationBucket() {
     return {
@@ -1387,9 +1378,6 @@
     for (let i = 0; i < count; i += 1) compareTrees(ec[i], ac[i], `${path}.children[${i}]`, diffs);
   }
 
-  function arraysEqual(a, b) {
-    return a.length === b.length && a.every((value, index) => value === b[index]);
-  }
 
   /**
    * Validates live workspace + snapshot against a pristine Omux workspace item: structure, active
@@ -1504,35 +1492,6 @@
     };
   }
 
-  /** Wraps a method module (export-default rewrite, no imports) as an AsyncFunction receiving `api`; throws if no default export. */
-  function compileMethod(source) {
-    const transformed = source.replace(/^\s*export\s+default\s+/m, "return ");
-    if (transformed === source) throw new Error("Method script must have an `export default` function");
-    const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-    return new AsyncFunction("api", transformed);
-  }
-
-  function waitFrame(timeoutMs = 80) {
-    return new Promise((resolve) => {
-      let done = false;
-      let timer = null;
-      const finish = () => {
-        if (done) return;
-        done = true;
-        if (timer !== null) window.clearTimeout(timer);
-        resolve();
-      };
-      const id = requestAnimationFrame(() => {
-        window.clearTimeout(timer);
-        finish();
-      });
-      timer = window.setTimeout(() => {
-        try { cancelAnimationFrame(id); } catch {}
-        finish();
-      }, timeoutMs);
-    });
-  }
-
   async function waitQuiet(options = {}) {
     const ws = app.workspace;
     const stableFrames = options.stableFrames ?? 2;
@@ -1563,14 +1522,6 @@
     return { settled: false, ms: round(performance.now() - start, 2), frames };
   }
 
-  function findMethodOwner(obj, name) {
-    let current = obj;
-    while (current) {
-      if (Object.prototype.hasOwnProperty.call(current, name)) return current;
-      current = Object.getPrototypeOf(current);
-    }
-    return null;
-  }
 
   function summarizeViewStateArg(viewState) {
     const obj = viewState && typeof viewState === "object" ? viewState : {};
@@ -2793,10 +2744,6 @@
     };
   }
 
-  async function writeResult(resultPath, result) {
-    const adapter = app.vault.adapter;
-    await adapter.write(resultPath, JSON.stringify(result));
-  }
 
   function pluginErrorEntries(plugin) {
     try {
@@ -4239,17 +4186,6 @@
     }
   }
 
-  async function disablePlugin() {
-    const pm = app.plugins;
-    await pm.disablePlugin("omux");
-    return { has: !!pm.plugins.omux };
-  }
-
-  async function enablePlugin() {
-    const pm = app.plugins;
-    const ok = await pm.enablePlugin("omux");
-    return { ok, has: !!pm.plugins.omux };
-  }
 
   globalThis.__omuxBench = {
     version: 1,

@@ -307,8 +307,10 @@ Each step result includes `step`, `stepNumber`, `from`, `target`, `ok`, `error`,
 
 ## Files
 
-- `run.mjs` — CLI, fixture/profile/seed loop, isolated process/CDP lifecycle, warm/cold resets, artifact writer, summaries.
+- `run.mjs` — CLI, fixture/profile/seed loop, warm/cold resets, artifact writer, summaries.
 - `renderer.js` — injected into Obsidian's renderer: method loader, per-switch observation, metrics, validation, and result writer.
+- `../common.mjs` — shared runner CLI/math/eval helpers, isolated launch/reset/cleanup lifecycle, and artifact footer used by both switch harnesses.
+- `../common-renderer.js` — pure renderer helpers injected and evaluated before `renderer.js`.
 - `cdp.mjs` — dependency-free CDP client for viewport/CPU-throttle/performance metrics.
 - `methods/*.mjs` — selectable method scripts (one default-exported function per file; filename is method name).
 

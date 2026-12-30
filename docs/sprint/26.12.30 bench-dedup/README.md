@@ -4,8 +4,9 @@ updated: 2026-12-30
 
 # Bench deduplication sprint
 
-**Status:** planned. Describes the benchmark tooling at `main @ f17b356`; this is a research-only
-refactor, not a product behavior change. Current bench inventory and research context live in
+**Status:** completed 2026-12-30. Describes the benchmark tooling at `main @ f17b356`; this is a
+research-only refactor, not a product behavior change. Current bench inventory and research
+context live in
 [`tests/bench/workspace-switch/README.md`](../../../tests/bench/workspace-switch/README.md),
 [workspace switch strategies](../../research/workspace-switch-strategies.md), and
 [sidebar switch strategies](../../research/sidebar-switch-strategies.md).
@@ -103,3 +104,27 @@ state, stress, and aggregation untouched.
 Expected result: ~400–600 LOC removed; each runner retains only domain orchestration and output,
 with one source for shared lifecycle and pure renderer helpers. This improves maintainability;
 renderer observation complexity remains intentionally domain-specific.
+
+## Outcome
+
+- Added `tests/bench/common.mjs`: shared CLI parser/validators, method discovery, math helpers,
+  `evalInRenderer`, active-context lifecycle, isolated launch/close/reset lifecycle, and summary
+  footer. Both runners keep their own fixture/profile loops, summaries, formats, and method
+  metadata.
+- Added `tests/bench/common-renderer.js`: injected prelude exposing pure helpers used by both
+  renderers: `round`, `deepClone`, `waitFrame`, `compileMethod`, `findMethodOwner`, `sidebarRoot`,
+  `mainRootEl`, `leafId`, `arraysEqual`, `writeResult`, `disablePlugin`, `enablePlugin`.
+  `errorInfo`, `serializeMeta`, `isLiveLeaf`, `collectLiveLeaves`, `pluginErrorEntries`, and
+  `documentElementCount` stay local because their semantics differ.
+- Shared fixture `mulberry32`/`shuffle` in `tests/support/random.mjs`; top-level
+  `tests/bench/run.mjs` imports shared `percentile`.
+- Preserved historical strategy methods/overlays and their sidebar-only `main.js` override and
+  `strategies.js` injection path.
+- Deferred: workspace renderer folder split and esbuild bundling; renderer source stays in one
+  injected file for now. Sidebar renderer also stays one file.
+- Net bench LOC reduction is modest (~100 lines) after counting the new shared modules; the main
+  gain is one authoritative lifecycle/CLI/prelude source and consistent runner behavior.
+
+Verification: syntax checks; both `--list`/`--help` outputs and extra flags; baseline smoke on
+both harnesses (valid artifact shape/status); preserved sidebar `occurrence` experimental run;
+`bun run verify:fast`; temp-dir/process cleanup; doc link/frontmatter and `git diff --check`.

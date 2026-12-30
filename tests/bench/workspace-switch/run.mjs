@@ -1,26 +1,37 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createE2EHarness, ROOT, sleep } from "../../e2e/harness.mjs";
+import { ROOT } from "../../e2e/harness.mjs";
 import { generateWorkspaceSwitchFixture } from "../../support/fixtures.mjs";
-import { CDP_METRIC_NAMES, connectObsidianCdp, diffMetrics, findFreePort } from "./cdp.mjs";
+import { CDP_METRIC_NAMES, diffMetrics } from "./cdp.mjs";
+import {
+  appendSummaryFooter,
+  BENCH_DIR_REL,
+  closeBenchPack,
+  createBenchLifecycle,
+  createWaitQuiet,
+  discoverMethods,
+  evalInRenderer,
+  fmt,
+  launchBenchPack,
+  maxOf,
+  minOf,
+  numericStats,
+  parseCommonArgs,
+  parseNonNegativeInt,
+  parseViewport,
+  percentile,
+  resetBenchEnvironment,
+  round2,
+  sum,
+} from "../common.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const METHODS_DIR = path.join(DIR, "methods");
 const RENDERER_PATH = path.join(DIR, "renderer.js");
 const ARTIFACT_DIR = path.join(ROOT, "artifacts", "workspace-switch");
-const BENCH_DIR_REL = ".obsidian/omux-bench";
 const DROPPED_FRAME_THRESHOLD_MS = Number(((1000 / 60) * 2).toFixed(2));
-
-let activeCtx = null;
-function cleanupActiveCtx() {
-  if (!activeCtx) return;
-  try { activeCtx.cleanup(false); } catch {}
-  activeCtx = null;
-}
-process.once("SIGINT", () => { cleanupActiveCtx(); process.exit(130); });
-process.once("SIGTERM", () => { cleanupActiveCtx(); process.exit(143); });
-process.on("exit", () => cleanupActiveCtx());
+const lifecycle = createBenchLifecycle();
 
 const DEFAULTS = {
   runs: 3,
@@ -58,277 +69,44 @@ function usage() {
   ].join("\n");
 }
 
-/**
- * Parses CLI options into benchmark settings, validating numeric/viewport values and deduping
- * seeds (`--seed`/`--seeds`). Pure except for reading argv; throws on malformed or unknown flags
- * before any fixture or process is created.
- */
+const WORKSPACE_EXTRA_FLAGS = {
+  "--max-trace-events": (opts, value) => {
+    opts.maxTraceEvents = parseNonNegativeInt(value, "--max-trace-events");
+  },
+  "--animation-quiet": (opts, value) => {
+    opts.animationQuietMs = parseNonNegativeInt(value, "--animation-quiet");
+  },
+  "--scroll-idle": (opts, value) => {
+    opts.scrollIdleMs = parseNonNegativeInt(value, "--scroll-idle");
+  },
+};
+
 function parseArgs(argv) {
-  const opts = { ...DEFAULTS, methods: [], all: false, list: false, seedList: [] };
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    if (arg === "--help" || arg === "-h") {
-      opts.help = true;
-    } else if (arg === "--list") {
-      opts.list = true;
-    } else if (arg === "--all") {
-      opts.all = true;
-    } else if (arg === "--method") {
-      const value = argv[++index];
-      if (!value) throw new Error("--method needs a method name");
-      opts.methods.push(...value.split(",").map((name) => name.trim()).filter(Boolean));
-    } else if (arg === "--runs") {
-      opts.runs = parsePositiveInt(argv[++index], "--runs");
-    } else if (arg === "--warmup") {
-      opts.warmup = parseNonNegativeInt(argv[++index], "--warmup");
-    } else if (arg === "--seed") {
-      opts.seedList.push(parsePositiveInt(argv[++index], "--seed"));
-    } else if (arg === "--seeds") {
-      const value = argv[++index];
-      if (!value) throw new Error("--seeds needs a comma-separated list");
-      for (const entry of value.split(",")) opts.seedList.push(parsePositiveInt(entry.trim(), "--seeds"));
-    } else if (arg === "--fixture") {
-      const value = argv[++index];
-      if (!["standard", "stress", "all"].includes(value)) throw new Error("--fixture must be standard, stress, or all");
-      opts.fixture = value;
-    } else if (arg === "--viewport") {
-      const value = argv[++index];
-      if (!value) throw new Error("--viewport needs WIDTHxHEIGHT");
-      const match = /^(\d+)x(\d+)$/.exec(value);
-      if (!match) throw new Error("--viewport must look like 1600x900");
-      opts.viewport = value;
-    } else if (arg === "--reset") {
-      const value = argv[++index];
-      if (!["warm", "cold"].includes(value)) throw new Error("--reset must be warm or cold");
-      opts.reset = value;
-    } else if (arg === "--cpu-throttle") {
-      const value = argv[++index];
-      const rate = Number(value);
-      if (!Number.isFinite(rate) || rate < 1) throw new Error("--cpu-throttle must be a number >= 1");
-      opts.cpuThrottle = rate;
-    } else if (arg === "--artifact-detail") {
-      const value = argv[++index];
-      if (!["compact", "full"].includes(value)) throw new Error("--artifact-detail must be compact or full");
-      opts.artifactDetail = value;
-    } else if (arg === "--max-trace-events") {
-      opts.maxTraceEvents = parseNonNegativeInt(argv[++index], "--max-trace-events");
-    } else if (arg === "--animation-quiet") {
-      opts.animationQuietMs = parseNonNegativeInt(argv[++index], "--animation-quiet");
-    } else if (arg === "--scroll-idle") {
-      opts.scrollIdleMs = parseNonNegativeInt(argv[++index], "--scroll-idle");
-    } else {
-      throw new Error(`Unknown argument: ${arg}`);
-    }
-  }
-  if (opts.seedList.length > 0) {
-    opts.seeds = [...new Set(opts.seedList)];
-    opts.seed = opts.seeds[0];
-  } else {
-    opts.seeds = [opts.seed];
-  }
-  return opts;
+  return parseCommonArgs(argv, DEFAULTS, WORKSPACE_EXTRA_FLAGS);
 }
 
-function parsePositiveInt(value, label) {
-  if (value === undefined) throw new Error(`${label} needs a value`);
-  const number = Number(value);
-  if (!Number.isInteger(number) || number < 1) throw new Error(`${label} must be a positive integer`);
-  return number;
-}
+const waitQuiet = createWaitQuiet(
+  `return await globalThis.__omuxBench.waitQuiet({ stableFrames: 2, quietMs: 30, timeoutMs: 1500 });`,
+);
 
-function parseNonNegativeInt(value, label) {
-  if (value === undefined) throw new Error(`${label} needs a value`);
-  const number = Number(value);
-  if (!Number.isInteger(number) || number < 0) throw new Error(`${label} must be a non-negative integer`);
-  return number;
-}
-
-function discoverMethods() {
-  if (!fs.existsSync(METHODS_DIR)) return [];
-  return fs.readdirSync(METHODS_DIR)
-    .filter((file) => file.endsWith(".mjs"))
-    .map((file) => file.slice(0, -4))
-    .filter((name) => /^[A-Za-z0-9._-]+$/.test(name))
-    .sort();
-}
-
-function percentile(values, p) {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
-  return sorted[index];
-}
-
-function round2(value) {
-  return typeof value === "number" && Number.isFinite(value) ? Math.round(value * 100) / 100 : null;
-}
-
-function fmt(value) {
-  if (typeof value !== "number" || !Number.isFinite(value)) return "-";
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
-}
-
-function sum(values) {
-  return values.reduce((total, value) => total + (typeof value === "number" && Number.isFinite(value) ? value : 0), 0);
-}
-
-function maxOf(values) {
-  const nums = values.filter((value) => typeof value === "number" && Number.isFinite(value));
-  return nums.length > 0 ? Math.max(...nums) : 0;
-}
-
-function minOf(values) {
-  const nums = values.filter((value) => typeof value === "number" && Number.isFinite(value));
-  return nums.length > 0 ? Math.min(...nums) : 0;
-}
-
-function numericStats(values) {
-  const nums = values.filter((value) => typeof value === "number" && Number.isFinite(value));
-  if (nums.length === 0) return { count: 0, min: null, median: null, p95: null, max: null };
-  return {
-    count: nums.length,
-    min: round2(minOf(nums)),
-    median: round2(percentile(nums, 50)),
-    p95: round2(percentile(nums, 95)),
-    max: round2(maxOf(nums)),
-  };
-}
-
-function evalInRenderer(ctx, body, timeoutMs = 15000) {
-  const code = `(async()=>{ ${body} })()`;
-  let out;
-  try {
-    out = ctx.cli(["eval", `code=${code}`], timeoutMs);
-  } catch (err) {
-    const message = err?.stderr?.toString?.().trim() || err?.message || String(err);
-    throw new Error(`renderer eval failed: ${message}`);
-  }
-  if (/^Error:/.test(out)) throw new Error(out);
-  const idx = out.lastIndexOf("=> ");
-  if (idx < 0) return out;
-  const raw = out.slice(idx + 3).trim();
-  try { return JSON.parse(raw); } catch { return raw; }
-}
-
-async function waitQuiet(ctx) {
-  return evalInRenderer(
-    ctx,
-    `return await globalThis.__omuxBench.waitQuiet({ stableFrames: 2, quietMs: 30, timeoutMs: 1500 });`,
-    5000,
-  );
-}
-
-function parseViewport(value) {
-  const match = /^(\d+)x(\d+)$/.exec(String(value ?? ""));
-  if (!match) throw new Error(`Invalid viewport: ${value}`);
-  return { width: Number(match[1]), height: Number(match[2]) };
-}
-
-/**
- * Launches one isolated Obsidian harness process, applies the CDP viewport/performance/throttle
- * setup, injects renderer + method files into the temp vault, and waits for ready + quiet.
- * Returns a pack owning the process and CDP socket. On setup failure, closes CDP, keeps the temp
- * dir for debugging, and throws with its path; otherwise the caller owns cleanup via closePack().
- */
 async function launchPack(fixture, opts, methodSource) {
-  const viewport = parseViewport(opts.viewport);
-  const port = await findFreePort();
-  const ctx = await createE2EHarness({ fixture, launchArgs: [`--remote-debugging-port=${port}`] });
-  activeCtx = ctx;
-  let cdp = null;
-  let cdpError = null;
-  try {
-    try {
-      cdp = await connectObsidianCdp(port, { timeoutMs: 15000 });
-      const viewResult = await cdp.setViewport(viewport.width, viewport.height);
-      if (!viewResult.ok) cdpError = viewResult.error;
-      await cdp.enablePerformance();
-      if (opts.cpuThrottle !== 1) {
-        const throttleResult = await cdp.setCpuThrottle(opts.cpuThrottle);
-        if (!throttleResult.ok) cdpError = throttleResult.error;
-      }
-    } catch (err) {
-      cdpError = String(err?.message ?? err);
-      if (cdp) { try { cdp.close(); } catch {} }
-      cdp = null;
-    }
-    await ctx.waitForPluginReady();
-    const rendererSource = fs.readFileSync(RENDERER_PATH, "utf8");
-    const benchDir = path.join(ctx.vault, BENCH_DIR_REL);
-    fs.mkdirSync(benchDir, { recursive: true });
-    fs.writeFileSync(path.join(benchDir, "renderer.js"), rendererSource);
-    fs.writeFileSync(path.join(benchDir, "method.js"), methodSource);
-    await evalInRenderer(
-      ctx,
-      `const source = await app.vault.adapter.read(${JSON.stringify(`${BENCH_DIR_REL}/renderer.js`)});
-       (0, eval)(source);
-       return true;`,
-      15000,
-    );
-    await waitQuiet(ctx);
-    if (cdp && opts.cpuThrottle !== 1) await cdp.setCpuThrottle(opts.cpuThrottle);
-    let actualViewport = null;
-    try {
-      actualViewport = await evalInRenderer(
-        ctx,
-        `return {
-          width: innerWidth,
-          height: innerHeight,
-          devicePixelRatio: devicePixelRatio,
-          rootRect: (() => {
-            const r = document.querySelector(".workspace-split.mod-root")?.getBoundingClientRect();
-            return r ? { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) } : null;
-          })(),
-        };`,
-        5000,
-      );
-    } catch {}
-    const capabilities = {
-      connected: !!cdp,
-      viewportOverride: cdp?.capabilities?.viewportOverride === true,
-      cpuThrottling: cdp?.capabilities?.cpuThrottling === true,
-      performanceMetrics: cdp?.capabilities?.performanceMetrics === true,
-      errors: [...(cdp?.capabilities?.errors ?? []), ...(cdpError ? [cdpError] : [])],
-    };
-    return { ctx, cdp, cdpError, port, actualViewport, capabilities };
-  } catch (err) {
-    try { if (cdp) { await cdp.setCpuThrottle(1); await cdp.clearViewport(); cdp.close(); } } catch {}
-    try { ctx.cleanup(true); } catch {}
-    if (activeCtx === ctx) activeCtx = null;
-    throw new Error(`${err?.message ?? err} (tmp kept: ${ctx.tmp})`);
-  }
+  return launchBenchPack({
+    fixture,
+    opts,
+    rendererSource: fs.readFileSync(RENDERER_PATH, "utf8"),
+    methodSource,
+    waitQuiet,
+    lifecycle,
+  });
 }
 
-/** Restores CDP throttle/viewport, closes the CDP socket, and terminates/removes the pack's process; keep retains the temp dir on failure. */
 async function closePack(pack, keep = false) {
-  if (!pack) return;
-  try {
-    if (pack.cdp) {
-      await pack.cdp.setCpuThrottle(1);
-      await pack.cdp.clearViewport();
-      pack.cdp.close();
-    }
-  } catch {}
-  if (activeCtx === pack.ctx) activeCtx = null;
-  try { pack.ctx.cleanup(keep); } catch {}
+  return closeBenchPack(pack, keep);
 }
 
-/**
- * Warm-sample reset boundary: disables Omux, lets its unload save settle, restores pristine
- * plugin data, removes the native workspace mirror, re-enables Omux, and waits for ready+quiet.
- * Throws if disable/enable fails; the caller aborts the method and closes the isolated process.
- */
 async function resetEnvironment(ctx, pristineData) {
-  const disabled = await evalInRenderer(ctx, `return await globalThis.__omuxBench.disablePlugin();`, 15000);
-  if (!disabled || disabled.has) throw new Error("Failed to disable Omux plugin for reset");
   // WorkspaceManager.onUnload starts an async persist; let it finish before replacing data.json.
-  await sleep(120);
-  fs.writeFileSync(path.join(ctx.vault, ".obsidian", "plugins", "omux", "data.json"), pristineData);
-  try { fs.rmSync(path.join(ctx.vault, ".obsidian", "workspaces.json"), { force: true }); } catch {}
-  const enabled = await evalInRenderer(ctx, `return await globalThis.__omuxBench.enablePlugin();`, 20000);
-  if (!enabled || !enabled.has) throw new Error("Failed to enable Omux plugin for reset");
-  await ctx.waitForPluginReady();
-  await waitQuiet(ctx);
+  return resetBenchEnvironment(ctx, pristineData, { settleMs: 120, waitQuiet });
 }
 
 const PHASE_NAMES = [
@@ -1045,16 +823,7 @@ function buildSummaryLines(artifact, selected, opts, outPath, anyFailed) {
     ].join(" ").trimEnd());
     lines.push(...formatExtras(record));
   }
-  lines.push(`Artifact: ${path.relative(ROOT, outPath)}`);
-  if (anyFailed) {
-    for (const name of selected) {
-      const record = artifact.methods[name];
-      if (record.status === "failed") {
-        const firstLine = String(record.error ?? "failed").split("\n")[0];
-        lines.push(`FAILED ${name}: ${firstLine}${record.tmpDir ? ` (tmp kept: ${record.tmpDir})` : ""}`);
-      }
-    }
-  }
+  appendSummaryFooter(lines, artifact, selected, outPath, anyFailed);
   return lines;
 }
 
@@ -1161,12 +930,12 @@ async function runProfileSeed(profile, seed, opts, selected) {
  */
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
+  const available = discoverMethods(METHODS_DIR);
   if (opts.help) {
     console.log(usage());
-    console.log(`Available methods: ${discoverMethods().join(", ") || "(none)"}`);
+    console.log(`Available methods: ${available.join(", ") || "(none)"}`);
     return;
   }
-  const available = discoverMethods();
   if (opts.list) {
     console.log(available.join("\n"));
     return;

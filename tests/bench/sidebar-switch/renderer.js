@@ -3,20 +3,27 @@
 (() => {
   "use strict";
 
+  const {
+    round,
+    deepClone,
+    waitFrame,
+    compileMethod,
+    findMethodOwner,
+    sidebarRoot,
+    mainRootEl,
+    leafId,
+    arraysEqual,
+    writeResult,
+    disablePlugin,
+    enablePlugin,
+  } = globalThis.__omuxBenchCommon;
+
   const BENCH_DIR = ".obsidian/omux-bench";
   const METHOD_PATH = `${BENCH_DIR}/method.js`;
   const RESULT_PATH = `${BENCH_DIR}/result.json`;
   const STRESS_MARKERS = ["stress-high-volume", "stress-injected-failure"];
 
-  function round(value, digits = 2) {
-    if (typeof value !== "number" || !Number.isFinite(value)) return null;
-    const factor = 10 ** digits;
-    return Math.round(value * factor) / factor;
-  }
 
-  function deepClone(value) {
-    return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
-  }
 
   function errorInfo(err) {
     if (err === null || err === undefined) return null;
@@ -40,34 +47,11 @@
     }
   }
 
-  function waitFrame(timeoutMs = 80) {
-    return new Promise((resolve) => {
-      let done = false;
-      let timer = null;
-      const finish = () => {
-        if (done) return;
-        done = true;
-        if (timer !== null) window.clearTimeout(timer);
-        resolve();
-      };
-      const id = requestAnimationFrame(() => {
-        window.clearTimeout(timer);
-        finish();
-      });
-      timer = window.setTimeout(() => {
-        try { cancelAnimationFrame(id); } catch {}
-        finish();
-      }, timeoutMs);
-    });
-  }
 
   function sleep(ms) {
     return new Promise((resolve) => window.setTimeout(resolve, ms));
   }
 
-  function leafId(leaf) {
-    return leaf && typeof leaf === "object" ? String(leaf.id ?? "") : "";
-  }
 
   function leafType(leaf) {
     try {
@@ -121,17 +105,7 @@
     return out;
   }
 
-  function sidebarRoot(ws, side) {
-    return side === "left" ? ws.leftSplit : side === "right" ? ws.rightSplit : null;
-  }
 
-  function mainRootEl(ws) {
-    try {
-      return ws.rootSplit?.containerEl ?? ws.containerEl?.querySelector?.(".workspace-split.mod-root") ?? ws.containerEl ?? null;
-    } catch {
-      return null;
-    }
-  }
 
   function normalizeCurrentTab(node) {
     const count = Array.isArray(node?.children) ? node.children.length : 0;
@@ -249,18 +223,7 @@
     return `L:${side("left")}\nR:${side("right")}`;
   }
 
-  function arraysEqual(a, b) {
-    return a.length === b.length && a.every((value, index) => value === b[index]);
-  }
 
-  function findMethodOwner(obj, name) {
-    let current = obj;
-    while (current) {
-      if (Object.prototype.hasOwnProperty.call(current, name)) return current;
-      current = Object.getPrototypeOf(current);
-    }
-    return null;
-  }
 
   function readSlice(target, name) {
     if (!target) return null;
@@ -1066,12 +1029,6 @@
     };
   }
 
-  function compileMethod(source) {
-    const transformed = source.replace(/^\s*export\s+default\s+/m, "return ");
-    if (transformed === source) throw new Error("Method script must have an `export default` function");
-    const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-    return new AsyncFunction("api", transformed);
-  }
 
   function installStepSpies(host) {
     const counts = {
@@ -1670,9 +1627,6 @@
     return nums.length % 2 === 0 ? (nums[mid - 1] + nums[mid]) / 2 : nums[mid];
   }
 
-  async function writeResult(path, result) {
-    await app.vault.adapter.write(path, JSON.stringify(result));
-  }
 
   /**
    * High-volume stress runner called by stress-* methods through globalThis.__omuxSidebarStress.
@@ -2066,17 +2020,6 @@
 
   globalThis.__omuxSidebarStress = { run: runStress };
 
-  async function disablePlugin() {
-    const pm = app.plugins;
-    await pm.disablePlugin("omux");
-    return { has: !!pm.plugins.omux };
-  }
-
-  async function enablePlugin() {
-    const pm = app.plugins;
-    const ok = await pm.enablePlugin("omux");
-    return { ok, has: !!pm.plugins.omux };
-  }
 
   globalThis.__omuxBench = {
     version: 1,

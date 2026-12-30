@@ -2,13 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createE2EHarness, ROOT } from "../e2e/harness.mjs";
 import { generateFixture } from "../support/fixtures.mjs";
-
-function percentile(values, p) {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
-  return sorted[index];
-}
+import { percentile } from "./common.mjs";
 
 const fixture = generateFixture({
   seed: 1,
