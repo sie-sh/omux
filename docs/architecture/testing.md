@@ -64,10 +64,20 @@ Keep fake objects identity-preserving and small; give them explicit failure knob
 - `test:e2e` must build fresh `main.js` first; never test a stale bundle.
 - Use the isolated launcher (`tests/e2e/harness.mjs`) with temporary vault/profile/runtime/home.
   Never touch the user's running Obsidian or vault.
-- After every mutating action, call the shared consistency oracle. It checks at least: canonical
-  document/store state, active IDs, live main/sidebar tree and order, visible headers/leaves and
-  active classes, focus, open/width state, expected scroll/history, persisted `data.json`, native
-  mirror, and zero unexpected error-bundle entries or leaks.
+- After every mutating action, call `assertLiveConsistency(ctx, options, label)` from
+  `tests/support/live-oracle.mjs`. It captures and asserts: canonical document/store state, active
+  IDs, live main/sidebar tree and order, visible headers/leaves and active classes, focus, open/width
+  state, scroll/history samples, persisted `data.json`, native mirror, and error-bundle entries.
+  Pass `focus: "main"` where main-leaf focus is part of the contract; use `focus: "any"` only where
+  headless startup/API calls leave focus on body. Deliberate mismatches must make the oracle throw
+  (covered by `tests/unit/live-oracle.test.mjs`).
+- Use `generateCanonicalFixture()` from `tests/support/fixtures.mjs` for deterministic live
+  scenarios (seed 1: 8 spaces, 6 tabs per space, 3 presets, 12 notes) unless the scenario explicitly
+  needs the stress fixture. Report the seed in artifacts and reset the fixture between scenarios.
+- Pure tests use the shared seams in `tests/support/fakes.ts`: `FakeStorageAdapter` (in-memory
+  files, call logs, `failNext`/predicate injection) and `FakeHost` (workspace/sidebar model,
+  call counts, `failNext(method)`). Add failure knobs at these seams instead of monkeypatching
+  production methods or emulating Obsidian internals.
 - `getLayout()` is model serialization only; always verify visible DOM, order, active classes,
   visibility, focus, and open state too. Open state is checked after reconciliation because empty
   sidedocks can collapse as a side effect of mutation.

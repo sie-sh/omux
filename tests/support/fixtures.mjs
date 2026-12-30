@@ -186,6 +186,23 @@ export function fixtureFiles(fixture) {
   }));
 }
 
+/**
+ * Canonical live-test fixture contract: deterministic seed 1 with 8 spaces, 6 tabs per space,
+ * 3 sidebar presets, and 12 notes. Future live scenarios should use this (or the stress fixture
+ * explicitly) and report the fixture seed in artifacts.
+ */
+export function generateCanonicalFixture(options = {}) {
+  return generateFixture({
+    seed: 1,
+    randomize: false,
+    workspaceCount: 8,
+    tabsPerWorkspace: 6,
+    presetCount: 3,
+    noteCount: 12,
+    ...options,
+  });
+}
+
 function variedActiveIndex(count, offset) {
   if (count <= 1) return 0;
   const bases = [0, 1, 1, 2, 0, 3, 2, 4, 1, 6];

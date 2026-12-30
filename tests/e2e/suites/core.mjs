@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertLiveConsistency } from "../../support/live-oracle.mjs";
 
 export async function run(ctx) {
   const { evalJs, time, action, actionEval, waitFor, runCommand, sleep } = ctx;
@@ -13,6 +14,7 @@ export async function run(ctx) {
     const fixture = ctx.fixture;
     assert.deepEqual(new Set(state.workspaces), new Set(fixture.workspaceNames));
     assert.deepEqual(new Set(state.presets), new Set(fixture.presetNames));
+    await assertLiveConsistency(ctx, { focus: "any" }, "boot");
   });
 
   await time("workspace: create, switch, rename, delete", async () => {
@@ -24,15 +26,19 @@ export async function run(ctx) {
     `);
     assert.equal(created.active, "bench-ws");
     assert.ok(created.names.includes("bench-ws"));
+    await assertLiveConsistency(ctx, { focus: "any", expectedActiveWorkspace: "bench-ws" }, "workspace.create");
     await actionEval("workspace.rename", `await app.plugins.plugins.omux.workspaces.rename("bench-renamed", "bench-ws"); return true;`);
     const renamed = await actionEval("workspace.readAfterRename", `const p=app.plugins.plugins.omux; return { active:p.workspaces.activeName, names:p.workspaces.names };`);
     assert.equal(renamed.active, "bench-renamed");
     assert.ok(renamed.names.includes("bench-renamed"));
+    await assertLiveConsistency(ctx, { focus: "any", expectedActiveWorkspace: "bench-renamed" }, "workspace.rename");
     await actionEval("workspace.switch", `await app.plugins.plugins.omux.workspaces.load(${JSON.stringify(created.before)}); return true;`);
+    await assertLiveConsistency(ctx, { focus: "main", expectedActiveWorkspace: created.before }, "workspace.switch");
     await actionEval("workspace.delete", `await app.plugins.plugins.omux.workspaces.delete("bench-renamed"); return true;`);
     const after = await actionEval("workspace.readAfterDelete", `const p=app.plugins.plugins.omux; return { active:p.workspaces.activeName, names:p.workspaces.names };`);
     assert.equal(after.active, created.before);
     assert.ok(!after.names.includes("bench-renamed"));
+    await assertLiveConsistency(ctx, { focus: "main", expectedActiveWorkspace: created.before }, "workspace.delete");
   });
 
   await time("sidebar: create, add pane, switch, delete", async () => {
@@ -51,11 +57,14 @@ export async function run(ctx) {
     `);
     assert.equal(setup.active, "bench-preset");
     assert.equal(setup.hasOutline, true);
+    await assertLiveConsistency(ctx, { focus: "main", expectedActivePreset: "bench-preset" }, "sidebar.create");
     await actionEval("sidebar.switch", `await app.plugins.plugins.omux.sidebars.select(${JSON.stringify(setup.original)}); return true;`);
+    await assertLiveConsistency(ctx, { focus: "main", expectedActivePreset: setup.original }, "sidebar.switch");
     await actionEval("sidebar.delete", `await app.plugins.plugins.omux.sidebars.delete("bench-preset"); return true;`);
     const after = await actionEval("sidebar.readAfterDelete", `const p=app.plugins.plugins.omux; return { active:p.sidebars.activePresetName, presets:p.sidebars.presetNames };`);
     assert.equal(after.active, setup.original);
     assert.ok(!after.presets.includes("bench-preset"));
+    await assertLiveConsistency(ctx, { focus: "main", expectedActivePreset: setup.original }, "sidebar.delete");
   });
 
   await time("sidebar: Ctrl+Enter adds a new pane regardless of unique mode", async () => {

@@ -3,57 +3,10 @@ import { defaultOmuxSettings, OMUX_DATA_VERSION } from "../../src/core/migration
 import { DataStore, NativeWorkspaceMirror } from "../../src/storage";
 import type { StorageAdapter } from "../../src/storage";
 import type { OmuxData, SidebarPreset, WorkspaceItem } from "../../src/base/data";
+import { FakeStorageAdapter as FakeAdapter } from "../support/fakes";
 
 const DIR = "vault/.obsidian/plugins/omux";
 const DATA_PATH = `${DIR}/data.json`;
-
-class FakeAdapter implements StorageAdapter {
-  files = new Map<string, string>();
-  dirs = new Set<string>();
-  writes: Array<{ path: string; data: string }> = [];
-  readCalls: string[] = [];
-  existsCalls: string[] = [];
-  mkdirCalls: string[] = [];
-  failRead?: (path: string, call: number) => Error | null;
-  failWrite?: (path: string, data: string, call: number) => Error | null;
-  failExists?: (path: string, call: number) => Error | null;
-  private readCount = 0;
-  private writeCount = 0;
-  private existsCount = 0;
-
-  async read(path: string): Promise<string> {
-    this.readCalls.push(path);
-    this.readCount += 1;
-    const error = this.failRead?.(path, this.readCount);
-    if (error) throw error;
-    const data = this.files.get(path);
-    if (data === undefined) throw new Error(`ENOENT: ${path}`);
-    return data;
-  }
-
-  async write(path: string, data: string): Promise<void> {
-    this.writeCount += 1;
-    const error = this.failWrite?.(path, data, this.writeCount);
-    if (error) throw error;
-    this.writes.push({ path, data });
-    this.files.set(path, data);
-    const slash = path.lastIndexOf("/");
-    if (slash > 0) this.dirs.add(path.slice(0, slash));
-  }
-
-  async exists(path: string): Promise<boolean> {
-    this.existsCalls.push(path);
-    this.existsCount += 1;
-    const error = this.failExists?.(path, this.existsCount);
-    if (error) throw error;
-    return this.files.has(path) || this.dirs.has(path);
-  }
-
-  async mkdir(path: string): Promise<void> {
-    this.mkdirCalls.push(path);
-    this.dirs.add(path);
-  }
-}
 
 function dataWith(extra: Record<string, unknown>): Record<string, unknown> {
   return { version: OMUX_DATA_VERSION, settings: defaultOmuxSettings(), ...extra };

@@ -7,6 +7,11 @@ updated: 2026-12-30
 Phase 1 output for the test-suite rewrite. Current tree at `e086cf8` (source/tests unchanged
 since `fb06731`). Maps every active test to a target contract/layer and disposition.
 
+**Phase 1 foundation landed:** shared live oracle (`tests/support/live-oracle.mjs`), canonical
+fixture (`generateCanonicalFixture` in `tests/support/fixtures.mjs`), and reusable fake seams
+(`tests/support/fakes.ts`). Core boot/workspace/sidebar flow now calls the oracle after mutations;
+oracle negative controls are in `tests/unit/live-oracle.test.mjs`.
+
 ## Conventions
 
 - **Target contract** — the behavior the rewritten test must protect, independent of the old test
@@ -187,10 +192,9 @@ since `fb06731`). Maps every active test to a target contract/layer and disposit
 
 ## Phase 1 follow-ups
 
-1. Build the shared live consistency oracle and canonical fixture; every live scenario must call it
-   after mutating actions.
-2. Add fake `Host`/`Storage` seams with explicit failure knobs before rewriting pure contracts.
-3. Replace the `consolidate` groups with one contract test/table/property suite each; keep the
+1. Shared live consistency oracle, canonical fixture, and fake seams are landed; use them in every
+   replacement scenario.
+2. Replace the `consolidate` groups with one contract test/table/property suite each; keep the
    existing suite green while doing so.
-4. Retain every `keep` contract; prove critical replacements with red-first/sabotage checks.
-5. Remove `delete`/`visual` items from the blocking suite only after their replacements land.
+3. Retain every `keep` contract; prove critical replacements with red-first/sabotage checks.
+4. Remove `delete`/`visual` items from the blocking suite only after their replacements land.
