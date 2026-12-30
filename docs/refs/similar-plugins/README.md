@@ -6,8 +6,9 @@ updated: 2026-12-30
 
 Source-based comparison reports for workspace, sidebar-preset, and navigation plugins. These are
 reference studies, not dependencies; checkouts are under ignored `ref/<plugin>/` and each report
-records its inspected repo/commit and useful implementation details. For Omux's own design and
-current behavior, see the [research index](../../research/README.md), [architecture](../../architecture/overview.md),
+records its inspected repo/commit, useful implementation details, and a `Testing approach`
+section. For Omux's own design and current behavior, see the
+[research index](../../research/README.md), [architecture](../../architecture/overview.md),
 and [product docs](../../product/).
 
 | Plugin | Report | Overlap and main takeaway |

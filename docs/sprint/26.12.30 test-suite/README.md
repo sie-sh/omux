@@ -115,6 +115,43 @@ that are not part of this block).
 - Bench/strategy harnesses remain research; do not count them as tests or run them in `verify`.
 - Remove `tests/smoke` duplication or replace it with one fixture-based startup scenario.
 
+## Comparable-plugin testing survey
+
+All ten reports under [`docs/refs/similar-plugins/`](../../refs/similar-plugins/README.md) now include a
+`## Testing approach` section. The useful patterns and cautions:
+
+- **Pure logic + identity-preserving fake workspace with injectable failures is the strongest
+  reusable pattern.** Sidebar Layouts models `FakeLeaf`/`FakeParent` identity-preserving parent
+  operations and injects `failInsert`; Sidebar Columns uses mocked fault-injection and ownership
+  rollback cases. This matches the planned unit layer.
+- **Live Obsidian checks are valuable but usually not gated.** Context Workspaces has three
+  macOS-oriented CDP issue scenarios, Window Spaces has six manual CDP integration checks,
+  Sidebar Columns has Windows-only runtime acceptance scripts, and Workspace Navigator has
+  guarded but stale CDP scripts. Use one isolated live harness with explicit guards and
+  diagnostics, and make it the pre-deploy gate rather than accumulating manual scripts.
+- **CI must execute the tests.** Sidebar Layouts runs lint/typecheck/coverage/knip/styles in a
+  single check, and Workspace++ runs a 17-command check with coverage and test-only ratchets;
+  Supercharged, Workspaces Plus, and Window Spaces leave their test suites outside CI. Keep
+  `verify:fast` genuinely blocking and add one live gate.
+- **Regression tests tied to real failures beat broad UI coverage.** Context Workspaces focuses on
+  switch races and cross-device sync; Workspaces Plus ties tests to issues #69 and #135. Keep known
+  Omux bugs as named regression contracts.
+- **Test volume and mocks buy less confidence.** Workspace++ has around 566 cases / 21k test lines,
+  Window Spaces around 363 cases / 11.5k lines, largely jsdom/Obsidian mocks; Sidebar Columns'
+  adapter mock alone is 1,445 lines. Keep fakes at the host/storage seam and use real Obsidian for
+  the last mile.
+- **Coverage and property tools are selective.** Sidebar Layouts uses coverage thresholds and
+  fast-check property tests; Workspace++ uses coverage ratchets. Use property checks on pure
+  trees/planners and coverage only on pure modules; neither is proof by itself.
+- **Real UI behavior needs separate checks.** Sidebar Layouts explicitly leaves panel placement and
+  events to manual Obsidian verification. Keep animation/geometry assertions out of the blocking
+  E2E suite.
+- **Zero-test plugins exist** (Obsidian Tmux, Pane Relief); popularity is not validation.
+
+Implication: keep the target of roughly 60–70 active cases, but borrow the fake-host failure knobs,
+issue-regression discipline, selective property/coverage checks, strict CI gate, guarded live
+harness ideas, and the accompanying warnings about mock drift.
+
 ## Rewrite sequence
 
 1. **Oracle and baseline mapping:** build the shared consistency oracle and canonical fixture;
