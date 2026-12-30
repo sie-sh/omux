@@ -28,3 +28,4 @@ scripts/deploy.sh
 .agent/worktrees/
 .agent/worktrees.json
 # END agent worktrees
+ref/
