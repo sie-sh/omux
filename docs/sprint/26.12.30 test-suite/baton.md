@@ -16,8 +16,8 @@ updated: 2026-12-30
 ## Identity and environment
 
 - Repo: `/home/sisi/src/obsidian/omux` (main checkout; no separate worktree required yet).
-- Branch: `main`; HEAD at baton write: `e9e6384` (`docs: add test contract map`).
-- Active source/tests are unchanged since `fb06731`; commits since then are docs/research only.
+- Branch: `main`; HEAD at baton write: `21e2def` (`test: add shared live oracle and host/storage fake seams`).
+- Production `src/` is unchanged since `fb06731`; test support, test seams, and core E2E wiring changed in `21e2def`.
 - No live services or servers. Live E2E uses isolated temp vault/profile/runtime dirs and must
   never touch the running Obsidian, `~/o/sisi2`, or `~/o/obsidian-vault`.
 - No env files or credentials needed. `scripts/deploy.sh` is local-only; never use deploy/test
@@ -35,38 +35,46 @@ Done:
   stress E2E; bench harnesses are non-gating; `tests/smoke` is legacy/manual.
 - Phase 1 mapping: [contract map](contract-map.md) maps all 144 active cases (93 unit + 51 live)
   to target contracts/layers and dispositions (`keep`/`consolidate`/`delete`/`visual`).
+- Phase 1 foundation landed in `21e2def`: `tests/support/live-oracle.mjs` (shared consistency
+  oracle + `assertLiveConsistency`), `generateCanonicalFixture()` in `tests/support/fixtures.mjs`,
+  and `tests/support/fakes.ts` (`FakeStorageAdapter`/`FakeHost` with failure injection). Core
+  boot/workspace/sidebar flow calls the oracle after mutations; oracle unit negative controls in
+  `tests/unit/live-oracle.test.mjs`.
 
 Not started:
-- Shared live oracle/fakes, pure-layer rewrite, live-layer rewrite, fault/stress split, regression
-  proof, cutover, and legacy test deletion.
+- Pure-layer rewrite, live-layer rewrite, fault/stress split, regression proof, cutover, and
+  legacy test deletion.
 
 Verification status:
-- `bun run verify:fast` was re-run after the contract map slice: 93 unit tests passed, 551 expect
-  calls, all typechecks/build passed. Earlier live verification: core+startup E2E 37 pass, fault
-  E2E 11 pass; stress 3 passed before the final sidedock guard.
-- No source/test code was changed by the current docs-only planning slices.
+- After `21e2def`: `bun run verify:fast` passed 95 unit tests / 560 expect calls; `bun run test:e2e`
+  (run via `OMUX_SKIP_BUILD=1 bun tests/e2e/run.mjs` after fresh build) passed 37 core/startup
+  tests with oracle checks active. Live oracle negative control against a canonical-fixture vault
+  failed as expected: `workspace.live.children[0].children[0]: expected viewType markdown got
+  deliberate-mismatch`. Earlier fault E2E 11 pass and stress 3 pass were before this test-only
+  slice and were not re-run here.
+- Production `src/` unchanged by Phase 1; no deploy needed.
 
 Temporary scaffolding: none. Current `tests/` stays authoritative until replacements are proven.
 
 ## Next action
 
-Continue **Phase 1**: implement the shared live consistency oracle and canonical fixture contract.
-Create `tests/support/live-oracle.mjs` (or extend the harness if cleaner) to collect and assert
-model, active IDs, live tree/order/active classes, focus, open/width, applicable scroll/history,
-`data.json`, native mirror, and error bundle. Wire it into one existing live scenario (boot or
-workspace) and prove the oracle fails on a deliberate state mismatch before applying it across
-scenarios.
+Begin **Phase 2 — pure layer** with deterministic seeded property/invariant coverage. Create
+`tests/unit/property-invariants.test.mjs` (or extend the closest pure test only after proving it)
+with fixed-seed loops for: tree canonicalization/round-trip idempotence, workspace plan
+active/order/close-empty invariants, and sidebar plan normalization/order/pane invariants using
+`generateCanonicalFixture()` and the pure `src/core`/`src/domain` APIs. Keep all existing tests
+green; add one deliberate-sabotage check proving an invariant fails when broken, then commit and
+update this baton.
 
-Verify this slice: `bun run verify:fast` stays green; `bun run test:e2e` passes; the deliberate
-mismatch produces the expected assertion; `git diff --check` and doc checks pass. Keep the old
-suite intact; commit code/tests with the baton/plan update.
+Verify this slice: `bun run verify:fast` stays green; `git diff --check` and doc checks pass. Do
+not delete existing tests or change production `src/` in this slice.
 
 ## Checklist
 
 - [x] Research, comparable-plugin survey, testing guide, plan, and decisions.
 - [x] **Phase 1 — map and foundation:** contract map for all active tests.
-- [ ] **Phase 1 — oracle/fakes:** shared live consistency oracle/canonical fixture.
-- [ ] **Phase 1 — seams:** fake `Host`/`Storage` boundaries with explicit failure injection.
+- [x] **Phase 1 — oracle/fakes:** shared live consistency oracle/canonical fixture.
+- [x] **Phase 1 — seams:** fake `Host`/`Storage` boundaries with explicit failure injection.
 - [ ] **Phase 2 — pure layer:** consolidate migration/planner/storage/coordinator/picker tests.
 - [ ] **Phase 2 — property/invariants:** seeded deterministic loops for pure trees/planners/migration.
 - [ ] **Phase 3 — live layer:** rewrite core/startup scenarios around the shared oracle.
@@ -154,3 +162,11 @@ Checks: docs link/format checks; no code/test changes.
 to target contracts/dispositions and documented duplicate/visual/delete targets.
 Checks: every active test name verified present; links/frontmatter/diff checks; `bun run verify:fast`
 93 pass, 551 expect calls. Unverified: live E2E not re-run (docs-only slice).
+
+2026-12-30 `21e2def` — Landed shared live oracle (`tests/support/live-oracle.mjs`), canonical
+fixture helper, `FakeStorageAdapter`/`FakeHost` seams, core oracle wiring, and oracle negative
+controls; migrated storage/sidebar-controller unit tests to shared seams.
+Checks: `bun run verify:fast` 95 pass / 560 expect calls; `OMUX_SKIP_BUILD=1 bun tests/e2e/run.mjs`
+37 pass; live negative control produced expected `workspace.live... expected viewType markdown got
+deliberate-mismatch`; links/diff checks clean. Unverified: fault E2E not re-run (test-support changes
+only); production `src/` untouched.
