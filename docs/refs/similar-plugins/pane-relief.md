@@ -38,6 +38,14 @@ updated: 2026-12-30
 ## Size breakdown
 - Approx 1.5k TypeScript lines across 8 files: `Navigator.ts` 438, `History.ts` 325, `pane-relief.ts` 246, `maximizing.ts` 200, `focus-lock.ts` 130, `sliding.ts` 117, `commands.ts` 48.
 - `styles.scss` 354 lines, README 123 lines, no tests, no vendored/generated source; complexity is concentrated in `Navigator.ts` and `History.ts`.
+## Testing approach
+- **Finding: no tests exist.** The repository has no test files, no test config, no test script, and no test dependencies; only build and type-checking config are present.
+- **Scripts and tooling:** `package.json` defines only `dev` and `build`, both running `node ophidian.config.mjs dev|production` (`ref/pane-relief/package.json:4-7`). devDependencies are build-only: `@ophidian/build`, `@ophidian/core`, `monkey-around`, `obsidian` — no runner or assertion library (`ref/pane-relief/package.json:10-15`). `ophidian.config.mjs` wires `src/pane-relief.ts` through `Builder(...).withSass().withInstall().build()` with no test step (`ref/pane-relief/ophidian.config.mjs:1-6`). `tsconfig.json` has `noEmit: true`, `noImplicitAny: true`, and includes only `src/*.ts`/`src/*.tsx`; no `tsc`/lint script is exposed (`ref/pane-relief/tsconfig.json:1-27`).
+- **CI:** the sole workflow, `.github/workflows/publish.yml`, triggers only on tag pushes and runs `ophidian-lib/build@v1` to build and publish a release; there is no test, lint, or typecheck job (`ref/pane-relief/.github/workflows/publish.yml:1-16`).
+- **Layout / counts:** `git ls-files` lists 19 files, none matching test/spec configs or test names. `src/` contains 8 implementation files (7 TypeScript modules plus `styles.scss`) and 0 test cases. No vitest/jest/mocha/playwright config or test dependencies exist. History search shows no test files were ever committed (the only `*spec*` match was a vendored `.yarn` cache zip).
+- **What is tested:** nothing automated. Correctness relies on manual Obsidian desktop checks, which is significant because the riskiest logic — per-tab history save/restore, native `history-change` sync, focus-lock monkey-patching, and async navigation (`History.ts`, `focus-lock.ts`, `Navigator.ts`) — is pure state reconciliation that would benefit from unit tests [INFERENCE]. `README.md` has no development or testing section, only user feature/styling docs.
+- **Comparison note for Omux:** Pane Relief demonstrates that an Obsidian plugin can ship with zero tests and no CI gate, so its reliability practices (e.g. history migration, defensive native interop) are worth borrowing, but there is no test suite to reuse as a model.
+
 ## Omux comparison
 - Scope: Pane Relief augments native tabs/windows; Omux saves/switches workspace and sidebar presets.
 - Persistence: Pane Relief piggybacks native workspace serialization per leaf; Omux owns workspace/preset data and explicit switch lifecycle.

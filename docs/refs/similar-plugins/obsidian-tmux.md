@@ -55,6 +55,13 @@ updated: 2026-12-30
 - `loadCursorPosition` remains registered if no MarkdownView opens (except when cleanup removes it) (`ref/obsidian-tmux/src/Session.ts:110-125,146`); `onunload` only contains a TODO to remove listeners (`ref/obsidian-tmux/src/main.ts:121-122`); empty rename is accepted (`ref/obsidian-tmux/src/ChangeNameModal.ts:15-36`).
 - Cursor fields are assigned only during cleanup (`ref/obsidian-tmux/src/Session.ts:95-96,98-108`), so a load-before-cleanup would pass undefined [INFERENCE]; the `file-open` listener is registered after `await changeLayout`, so an immediate file-open can be missed [INFERENCE] (`ref/obsidian-tmux/src/Session.ts:132-136`).
 
+## Testing approach
+- No automated tests: the repository has no test files, test directories, or test config (`find` over `ref/obsidian-tmux` excluding `.git`/`node_modules` found no `*test*`, `*spec*`, `jest`, `vitest`, `playwright`, `cypress`, or `.github/` paths); `package.json:5-9` defines only `dev`, `build`, and `version` scripts, with no `test` script and no test runner or assertion dependency in `devDependencies` (`ref/obsidian-tmux/package.json:14-23`).
+- No CI workflow: there is no `.github/` directory in the checkout (only `.editorconfig`, `.eslintignore`, `.eslintrc`, `.npmrc`, `esbuild.config.mjs`, `manifest.json`, `package.json`, `package-lock.json`, `tsconfig.json`, `version-bump.mjs`, `versions.json`, docs/styles/source files).
+- Only static verification: `npm run build` runs `tsc -noEmit -skipLibCheck` then `node esbuild.config.mjs production` (`ref/obsidian-tmux/package.json:7`), so type-checking occurs as part of production bundling; `.eslintrc` exists (`ref/obsidian-tmux/.eslintrc`) but no lint script is defined in `package.json`.
+- Approximate test counts: 0 test files, 0 test cases. No unit, integration, E2E, golden, snapshot, or fixture-based tests exist; README has no testing instructions (`ref/obsidian-tmux/README.md:1-9`).
+- Notable gap for Omux comparison: all session switching, layout snapshot/restore, cursor restoration, and status-bar behavior are unverified by automated tests; the repo is a WIP (`ref/obsidian-tmux/README.md:9`) and relies entirely on manual in-Obsidian use.
+
 ## Omux comparison
 - Switching model: Obsidian Tmux replays a full layout with `changeLayout`; Omux reconciles live leaves in place.
 - Animation: no suppression in Obsidian Tmux; Omux's switch is animation-free.
