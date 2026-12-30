@@ -8,15 +8,15 @@ updated: 2026-12-30
 
 1. This file — current state and next action.
 2. [Plan/spec](README.md) — scope, target suite, rewrite sequence, acceptance.
-3. [Testing guide](../../architecture/testing.md) — how to write/review tests in Omux.
-4. [Testing philosophy](../../research/testing-philosophy.md) — portable thesis.
-5. [Development and testing](../../architecture/development.md) — commands and current layout.
-6. [AGENTS.md](../../../AGENTS.md) — repo conventions and verification environment.
+3. [Contract map](contract-map.md) — all current cases mapped to target contracts/dispositions.
+4. [Testing guide](../../architecture/testing.md) — how to write/review tests in Omux.
+5. [Testing philosophy](../../research/testing-philosophy.md) — portable thesis.
+6. [Development and testing](../../architecture/development.md) — commands and current layout.
 
 ## Identity and environment
 
 - Repo: `/home/sisi/src/obsidian/omux` (main checkout; no separate worktree required yet).
-- Branch: `main`; HEAD at baton write: `8381a4d` (`docs: lock test suite rewrite decisions`).
+- Branch: `main`; HEAD at baton write: `e9e6384` (`docs: add test contract map`).
 - Active source/tests are unchanged since `fb06731`; commits since then are docs/research only.
 - No live services or servers. Live E2E uses isolated temp vault/profile/runtime dirs and must
   never touch the running Obsidian, `~/o/sisi2`, or `~/o/obsidian-vault`.
@@ -33,35 +33,38 @@ Done:
   (`docs/refs/similar-plugins/`), and clone/analysis of ten reference repos under ignored `ref/`.
 - Baseline counts recorded in the plan: 93 unit cases; 37 core+startup E2E, 11 fault E2E, 3
   stress E2E; bench harnesses are non-gating; `tests/smoke` is legacy/manual.
+- Phase 1 mapping: [contract map](contract-map.md) maps all 144 active cases (93 unit + 51 live)
+  to target contracts/layers and dispositions (`keep`/`consolidate`/`delete`/`visual`).
 
 Not started:
-- Contract map, shared live oracle/fakes, pure-layer rewrite, live-layer rewrite, fault/stress
-  split, regression proof, cutover, and legacy test deletion.
+- Shared live oracle/fakes, pure-layer rewrite, live-layer rewrite, fault/stress split, regression
+  proof, cutover, and legacy test deletion.
 
 Verification status:
-- Last code verification was after `fb06731`: `bun run verify:fast` passed 93 unit tests; core
-  E2E passed 37; fault E2E passed 11. Stress passed 3 on the code before the final sidedock guard
-  (docs-only commits followed). Re-run before relying on it after this baton.
+- `bun run verify:fast` was re-run after the contract map slice: 93 unit tests passed, 551 expect
+  calls, all typechecks/build passed. Earlier live verification: core+startup E2E 37 pass, fault
+  E2E 11 pass; stress 3 passed before the final sidedock guard.
 - No source/test code was changed by the current docs-only planning slices.
 
 Temporary scaffolding: none. Current `tests/` stays authoritative until replacements are proven.
 
 ## Next action
 
-Start **Phase 1**. Create `docs/sprint/26.12.30 test-suite/contract-map.md` mapping every active
-current test to its target contract/layer and disposition (`keep`, `consolidate`, `delete`,
-`visual`): start from `tests/unit/*.test.ts` (93 cases) and
-`tests/e2e/suites/{core,startup,faults,stress}.mjs` (51 E2E cases). Identify duplicates, UI-only
-assertions, and pure coverage that belongs in unit tests.
+Continue **Phase 1**: implement the shared live consistency oracle and canonical fixture contract.
+Create `tests/support/live-oracle.mjs` (or extend the harness if cleaner) to collect and assert
+model, active IDs, live tree/order/active classes, focus, open/width, applicable scroll/history,
+`data.json`, native mirror, and error bundle. Wire it into one existing live scenario (boot or
+workspace) and prove the oracle fails on a deliberate state mismatch before applying it across
+scenarios.
 
-Verify this slice: the map covers all current active cases; `bun run verify:fast` stays green;
-`git diff --check` and doc link/frontmatter checks pass; commit the map with the baton update.
-Do not edit or delete tests in this slice.
+Verify this slice: `bun run verify:fast` stays green; `bun run test:e2e` passes; the deliberate
+mismatch produces the expected assertion; `git diff --check` and doc checks pass. Keep the old
+suite intact; commit code/tests with the baton/plan update.
 
 ## Checklist
 
 - [x] Research, comparable-plugin survey, testing guide, plan, and decisions.
-- [ ] **Phase 1 — map and foundation:** contract map for all active tests.
+- [x] **Phase 1 — map and foundation:** contract map for all active tests.
 - [ ] **Phase 1 — oracle/fakes:** shared live consistency oracle/canonical fixture.
 - [ ] **Phase 1 — seams:** fake `Host`/`Storage` boundaries with explicit failure injection.
 - [ ] **Phase 2 — pure layer:** consolidate migration/planner/storage/coordinator/picker tests.
@@ -146,3 +149,8 @@ AGENTS and research index. Checks: links/frontmatter/table checks; docs-only.
 
 2026-12-30 `8381a4d` — Locked rewrite decisions and linked this baton from the plan.
 Checks: docs link/format checks; no code/test changes.
+
+2026-12-30 `e9e6384` — Added `contract-map.md` mapping 144/144 active cases (93 unit + 51 live)
+to target contracts/dispositions and documented duplicate/visual/delete targets.
+Checks: every active test name verified present; links/frontmatter/diff checks; `bun run verify:fast`
+93 pass, 551 expect calls. Unverified: live E2E not re-run (docs-only slice).
