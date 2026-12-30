@@ -16,6 +16,10 @@ Each apply reuses or reconciles the live sidebar, verifies represented leaves, v
 
 Presets can leave the left sidebar empty and keep everything in the right sidebar.
 
+Desktop sidebar presets cover only the main window's left/right docks (`leftSplit`/`rightSplit`).
+A pane moved into an Obsidian popout window is not captured in the preset; applying that preset
+may create a dock copy while the popout copy remains.
+
 ## Commands (`omux:preset:*`, `omux:sidebar`, `omux:presets`, `omux:panes`)
 
 - `Open Sidebar…` (`Alt+Ctrl+Y`) — fuzzy picker; type a new name to create and activate a new blank preset. While open: `Alt+E` cycles tree/alphabetical/recent sorting, `Alt+Up/Down` reorders the selected preset, `Ctrl+R` renames it, `Ctrl+Backspace` (or the row X button on hover) deletes it. All picker keybinds are configurable in Settings.

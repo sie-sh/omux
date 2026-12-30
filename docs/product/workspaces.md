@@ -30,3 +30,12 @@ A workspace switch is applied to the live main-area leaves and verified before i
 The status bar shows the current workspace; clicking it opens a menu anchored above it with `Open Workspace…`, workspace entries, and `New Space`. Right-click an entry for a submenu on its left with Rename and Delete.
 
 - Moving the last tab out of a workspace closes that workspace and activates the target workspace while **Close workspace when all tabs are closed** is enabled, whether using the move-tab command or a picker cross-workspace tab reorder. Moving the current tab uses the most recent main-area leaf.
+
+## Popout windows
+
+Workspaces cover only the main window's main-area tree (`rootSplit`). Obsidian popout/new-window
+leaves are not captured, restored, or closed; a tab moved into a popout leaves the saved main
+workspace. With **Close workspace when all tabs are closed** enabled, moving every main tab into a
+popout can cause the active workspace to close. Switching workspaces activates the target main
+leaf. See the [popout scope audit](<../sprint/26.12.30 popout-audit/README.md>) for the known
+exposure points.
