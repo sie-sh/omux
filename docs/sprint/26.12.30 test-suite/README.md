@@ -202,7 +202,12 @@ harness ideas, and the accompanying warnings about mock drift.
   planner sabotage also failed as expected before restore.
 - Gates: `bun run verify:fast` (57 unit tests / 42,904 expects, build, source/test/config
   typechecks) and `bun run test:e2e` (build + 8 core/startup + 5 fault tests on canonical fixture).
-  `bun run test:e2e:stress` is non-blocking.
+  `bun run test:e2e:stress` is non-blocking (3 scenarios passed on final check).
+- Deviations recorded: core/startup scenarios remain one ordered stateful flow and fail fast;
+  the fault suite independently resets and reports all five failure/focus/concurrency/reset
+  scenarios (plan originally said 1–3 live failure paths). Visual animation/geometry checks were
+  removed from blocking E2E without a separate tracked visual suite (covered by benchmarks/manual
+  QA). `storage.test.ts` keeps 32 focused failure-class cases rather than being merged further.
 
 ## Decisions
 

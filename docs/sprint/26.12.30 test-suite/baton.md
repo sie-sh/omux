@@ -16,8 +16,8 @@ updated: 2026-12-30
 ## Identity and environment
 
 - Repo: `/home/sisi/src/obsidian/omux` (main checkout; no separate worktree required yet).
-- Branch: `main`; HEAD at baton write: `f6db0cb` (`test: consolidate pure contracts into minimal unit suite`).
-- Production `src/` is unchanged since `fb06731`; test support, test seams, core E2E wiring, seeded invariants, and pure test consolidation landed in `21e2def`..`f6db0cb`.
+- Branch: `main`; HEAD at baton write: `84966de` (`test: verify oracle consistency after quiet startup reload`).
+- Production `src/` is unchanged since `fb06731`; the test rewrite landed in `21e2def`..`84966de` (docs-only final baton commit follows).
 - No live services or servers. Live E2E uses isolated temp vault/profile/runtime dirs and must
   never touch the running Obsidian, `~/o/sisi2`, or `~/o/obsidian-vault`.
 - No env files or credentials needed. `scripts/deploy.sh` is local-only; never use deploy/test
@@ -43,33 +43,31 @@ Done:
 - Phase 2 pure layer landed: 12 contract files / 57 unit tests (down from 93 across 17 files),
   including deterministic seeded property/invariant coverage in `tests/unit/property-invariants.test.mjs`.
   Model/planner/picker/settings/diagnostics/state assertions preserved with `runCases` grouped subcases.
+- Phase 3–5 landed: core live suite is 7 oracle-backed scenarios; startup is 1 combined recovery
+  lifecycle; faults are 5 live failure/focus/concurrency/reset scenarios with oracle-checked resets;
+  stress remains 3 non-blocking scenarios; smoke scripts deleted; canonical fixture used by default
+  live runners; regression/proof matrix added; docs/gates cut over.
+- Final active blocking suite: 57 unit + 13 live = 70 tests. `test:e2e:stress` non-blocking.
 
-Not started:
-- Live-layer rewrite, fault/stress split, regression proof, cutover, and legacy test deletion.
+Not started/blocked:
+- None. Known deviations recorded in the plan outcome and below.
 
 Verification status:
-- After `f6db0cb`: `bun run verify:fast` passed 57 unit tests / 42,904 expect calls across 12 files
-  (all typechecks/build pass). Property sabotage negative control (planner active mutation) failed
-  as expected; restored before commit. E2E after `21e2def`: 37 core/startup pass with oracle
-  checks active; live oracle negative control failed as expected. Fault E2E 11 pass and stress 3
-  pass were before these test-only slices and were not re-run here.
-- Production `src/` unchanged by Phase 1; no deploy needed.
+- Final verification after `84966de`: `bun run verify:fast` passed 57 unit tests / 42,904 expect
+  calls across 12 files; `bun run test:e2e` passed 8 core/startup + 5 fault tests on canonical
+  fixture; `OMUX_SKIP_BUILD=1 bun tests/e2e/run-stress.mjs` passed 3 non-blocking stress scenarios;
+  all 46 docs have `updated: 2026-12-30` frontmatter; link/diff checks clean.
+- Production `src/` unchanged by this test rewrite; no deploy needed.
 
 Temporary scaffolding: none. Current `tests/` stays authoritative until replacements are proven.
 
 ## Next action
 
-Begin **Phase 3 — live layer rewrite**. Target ~9–10 blocking live scenarios (12–13 including
-non-blocking stress) replacing the 34-case core suite plus 3 startup cases:
-- preserve oracle-backed startup/recovery, workspace flow (incl. close-empty setting), sidebar
-  flow (create/add/switch/delete), pane-state/history, picker/pane-action smoke, HUD/navigation,
-  settings/status/native mirror smoke, sidebar failure rollback, and reset;
-- move exact visual/animation/polish cases (picker icon centering, HUD motion/geometry/loading
-  exit) out of the blocking suite into an optional visual suite or remove after replacement;
-- keep tests green and prove oracle coverage on every mutating scenario.
-
-Verify: `bun run verify:fast` and `bun run test:e2e` pass; `git diff --check`/docs checks clean;
-commit each slice and update this baton.
+Rewrite complete. Future work: add or update a named test from
+[Testing guide](../../architecture/testing.md), record regression proof in
+[regression matrix](regression-matrix.md), then run `bun run verify:fast` and (before deploy)
+`bun run test:e2e`; stress remains optional `bun run test:e2e:stress`. Keep the oracle/intention
+docs current if new live behaviors are added.
 
 ## Checklist
 
@@ -79,13 +77,14 @@ commit each slice and update this baton.
 - [x] **Phase 1 — seams:** fake `Host`/`Storage` boundaries with explicit failure injection.
 - [x] **Phase 2 — pure layer:** consolidate migration/planner/storage/coordinator/picker tests.
 - [x] **Phase 2 — property/invariants:** seeded deterministic loops for pure trees/planners/migration.
-- [ ] **Phase 3 — live layer:** rewrite core/startup scenarios around the shared oracle.
-- [ ] **Phase 3 — UI/visual split:** keep animation/geometry/polish out of blocking E2E.
-- [ ] **Phase 3 — failure reporting:** independent scenarios, all failures reported, diagnostics kept.
-- [ ] **Phase 4 — faults/stress:** pure fault contracts in unit; 1–3 live failure paths; stress
-      non-blocking; replace/remove `tests/smoke`.
-- [ ] **Phase 5 — proof:** historical bug regression matrix and negative controls/sabotage.
-- [ ] **Phase 5 — cutover:** update commands/docs; delete only proven-redundant old tests.
+- [x] **Phase 3 — live layer:** rewrite core/startup scenarios around the shared oracle.
+- [x] **Phase 3 — UI/visual split:** keep animation/geometry/polish out of blocking E2E.
+- [x] **Phase 3 — failure reporting:** independent fault scenarios report all failures; ordered
+      core/startup flow is fail-fast with diagnostics preserved.
+- [x] **Phase 4 — faults/stress:** pure fault contracts in unit; 5 live failure/focus/concurrency/
+      reset paths; stress non-blocking; `tests/smoke` removed.
+- [x] **Phase 5 — proof:** historical bug regression matrix and negative controls/sabotage.
+- [x] **Phase 5 — cutover:** commands/docs updated; obsolete tests removed.
 
 ## Guardrails and invariants
 
@@ -102,6 +101,10 @@ commit each slice and update this baton.
   of fixed sleeps, cleanup in `finally`; flake entries require evidence and cannot end at “flaky”.
 - `test:e2e` self-builds `main.js`; never run against stale output. Validate both model and visible
   DOM/state.
+- Final deviations to keep in mind: core/startup scenarios are an ordered stateful flow (fail-fast);
+  fault scenarios reset independently and report all five results. `storage.test.ts` retains 32
+  focused failure-class cases. Visual animation/geometry checks live outside the blocking suite
+  (bench/manual).
 - Do not add `fast-check` or another dependency in the initial rewrite; no global coverage ratchet;
   no new WDIO/Docker/Nix/CI infrastructure unless the plan is revised.
 - Deferred/do-not-build: animation/geometry assertions in blocking tests; benchmark harnesses in
@@ -182,3 +185,14 @@ Checks: `bun test tests/unit/property-invariants.test.mjs` 3 pass / 42,344 expec
 settings/diagnostics/state), preserving all assertions through `tests/support/cases.ts`.
 Checks: `bun run verify:fast` 57 pass / 42,904 expect calls / 12 files. E2E unchanged since
 `21e2def`; not re-run this slice (unit-only).
+
+2026-12-30 `060089f` — Rewrote core live suite to 7 oracle-backed scenarios, combined startup
+recovery into one lifecycle, kept 5 live fault/reset scenarios (removed pure duplicates + dead
+code), used canonical fixture, removed `tests/smoke`, wired `test:e2e` to run core+startup+faults,
+and added regression matrix/docs updates.
+Checks: `verify:fast` 57 pass / 42,904 expects; `test:e2e` 8 core/startup + 5 fault pass;
+`OMUX_SKIP_BUILD=1 bun tests/e2e/run-stress.mjs` 3 pass; docs frontmatter 46/46; diff checks clean.
+
+2026-12-30 `84966de` — Added live oracle check after quiet startup reload.
+Checks: `OMUX_SKIP_BUILD=1 bun run test:e2e` passed 8 + 5 tests on canonical fixture; final
+`verify:fast` pass. No production source changes.
