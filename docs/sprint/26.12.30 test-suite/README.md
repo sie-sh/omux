@@ -1,0 +1,168 @@
+---
+updated: 2026-12-30
+---
+
+# Test suite rewrite sprint
+
+**Status:** planned. Baseline inspected at `main @ 1ca8c52` (clean before this doc). This is a
+working plan and evidence record while the rewrite is in progress; current product behavior and
+architecture stay authoritative in `docs/product/` and `docs/architecture/`.
+
+## Thesis
+
+Rewrite the test suite around **state invariants and one shared consistency oracle**, not around
+implementation branches or individual UI details. The goal is the smallest suite that reliably
+catches regressions in Omux's riskiest behavior: workspace/sidebar switching, persistence,
+rollback, focus, and Obsidian DOM/private-API integration.
+
+The current suite is useful but oversized by surface area: 144 active cases, several duplicated
+between unit and E2E, many long inline browser scripts, and UI polish assertions mixed into the
+blocking E2E path. Pure contracts belong in fast unit tests; live E2E should prove only what real
+Obsidian is needed for.
+
+## Baseline
+
+| Area | Current | Role / issue |
+| --- | --- | --- |
+| Unit | 93 cases, 17 files, 2,488 lines | Fast pure coverage; `storage.test.ts` is 32 cases / 922 lines |
+| E2E core + startup | 37 (34 + 3), ~2.0k lines | Real Obsidian flows; one `core.mjs` file and fail-fast runner |
+| E2E faults | 11, 1,518 lines | Injected failures and races; overlaps unit failure contracts |
+| E2E stress | 3, 734 lines | Repeated switch/coalescing/recovery; separate manual runner |
+| Support / harness | ~1.4k lines | Fixture, headless launcher, diagnostics, eval helpers |
+| Bench harnesses | 10,020 lines | Research/strategy tooling; not pass/fail tests |
+| Smoke | 2 scripts, 237 lines | Legacy manual migration check; not wired into a package script |
+| `old/` | reference only | Excluded from active runs and gates |
+
+Current commands: `verify:fast` (build, source/test/config typechecks, unit tests),
+`test:e2e` (core + startup), `test:e2e:stress`, and manual `run-faults.mjs`.
+No single default command runs every consistency-critical E2E scenario.
+
+## Problems to remove
+
+- **Broad, shallow tests:** E2E cases check exact animation timing, icon alignment, offscreen HUD
+  width, and settings ordering alongside core state correctness. Keep visual polish in a small
+  optional visual check or only as a regression for a real bug.
+- **Duplication:** `__proto__` safety, storage/backup failures, and mirror failures are covered in
+  both unit and fault E2E. Keep pure failure contracts in unit; keep only live rollback/compensation
+  paths in E2E.
+- **Repetitive storage cases:** many adapter branch/call-order tests can be table-driven or grouped
+  by failure class without losing coverage.
+- **Brittle waits and fail-fast:** long inline eval scripts use many short sleeps, and one core E2E
+  failure skips remaining cases. Replace sleeps with state predicates and collect scenario
+  failures independently.
+- **Metadata noise:** benchmark harnesses are counted alongside tests in line totals but are not
+  part of the verification gate.
+
+## Target suite
+
+### 1. Static checks
+
+Keep typechecks for source, tests, and build config; build must run before live E2E. No new
+framework or test runner dependency unless clearly earning its keep.
+
+### 2. Pure contract suite (`tests/unit/`)
+
+Target roughly 40–60 high-signal cases, organized by contract rather than source file:
+
+- **Migration/canonicalization:** old-to-current fixtures, round-trip invariants, missing/corrupt
+  shapes, prototype-safe keys.
+- **Workspace/sidebar planners:** table-driven commands plus small seeded property/invariant loops
+  for active/recency/order/close-empty/tab-move/empty-tree rules.
+- **Storage:** one contract per class — load/migration/corrupt, backup/collision/failure,
+  save/recovery/order, native-mirror read/write/fallback/failure. Failure paths stay; repeated
+  branch setup collapses.
+- **Coordinator/state machine:** snapshot → apply/verify → save → mirror → commit with failure
+  injected at every phase; rollback, serialization, queue recovery, and live-restore callbacks.
+- **Picker/settings/controls:** table-driven mode, action availability, keybind, and symbol
+  mapping; one test per rule.
+- **Infrastructure:** transitions guard restoration, logging/error capture, bounded diagnostics.
+
+Introduce a small fake host boundary (capture/apply/verify/restore) for coordinator tests so fault
+injection does not depend on monkeypatching private Obsidian methods.
+
+### 3. Live Obsidian contract suite (`tests/e2e/`)
+
+Target roughly 10–15 independent scenarios, reusing one isolated harness and one consistency
+oracle. Each scenario resets the fixture, runs a small user flow, and calls the oracle after every
+mutating action:
+
+1. Startup: clean load, migration, corrupt-data backup/regenerate, quiet reload.
+2. Workspace: create/switch/rename/delete plus tab moves/close-empty on mixed layouts.
+3. Workspace cycle/coalescing: next/previous across complex spaces, repeated queued triggers.
+4. Sidebar: create/add/switch/delete, duplicate panes, reuse, mount/scroll/history preservation.
+5. Sidebar open/width/focus: collapsed/open docks and main-note focus preservation.
+6. Sidebar partial failure: one unavailable pane skips/reports; target remains consistent.
+7. Workspace/sidebar injected failure: live restore, HUD retraction, error Notice, saved target
+   unchanged.
+8. Persistence/mirror boundary: save and native mirror behavior after a successful apply.
+9. Picker/actions smoke: open, mode switch, representative action dispatch and close.
+10. HUD/status/settings smoke: planned target, minimal status bar, one settings round-trip.
+11. Mobile smoke only if mobile behavior remains in scope.
+
+The oracle checks at least: canonical document state, active IDs, live tree/order/types/current
+tab, active leaf and visible DOM classes, focus, sidebar open/width, expected scroll/history,
+persisted `data.json`, native mirror, and zero unexpected error-bundle entries or leaked nodes.
+
+Run scenarios independently and report all failures; keep diagnostics/error bundle/DOM snapshot on
+failure. No arbitrary sleeps: wait on explicit state predicates (frame waits only in visual tests
+that are not part of this block).
+
+### 4. Non-blocking tooling
+
+- Stress scenario(s) remain useful; move them to a manual/nightly stress command rather than a
+  per-change gate. Keep one representative repeated-switch + coalesced-trigger + failure-recovery
+  scenario.
+- Bench/strategy harnesses remain research; do not count them as tests or run them in `verify`.
+- Remove `tests/smoke` duplication or replace it with one fixture-based startup scenario.
+
+## Rewrite sequence
+
+1. **Oracle and baseline mapping:** build the shared consistency oracle and canonical fixture;
+   map every existing case to a contract, noting duplicates and UI-only assertions. Keep the
+   current suite green during this step.
+2. **Pure-layer rewrite:** add fake host/storage boundaries, consolidate storage/picker/state
+   tests, retain every distinct failure class, add invariant/property checks for planners.
+3. **Live-layer rewrite:** replace monolithic `core.mjs` scenarios with the small contract suite
+   above; centralize harness helpers and result collection; remove brittle visual assertions from
+   the blocking path.
+4. **Fault/stress decision:** keep pure fault contracts in unit; keep only 1–3 live failure
+   scenarios. Move stress to the non-blocking command.
+5. **Proof and cutover:** run the rewritten suite against known historical bug classes
+   (sidebar mismatch, focus stealing, failed-switch rollback, persistence failure, duplicate-pane
+   scroll). Negative-control critical oracle assertions (sabotage subject and record actual vs
+   expected). Delete obsolete tests only after the replacement proves it fails for the same reason.
+
+## Acceptance
+
+- One consistent oracle is used by every live scenario; no scenario relies on `getLayout()` or
+  “did not throw” alone.
+- Every pure contract has one obvious home; duplicated unit/E2E failure coverage is removed or
+  justified.
+- Known historical regressions are covered and proven able to fail.
+- `verify:fast` stays fast and deterministic; the live consistency gate runs with one clear
+  command before deploy/release, with no arbitrary sleeps in state tests.
+- Visual animation/geometry polish and benchmark strategy research are outside the blocking
+  suite.
+- Active test count is materially smaller (target roughly 60–70 cases), while failure and rollback
+  coverage stays intact.
+
+## Open decisions
+
+- Whether to add `fast-check` as a dev dependency for property tests, or start with small seeded
+  loops and no dependency.
+- Whether live E2E should run on every change or be the pre-deploy/release gate alongside
+  `verify:fast`.
+- Whether to keep `tests/smoke/` at all; recommend one fixture-based startup case instead.
+- Whether bench harnesses stay under `tests/bench/` (ignored by gates) or move to a top-level
+  `bench/` directory.
+- Whether mobile interaction coverage belongs in the blocking live suite or a separate optional
+  run.
+
+## References
+
+- [Research index](../../research/README.md)
+- [Vim Motions devops reference](../../research/vim-motions-devops.md)
+- [Workspace switch strategies](../../research/workspace-switch-strategies.md)
+- [Sidebar switch strategies](../../research/sidebar-switch-strategies.md)
+- [Development and testing](../../architecture/development.md)
+- [Rewrite testing record](../refactor2/rewrite/testing.md)
