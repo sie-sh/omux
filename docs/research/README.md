@@ -25,7 +25,7 @@ product behavior lives under [`docs/product/`](../product/); module architecture
 
 ## Comparable plugin source studies
 
-The reports under [`docs/refs/similar-plugins/`](../refs/similar-plugins/README.md) compare ten
+The reports under [`docs/research/similar-plugins/`](similar-plugins/README.md) compare ten
 workspace, sidebar, and navigation plugins. Their checkouts live outside the repo under ignored
 `ref/` and are not required to build Omux.
 
@@ -39,7 +39,7 @@ workspace, sidebar, and navigation plugins. Their checkouts live outside the rep
 
 ## Research capture rules
 
-- Land findings in `docs/research/` (or `docs/refs/similar-plugins/` for comparable plugin source
+- Land findings in `docs/research/` (or `docs/research/similar-plugins/` for comparable plugin source
   reports) before a research task is complete. Do not leave conclusions only in chat, subagent
   transcripts, or ignored `artifacts/` files.
 - Record the question, sources/versions, fixture/method commands (or harness link), evidence with

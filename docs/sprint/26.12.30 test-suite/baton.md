@@ -30,7 +30,7 @@ updated: 2026-12-30
 Done:
 - Research/planning: [sprint plan](README.md), [testing guide](../../architecture/testing.md),
   [testing philosophy](../../research/testing-philosophy.md), comparable-plugin testing survey
-  (`docs/refs/similar-plugins/`), and clone/analysis of ten reference repos under ignored `ref/`.
+  (`docs/research/similar-plugins/`), and clone/analysis of ten reference repos under ignored `ref/`.
 - Baseline counts recorded in the plan: 93 unit cases; 37 core+startup E2E, 11 fault E2E, 3
   stress E2E; bench harnesses are non-gating; legacy `tests/smoke` was removed during cutover.
 - Phase 1 mapping: [contract map](contract-map.md) maps all 144 active cases (93 unit + 51 live)

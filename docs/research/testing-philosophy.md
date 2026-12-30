@@ -91,5 +91,5 @@ make failure visible on demand: a test that cannot fail for the intended reason 
   Faults?”; Claessen & Hughes, QuickCheck; Luo et al., “An Empirical Analysis of Flaky Tests”;
   Yoo & Harman, regression-testing survey; Van Deursen et al., “Refactoring Test Code”; Rafique &
   Mišić, TDD meta-analysis.
-- **Reference survey:** [Comparable plugin studies](../refs/similar-plugins/README.md) and
+- **Reference survey:** [Comparable plugin studies](similar-plugins/README.md) and
   [Vim Motions devops reference](vim-motions-devops.md).

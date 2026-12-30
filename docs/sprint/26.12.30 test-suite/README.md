@@ -122,7 +122,7 @@ that are not part of this block).
 
 ## Comparable-plugin testing survey
 
-All ten reports under [`docs/refs/similar-plugins/`](../../refs/similar-plugins/README.md) now include a
+All ten reports under [`docs/research/similar-plugins/`](../../research/similar-plugins/README.md) now include a
 `## Testing approach` section. The useful patterns and cautions:
 
 - **Pure logic + identity-preserving fake workspace with injectable failures is the strongest

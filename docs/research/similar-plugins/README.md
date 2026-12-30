@@ -8,7 +8,7 @@ Source-based comparison reports for workspace, sidebar-preset, and navigation pl
 reference studies, not dependencies; checkouts are under ignored `ref/<plugin>/` and each report
 records its inspected repo/commit, useful implementation details, and a `Testing approach`
 section. For Omux's own design and current behavior, see the
-[research index](../../research/README.md), [architecture](../../architecture/overview.md),
+[research index](../README.md), [architecture](../../architecture/overview.md),
 and [product docs](../../product/).
 
 | Plugin | Report | Overlap and main takeaway |
@@ -24,5 +24,5 @@ and [product docs](../../product/).
 | Obsidian Tmux | [obsidian-tmux.md](obsidian-tmux.md) | In-memory tmux-style whole-layout snapshots; conceptually overlaps workspace switching but lacks persistence/verification |
 | Window Spaces | [window-spaces.md](window-spaces.md) | Multi-window/popout spaces competitor; different domain from main-area workspaces and sidebar presets |
 
-Related broader plugin surveys: [sidebar plugin targets](../../research/sidebar-plugin-targets.md)
-and [sidebar plugin source study](../../research/sidebar-plugin-source-study.md).
+Related broader plugin surveys: [sidebar plugin targets](../sidebar-plugin-targets.md)
+and [sidebar plugin source study](../sidebar-plugin-source-study.md).
