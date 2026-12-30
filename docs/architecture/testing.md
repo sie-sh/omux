@@ -74,6 +74,10 @@ Keep fake objects identity-preserving and small; give them explicit failure knob
 - Use `generateCanonicalFixture()` from `tests/support/fixtures.mjs` for deterministic live
   scenarios (seed 1: 8 spaces, 6 tabs per space, 3 presets, 12 notes) unless the scenario explicitly
   needs the stress fixture. Report the seed in artifacts and reset the fixture between scenarios.
+  Current blocking suites: `core.mjs` (7 scenarios), `startup.mjs` (1 lifecycle scenario),
+  `faults.mjs` (5 failure/concurrency/reset scenarios); `test:e2e` runs all 13 after one build.
+  Stress (`test:e2e:stress`) is non-blocking; visual animation/geometry polish stays in
+  benchmark/manual QA rather than the blocking state suite.
 - Pure tests use the shared seams in `tests/support/fakes.ts`: `FakeStorageAdapter` (in-memory
   files, call logs, `failNext`/predicate injection) and `FakeHost` (workspace/sidebar model,
   call counts, `failNext(method)`). Add failure knobs at these seams instead of monkeypatching

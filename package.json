@@ -13,7 +13,7 @@
     "test": "bun test --path-ignore-patterns='old/**' tests/unit",
     "install:vault": "bash scripts/install-to-vault.sh",
     "deploy": "bash scripts/deploy.sh",
-    "test:e2e": "bun run build && bun tests/e2e/run.mjs",
+    "test:e2e": "bun run build && bun tests/e2e/run.mjs && OMUX_SKIP_BUILD=1 bun tests/e2e/run-faults.mjs",
     "test:e2e:stress": "bun tests/e2e/run-stress.mjs",
     "bench": "bun tests/bench/run.mjs",
     "verify": "bun run verify:fast",

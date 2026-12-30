@@ -4,10 +4,11 @@ updated: 2026-12-30
 
 # Test suite rewrite sprint
 
-**Status:** planned. Baseline inspected at `main @ 1ca8c52` (clean before this doc). This is a
-working plan and evidence record while the rewrite is in progress; current product behavior and
-architecture stay authoritative in `docs/product/` and `docs/architecture/`. Execution handoff and
-progress live in [baton.md](baton.md).
+**Status:** completed 2026-12-30. Baseline inspected at `main @ 1ca8c52`; implementation landed
+in `21e2def`..`f6db0cb` followed by live-layer rewrite/cutover commits. New agents should use
+[Testing guide](../../architecture/testing.md), [research index](../../research/README.md), and
+[regression matrix](regression-matrix.md); current product behavior and architecture remain
+authoritative in `docs/product/` and `docs/architecture/`.
 
 Test-writing playbook: [Testing guide](../../architecture/testing.md). Portable philosophy:
 [Testing philosophy](../../research/testing-philosophy.md).
@@ -186,6 +187,22 @@ harness ideas, and the accompanying warnings about mock drift.
   suite.
 - Active test count is materially smaller (target roughly 60–70 cases), while failure and rollback
   coverage stays intact.
+
+## Outcome (2026-12-30)
+
+- Baseline: 144 active cases (93 unit, 37 core+startup, 11 fault, 3 stress) plus 10k lines of bench
+  tooling and legacy `tests/smoke`.
+- Final blocking suite: **57 unit tests / 12 files + 13 live tests (7 core + 1 startup recovery +
+  5 fault) = 70 tests**. Stress remains 3 non-blocking scenarios; visual animation/geometry checks
+  moved out of blocking E2E to benchmark/manual verification; `tests/smoke` removed; benchmark
+  harnesses remain non-gating.
+- Foundation: shared live oracle + canonical fixture + reusable fake Host/Storage seams; oracle
+  negative controls in `tests/unit/live-oracle.test.mjs` and a live mismatch probe failed with
+  `workspace.live... expected viewType markdown got deliberate-mismatch`; property-invariant
+  planner sabotage also failed as expected before restore.
+- Gates: `bun run verify:fast` (57 unit tests / 42,904 expects, build, source/test/config
+  typechecks) and `bun run test:e2e` (build + 8 core/startup + 5 fault tests on canonical fixture).
+  `bun run test:e2e:stress` is non-blocking.
 
 ## Decisions
 

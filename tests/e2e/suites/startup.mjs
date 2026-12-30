@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { assertLiveConsistency } from "../../support/live-oracle.mjs";
 
 export async function run(ctx) {
   const { time, actionEval } = ctx;
 
-  await time("startup: missing data initializes from the live layout", async () => {
-    const result = await actionEval("startup.missingData", `
+  await time("startup: missing/corrupt recovery and quiet reload preserve consistent state", async () => {
+    const missing = await actionEval("startup.missingData", `
       const adapter = app.vault.adapter;
       const dir = ".obsidian/plugins/omux";
       const dataPath = dir + "/data.json";
@@ -37,17 +38,16 @@ export async function run(ctx) {
         errors,
       };
     `);
-    assert.equal(result.ready, true);
-    assert.ok(result.workspaces > 0);
-    assert.ok(result.presets > 0);
-    assert.equal(result.dataExists, true);
-    assert.equal(result.version, 4);
-    assert.equal(result.backups, 0);
-    assert.equal(result.errors, 0);
-  });
+    assert.equal(missing.ready, true);
+    assert.ok(missing.workspaces > 0);
+    assert.ok(missing.presets > 0);
+    assert.equal(missing.dataExists, true);
+    assert.equal(missing.version, 4);
+    assert.equal(missing.backups, 0);
+    assert.equal(missing.errors, 0);
+    await assertLiveConsistency(ctx, { focus: "any" }, "startup.missingData");
 
-  await time("startup: corrupt data backs up and regenerates", async () => {
-    const result = await actionEval("startup.corruptData", `
+    const corrupt = await actionEval("startup.corruptData", `
       const adapter = app.vault.adapter;
       const dir = ".obsidian/plugins/omux";
       const dataPath = dir + "/data.json";
@@ -68,9 +68,7 @@ export async function run(ctx) {
       const data = JSON.parse(await adapter.read(dataPath));
       const backups = ((await adapter.list(dir)).files ?? []).filter((file) => file.includes("data.json.backup-"));
       const backupText = backups[0] ? await adapter.read(backups[0]) : null;
-      const errors = JSON.parse(p.getErrorBundle()).entries
-        .filter((entry) => entry.level === "error")
-        .map((entry) => entry.event);
+      const errors = JSON.parse(p.getErrorBundle()).entries.filter((entry) => entry.level === "error").map((entry) => entry.event);
       return {
         ready: !!p?.initialized,
         workspaces: p?.workspaces?.names?.length ?? 0,
@@ -81,17 +79,16 @@ export async function run(ctx) {
         errors,
       };
     `);
-    assert.equal(result.ready, true);
-    assert.ok(result.workspaces > 0);
-    assert.ok(result.presets > 0);
-    assert.equal(result.version, 4);
-    assert.equal(result.backups, 1);
-    assert.equal(result.backupText, "{corrupt");
-    assert.ok(result.errors.includes("corrupt data"), `errors: ${JSON.stringify(result.errors)}`);
-  });
+    assert.equal(corrupt.ready, true);
+    assert.ok(corrupt.workspaces > 0);
+    assert.ok(corrupt.presets > 0);
+    assert.equal(corrupt.version, 4);
+    assert.equal(corrupt.backups, 1);
+    assert.equal(corrupt.backupText, "{corrupt");
+    assert.ok(corrupt.errors.includes("corrupt data"), `errors: ${JSON.stringify(corrupt.errors)}`);
+    await assertLiveConsistency(ctx, { focus: "any", allowErrors: 1, expectedErrors: 1 }, "startup.corruptData");
 
-  await time("startup: normal reload stays quiet when debug logging is off", async () => {
-    const result = await actionEval("startup.quietReload", `
+    const quiet = await actionEval("startup.quietReload", `
       const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       await app.plugins.disablePlugin("omux");
       await wait(350);
@@ -111,10 +108,10 @@ export async function run(ctx) {
         presets: p?.sidebars?.presetNames?.length ?? 0,
       };
     `);
-    assert.equal(result.ready, true);
-    assert.ok(result.workspaces > 0);
-    assert.ok(result.presets > 0);
-    assert.equal(result.errors, 0);
-    assert.equal(result.traceEvents, 0);
+    assert.equal(quiet.ready, true);
+    assert.ok(quiet.workspaces > 0);
+    assert.ok(quiet.presets > 0);
+    assert.equal(quiet.errors, 0);
+    assert.equal(quiet.traceEvents, 0);
   });
 }

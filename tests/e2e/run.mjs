@@ -1,13 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createE2EHarness, ROOT } from "./harness.mjs";
+import { generateCanonicalFixture } from "../support/fixtures.mjs";
 import { captureFailureDiagnostics } from "./diagnostics.ts";
 import { run as core } from "./suites/core.mjs";
 import { run as startup } from "./suites/startup.mjs";
 
 let ctx;
 try {
-  ctx = await createE2EHarness();
+  ctx = await createE2EHarness({ fixture: generateCanonicalFixture() });
   await core(ctx);
   await startup(ctx);
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");

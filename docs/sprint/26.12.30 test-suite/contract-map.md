@@ -190,11 +190,36 @@ oracle negative controls are in `tests/unit/live-oracle.test.mjs`.
 - **Non-blocking stress:** `nightly-stress-sequential`, `nightly-stress-coalescing`,
   `nightly-stress-recovery`.
 
+## Post-rewrite landing (2026-12-30)
+
+The baseline mappings above are historical input. Final suite after the rewrite:
+
+- Unit: 12 files, 57 tests (grouped model/planner/picker/settings/diagnostics/state contracts;
+  migration/transitions/sidebar-controller/storage/storage-backup contracts; seeded property
+  invariants; live-oracle negative controls). `storage.test.ts` remains 32 focused failure-class
+  cases; the earlier 17-file/93-case surface was consolidated without dropping its failure
+  branches.
+- Live: 13 blocking tests — 7 oracle-backed scenarios in `core.mjs` (boot, workspace + close-empty,
+  sidebar CRUD/commands/prune, pane state + add-pane shortcut, picker/commands/ribbon, navigation/
+  settings/native mirror, failure rollback), 1 combined startup recovery lifecycle in `startup.mjs`,
+  and 5 live failure/concurrency/reset scenarios in `faults.mjs`.
+- Visual-only cases from the old core suite (exact HUD animation/geometry, picker icon centering,
+  loading-fade timing, settings indentation) are not in blocking E2E; animation/geometry remains
+  benchmark/manual verification. Duplicate E2E cases (standalone error-bundle check, partial
+  sidebar rollback duplicate, pure `__proto__`/backup/mirror/cross-tab duplicates) were removed;
+  their contracts live in unit/model/storage/planner suites and the shared oracle.
+- Non-blocking: 3 stress scenarios remain under `test:e2e:stress`; `tests/smoke/` removed; bench
+  harnesses unchanged and excluded from gates.
+- Gate evidence: `verify:fast` 57 pass / 42,904 expect calls; `test:e2e` 8 core/startup + 5 fault
+  pass on canonical seed-1 fixture; live oracle and property sabotage negative controls recorded in
+  [regression-matrix.md](regression-matrix.md).
+
 ## Phase 1 follow-ups
 
 1. Shared live consistency oracle, canonical fixture, and fake seams are landed; use them in every
    replacement scenario.
-2. Replace the `consolidate` groups with one contract test/table/property suite each; keep the
-   existing suite green while doing so.
-3. Retain every `keep` contract; prove critical replacements with red-first/sabotage checks.
-4. Remove `delete`/`visual` items from the blocking suite only after their replacements land.
+2. `consolidate` groups are landed as grouped contract files, property invariants, or oracle-backed
+   live scenarios.
+3. Critical replacements have negative-control/sabotage proof recorded in
+   [regression-matrix.md](regression-matrix.md).
+4. `delete`/`visual` items are removed from the blocking suite; visual checks remain benchmark/manual.

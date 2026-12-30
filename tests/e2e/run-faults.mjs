@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { createE2EHarness, ROOT } from "./harness.mjs";
-import { generateFixture } from "../support/fixtures.mjs";
+import { generateCanonicalFixture } from "../support/fixtures.mjs";
 import { run as faults } from "./suites/faults.mjs";
 
 // 1. Build so the harness never runs a stale bundle.
@@ -20,13 +20,7 @@ let ctx;
 let exitCode = 0;
 try {
   // 2. Boot the isolated harness and run all fault scenarios against one fixture.
-  const fixture = generateFixture({
-    seed: 1,
-    workspaceCount: 4,
-    tabsPerWorkspace: 3,
-    presetCount: 3,
-    noteCount: 12,
-  });
+  const fixture = generateCanonicalFixture();
   ctx = await createE2EHarness({ fixture });
   await ctx.waitForPluginReady();
   const results = await faults(ctx);

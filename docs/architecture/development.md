@@ -13,8 +13,8 @@ bun run check:config # tsc --noEmit/checkJs on esbuild.config.mjs
 bun run build        # check + esbuild production bundle -> main.js
 bun run test         # bun test tests/unit
 bun run verify:fast  # build + check:tests + check:config + test
-bun run test:e2e     # build, then isolated headless Obsidian suite (tests/e2e/run.mjs)
-bun run test:e2e:stress # build, then high-volume workspace switch stress suite
+bun run test:e2e     # build, then core/startup (run.mjs) + fault (run-faults.mjs) live Obsidian gate
+bun run test:e2e:stress # non-blocking high-volume workspace switch stress suite
 bun run verify       # alias for verify:fast
 bun run bench        # manual benchmark harness (tests/bench/run.mjs)
 bun run install:vault [vault] # copy built plugin into $VAULT/.obsidian/plugins/omux/
@@ -36,17 +36,17 @@ bun run install:vault [vault] # copy built plugin into $VAULT/.obsidian/plugins/
 tests/
   unit/     pure bun:test cases importing src/** directly
   e2e/      isolated headless Obsidian harness, suites, and failure diagnostics
-  support/  shared fixture generator and test support helpers
+  support/  canonical fixture, live consistency oracle, fake seams, grouped-case helper
   bench/    manual benchmark harnesses (run, workspace-switch, sidebar-switch)
-  smoke/    legacy migration script (manual, local old-vault paths)
 old/        reference-only earlier tests, excluded from unit runs
 ```
 
-- `tests/unit/` uses `bun:test` (`describe`/`test`/`expect`) and imports source modules directly; no Obsidian runtime or module mocks. Covers migration, settings, logging, tree/workspace helpers, picker actions/keybinds, and `CycleQueue`.
-- `tests/e2e/` launches an isolated headless Obsidian vault (`harness.mjs`) and runs `suites/core.mjs` and `suites/startup.mjs` via `run.mjs`: boot/fixture, workspaces, sidebars, picker, HUD, and startup/corrupt-data recovery. `run-faults.mjs` runs `suites/faults.mjs` separately for injected apply/save/backup/mirror failures and concurrency/regression scenarios.
-- `tests/e2e/run-stress.mjs` runs `suites/stress.mjs` against the 10-workspace complex fixture (splits, nested splits, stacked tabs, 1-10 tabs): a sequential next/previous walk (32 switches), coalesced next/previous bursts (126 triggers), and an injected apply failure followed by recovery and another burst. It validates live tree/active leaf, persisted `data.json`, native workspace mirror, sidebar preservation, and zero unexpected errors; artifact: `artifacts/e2e-stress-*.json`.
-- `tests/e2e/diagnostics.ts` collects bounded failure artifacts; `run.mjs` writes timings to `artifacts/e2e-timings-*.json` and `artifacts/e2e-timings.log` and keeps diagnostics/temp artifacts on failure; `run-faults.mjs` writes `artifacts/fault-e2e-*.json` and cleans up its temp vault; `run-stress.mjs` writes `artifacts/e2e-stress-*.json` and keeps temp/diagnostics on failure.
-- `tests/support/fixtures.mjs` generates the seeded E2E/benchmark fixture; preserve its defaults when changing it. The workspace stress fixture is `generateWorkspaceSwitchFixture({ profile: "stress" })`.
+- `tests/unit/` uses `bun:test` (`describe`/`test`/`expect`) across 12 contract files / 57 tests: model and migration contracts, planner and seeded invariants, storage/backup/mirror failure classes, coordinator/lane/cache/cycle state, picker/settings, diagnostics/logging, transitions, sidebar controller, and live-oracle negative controls. Cases share `tests/support/fakes.ts` and `tests/support/cases.ts`.
+- `tests/e2e/` launches an isolated headless Obsidian vault (`harness.mjs`) with the canonical fixture (`generateCanonicalFixture()`, seed 1) and runs `suites/core.mjs` (7 oracle-backed scenarios) + `suites/startup.mjs` (1 combined recovery lifecycle) via `run.mjs`. `run-faults.mjs` runs `suites/faults.mjs` (5 live failure/concurrency/reset scenarios); `bun run test:e2e` runs all 13 blocking live tests sequentially after one build.
+- `tests/e2e/run-stress.mjs` is the non-blocking stress gate (`tests/bench`/stress research support) against the 10-workspace complex fixture: sequential 32-switch walk, coalesced 126-trigger bursts, and injected apply failure recovery; artifact `artifacts/e2e-stress-*.json`.
+- `tests/support/live-oracle.mjs` is the shared consistency oracle (`assertLiveConsistency`): model/document, live tree/order, visible DOM/active classes, focus, open/width, scroll/history samples, `data.json`, native mirror, and error bundle. Every mutating blocking E2E scenario calls it. `tests/support/fakes.ts` holds reusable `FakeStorageAdapter`/`FakeHost` seams; `tests/support/fixtures.mjs` holds canonical/stress fixture generators.
+- `tests/e2e/diagnostics.ts` collects bounded failure artifacts; `run.mjs` writes timings to `artifacts/e2e-timings-*.json` and `artifacts/e2e-timings.log` and keeps diagnostics/temp artifacts on failure; `run-faults.mjs` writes `artifacts/fault-e2e-*.json` and cleans up; `run-stress.mjs` writes `artifacts/e2e-stress-*.json`.
+- Active blocking suite: 57 unit + 13 live = 70 tests. Stress (3) and benchmark harnesses are non-blocking research tooling.
 - Strategy/harness reports: [workspace-switch harness](../../tests/bench/workspace-switch/README.md), [workspace switch strategies](../research/workspace-switch-strategies.md), [sidebar switch strategies](../research/sidebar-switch-strategies.md), and the [research index](../research/README.md).
 
 ## Testing guidance
