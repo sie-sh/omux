@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Obsidian interop
 
 All private/unofficial Obsidian access is confined to host modules.

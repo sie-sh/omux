@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Refactor 2 architecture
 
 > **Status: historical first-wave target design.** The module boundaries below (`features/`, `state/`, `core/` split) were later completed and evolved into the current `app` / `domain` / `runtime` / `host` model documented in [Architecture overview](../../architecture/overview.md). Use that document for current dependency direction and ownership; this file is the sprint design record.

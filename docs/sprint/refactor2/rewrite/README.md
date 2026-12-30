@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Rewrite documentation
 
 > **Implementation record.** Current behavior and module boundaries are documented in [Architecture overview](../../../architecture/overview.md) and `docs/product/`; current commands and test layout are in [Development and testing](../../../architecture/development.md). This folder records the clean-room rewrite spec and its decisions; where a planning checkbox differs from the source, the source and current docs win.

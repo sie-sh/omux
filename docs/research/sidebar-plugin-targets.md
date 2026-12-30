@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Obsidian sidebar plugin compatibility targets
 
 Compatibility target list derived from plugin repositories, READMEs, and issue reports. It prioritizes integration risks; it is not a claim that every plugin has been tested with Omux.

@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Context Workspaces (`context-workspaces`)
 
 Repo: `jinmugo/obsidian-context-workspaces` (v0.1.8, author Jinmu Go, min Obsidian 1.7.2; `manifest.json:2-8`). Downloads: unknown. Ref commit: unavailable (no git access). Overlap verdict: adjacent goal (per-space layout switching), but implemented by delegating to Obsidian's built-in Workspaces plugin rather than reconciling live leaves; low implementation overlap with Omux.

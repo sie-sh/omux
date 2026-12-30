@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # .Workspace Navigator (`workspace-navigator`)
 
 - Repo: `https://github.com/MeatPopcicle/obsidian-workspace-navigator`; author: MeatPopcicle (git remote); downloads: unknown/not listed; ref commit `12802e6`; verdict: direct workspace-save/load overlap, but full-layout rebuild rather than live reconciliation.

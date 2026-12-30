@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Sidebar Columns (`sidebar-columns`)
 
 Repo: https://github.com/an1uk/obsidian-sidebar-columns. Author: Alan. `ref/obsidian-sidebar-columns` commit `297875a`. Downloads: unknown.

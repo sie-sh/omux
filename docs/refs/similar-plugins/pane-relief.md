@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Pane Relief (`pane-relief`)
 
 - Repo: https://github.com/pjeby/pane-relief (author PJ Eby / `pjeby`); approx 167k downloads (community stats, Dec 2026).

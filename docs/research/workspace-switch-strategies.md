@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Workspace switch strategy experiments
 
 Harness: [`tests/bench/workspace-switch/`](../../tests/bench/workspace-switch/README.md). Source study of Obsidian's animations:

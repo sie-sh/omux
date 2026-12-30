@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Workspace++ (`workspace-plus-plus`)
 - Repo: https://github.com/s1m4ne/obsidian-workspace-plus (`ref/obsidian-workspace-plus/README.md:103,117`); author `s1m4ne` (`ref/obsidian-workspace-plus/manifest.json:7`); version 0.12.1 (`ref/obsidian-workspace-plus/manifest.json:4`); ref commit `c49d9c6` (`ref/obsidian-workspace-plus/.git/refs/heads/main`); downloads: unknown/not in checkout.
 - Overlap verdict: high overlap with Omux on named workspace presets and sidebar restore, but Workspace++ applies whole-workspace JSON through Obsidian `changeLayout` rather than reconciling live leaves; surface is much broader (history, groups, sync, mobile, popouts).

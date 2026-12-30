@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Research index
 
 Research findings, source studies, and benchmark results that inform Omux's design. Current

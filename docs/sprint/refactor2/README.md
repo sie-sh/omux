@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Refactor 2 sprint
 
 > **Status: completed historical sprint plan.** The source now lives under `src/app`, `src/domain`, `src/runtime`, `src/host`, `src/state`, `src/storage`, `src/picker`, `src/settings`, and `src/ui`; current architecture is in [Architecture overview](../../architecture/overview.md) and current test commands/layout in [Development and testing](../../architecture/development.md). Paths in the lane map and shared-ownership section below describe the sprint-time worktrees, not current imports.

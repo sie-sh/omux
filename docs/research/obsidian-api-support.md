@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Obsidian API support for Omux host code
 
 Classification follows the public `obsidian` declarations (`node_modules/obsidian/obsidian.d.ts`) and `obsidian-typings` (unofficial declarations). Runtime checks guard optional/private APIs at the host boundary (`src/host/obsidian-host.ts`, `src/host/interop.ts`, `src/host/reconcile/*`, `src/host/switch-motion.ts`, `src/host/pane-state.ts`, and `src/storage/native-workspace-mirror.ts` through injected IO). Structurally required methods throw a logged apply failure instead of updating only the model. There is no standalone capability-probe service; the headless E2E and fault suites exercise these paths against the installed Obsidian runtime.

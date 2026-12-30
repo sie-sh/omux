@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Workspaces Plus (`workspaces-plus`)
 
 - Repo: jsmorabito/obsidian-workspaces-plus (`ref/obsidian-workspaces-plus/.git/config:7`).

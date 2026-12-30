@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Obsidian sidebar-plugin source study
 
 > **Historical baseline.** The static plugin survey below was collected before the clean-room Omux rewrite. Its third-party plugin findings remain reference input, but Omux path/line references and implementation claims describe the pre-rewrite code. Current behavior is documented in [Architecture overview](../architecture/overview.md) and [Sidebar presets](../product/sidebar-presets.md); current host boundaries are `src/host/obsidian-host.ts`, `src/runtime/sidebar-runtime.ts`, `src/host/reconcile/`, `src/host/interop.ts`, and `src/host/pane-state.ts`. In particular, sidebar presets now store stable leaf IDs, session deep state is keyed by stable leaf ID, unrepresented leaves are detached, and unavailable view creators are skipped/reported without discarding the rest.

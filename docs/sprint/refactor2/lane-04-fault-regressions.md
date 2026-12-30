@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Lane 04 — Fault regression tests (test-only acceptance lane)
 
 > **Historical lane spec.** The suite landed as `tests/unit/fault-regressions.test.ts`, `tests/e2e/run-faults.mjs`, and `tests/e2e/suites/faults.mjs`; the source paths named below were replaced by `src/app/*-controller.ts`, `src/domain/**`, `src/runtime/**`, and the current host files.

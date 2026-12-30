@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Notebook Navigator: internal state, mount cost, and restore/reveal behavior
 
 > **Historical baseline.** This study of Notebook Navigator 3.6.2 was collected before the Omux clean-room rewrite. The third-party findings remain reference input, but `omux:` line references and implementation claims below describe the pre-rewrite code. Current Omux host paths are `src/host/obsidian-host.ts`, `src/runtime/sidebar-runtime.ts`, `src/host/reconcile/`, `src/host/interop.ts`, `src/host/pane-state.ts`, and `src/host/switch-motion.ts`; current behavior is documented in [Sidebar presets](../product/sidebar-presets.md). The focus guard now exists in `WorkspaceInterop.installFocusGuard` and is installed by `SidebarController` after applicable switches; main-note focus is restored in the host apply path.

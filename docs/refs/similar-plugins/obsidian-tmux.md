@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Obsidian Tmux (`obsidian-tmux`)
 
 - Repo: Feel-ix-343/obsidian-tmux (`ref/obsidian-tmux/.git/config:7`).

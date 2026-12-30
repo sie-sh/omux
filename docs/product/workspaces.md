@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Workspaces
 
 Omux keeps workspaces as its own source of truth in plugin `data.json` and drives live main-area leaves open/close to switch instead of applying layouts through the built-in Workspaces plugin. Changes are mirrored as a best-effort compatibility copy to `.obsidian/workspaces.json` (and to the built-in Workspaces plugin when enabled); plugin data remains authoritative, and mirror failures are reported without rolling back a successful workspace switch.

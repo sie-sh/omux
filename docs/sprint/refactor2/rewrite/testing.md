@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Testing and verification plan
 
 > **Status:** this is the rewrite testing record. Current commands and test layout live in [Development and testing](../../../architecture/development.md); test layers below are target coverage, with landed coverage summarized under [Current status](#current-status). Remaining work is the real-plugin compatibility matrix and CI/release automation.

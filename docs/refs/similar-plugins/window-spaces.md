@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Window Spaces (`window-spaces`)
 
 - Repo: https://github.com/edwardsayer/obsidian-window-spaces (author `edwardsayer` / Edward Hsieh); approx 3.1k downloads (community stats, Dec 2026).

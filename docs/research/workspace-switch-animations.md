@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Obsidian main-workspace switching: animations and visual churn
 
 > **Source study (historical baseline).** Obsidian internals were inspected read-only against the

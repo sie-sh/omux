@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Architecture overview
 
 This document records module boundaries and design decisions that are not obvious from the code. Feature behavior is documented under `docs/product/`.

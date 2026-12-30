@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Rewrite implementation plan
 
 > **Implementation record.** Current architecture is in [Architecture overview](../../../architecture/overview.md); current commands/test layout are in [Development and testing](../../../architecture/development.md). The checklist below reflects the rewrite, with remaining future work called out explicitly.

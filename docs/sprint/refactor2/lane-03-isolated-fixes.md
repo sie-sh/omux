@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Lane 03 — Isolated fixes (CycleQueue + focus guard service)
 
 - Branch: `omos/isolated-fixes`

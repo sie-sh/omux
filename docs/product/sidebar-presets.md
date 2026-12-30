@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Sidebar presets
 
 Sidebar presets are stored in the plugin's `data.json` as structural trees per side: splits, tab groups, pane order, duplicates, stacked state, active tab, and split flex sizing (`dimension`) are always part of the tree; side-dock width and open/collapsed state are optional per policy. Preset leaves store placement and view type, not plugin-specific view state.

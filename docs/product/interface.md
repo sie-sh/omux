@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Picker, HUD, settings, and mobile
 
 ## Unified picker

@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Performance and benchmark plan
 
 ## Implemented workspace/sidebar optimizations

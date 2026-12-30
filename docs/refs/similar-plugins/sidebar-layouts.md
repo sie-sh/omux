@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Sidebar Layouts (`sidebar-layouts`)
 
 Repo: https://github.com/mrkhachaturov/obsidian-sidebar-layouts. Author: Ruben Khachaturov. `ref/obsidian-sidebar-layouts` commit `bd939cb`. Downloads: unknown.

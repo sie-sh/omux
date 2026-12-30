@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Comparable Obsidian plugin studies
 
 Source-based comparison reports for workspace, sidebar-preset, and navigation plugins. These are

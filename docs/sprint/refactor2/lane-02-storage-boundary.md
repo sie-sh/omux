@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Lane 02 — Storage boundary
 
 - Branch: `omos/storage-boundary`

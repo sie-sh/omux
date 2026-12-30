@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Lane 01 — Picker cleanup
 
 - Branch: `omos/picker-cleanup`

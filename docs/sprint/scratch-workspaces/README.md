@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Scratch workspaces sprint
 
 > **Status: planned.** This sprint adds per-device active workspace state and a per-device scratch workspace while keeping shared workspaces and sidebar presets synced through `data.json`.

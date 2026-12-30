@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Code style and legibility
 
 This is the legibility standard for Omux source: make a large function reviewable top-down without turning it into line-by-line narration. Structure first; comments carry contracts, order, invariants, and failure boundaries.

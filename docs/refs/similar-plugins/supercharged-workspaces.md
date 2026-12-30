@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Supercharged Workspaces (`supercharged-workspaces`)
 
 - Repo: `https://github.com/kieranmansfield/supercharged-workspaces`; author: Kieran Mansfield; downloads: ~1k on current community listing (outside checkout); ref commit `f0dccfb` (manifest `0.0.20`); verdict: basic workspace save/load plus organization UI, with no live reconciliation or verified switching.

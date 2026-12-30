@@ -1,3 +1,7 @@
+---
+updated: 2026-12-30
+---
+
 # Sidebar switch strategies and sidedock animation findings
 
 Canonical research report for sidebar preset apply performance, stress behavior, and sidedock
