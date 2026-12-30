@@ -16,8 +16,8 @@ updated: 2026-12-30
 ## Identity and environment
 
 - Repo: `/home/sisi/src/obsidian/omux` (main checkout; no separate worktree required yet).
-- Branch: `main`; HEAD at baton write: `21e2def` (`test: add shared live oracle and host/storage fake seams`).
-- Production `src/` is unchanged since `fb06731`; test support, test seams, and core E2E wiring changed in `21e2def`.
+- Branch: `main`; HEAD at baton write: `f6db0cb` (`test: consolidate pure contracts into minimal unit suite`).
+- Production `src/` is unchanged since `fb06731`; test support, test seams, core E2E wiring, seeded invariants, and pure test consolidation landed in `21e2def`..`f6db0cb`.
 - No live services or servers. Live E2E uses isolated temp vault/profile/runtime dirs and must
   never touch the running Obsidian, `~/o/sisi2`, or `~/o/obsidian-vault`.
 - No env files or credentials needed. `scripts/deploy.sh` is local-only; never use deploy/test
@@ -38,36 +38,38 @@ Done:
 - Phase 1 foundation landed in `21e2def`: `tests/support/live-oracle.mjs` (shared consistency
   oracle + `assertLiveConsistency`), `generateCanonicalFixture()` in `tests/support/fixtures.mjs`,
   and `tests/support/fakes.ts` (`FakeStorageAdapter`/`FakeHost` with failure injection). Core
-  boot/workspace/sidebar flow calls the oracle after mutations; oracle unit negative controls in
+  boot/workspace/sidebar flow calls the oracle after mutations;   oracle unit negative controls in
   `tests/unit/live-oracle.test.mjs`.
+- Phase 2 pure layer landed: 12 contract files / 57 unit tests (down from 93 across 17 files),
+  including deterministic seeded property/invariant coverage in `tests/unit/property-invariants.test.mjs`.
+  Model/planner/picker/settings/diagnostics/state assertions preserved with `runCases` grouped subcases.
 
 Not started:
-- Pure-layer rewrite, live-layer rewrite, fault/stress split, regression proof, cutover, and
-  legacy test deletion.
+- Live-layer rewrite, fault/stress split, regression proof, cutover, and legacy test deletion.
 
 Verification status:
-- After `21e2def`: `bun run verify:fast` passed 95 unit tests / 560 expect calls; `bun run test:e2e`
-  (run via `OMUX_SKIP_BUILD=1 bun tests/e2e/run.mjs` after fresh build) passed 37 core/startup
-  tests with oracle checks active. Live oracle negative control against a canonical-fixture vault
-  failed as expected: `workspace.live.children[0].children[0]: expected viewType markdown got
-  deliberate-mismatch`. Earlier fault E2E 11 pass and stress 3 pass were before this test-only
-  slice and were not re-run here.
+- After `f6db0cb`: `bun run verify:fast` passed 57 unit tests / 42,904 expect calls across 12 files
+  (all typechecks/build pass). Property sabotage negative control (planner active mutation) failed
+  as expected; restored before commit. E2E after `21e2def`: 37 core/startup pass with oracle
+  checks active; live oracle negative control failed as expected. Fault E2E 11 pass and stress 3
+  pass were before these test-only slices and were not re-run here.
 - Production `src/` unchanged by Phase 1; no deploy needed.
 
 Temporary scaffolding: none. Current `tests/` stays authoritative until replacements are proven.
 
 ## Next action
 
-Begin **Phase 2 — pure layer** with deterministic seeded property/invariant coverage. Create
-`tests/unit/property-invariants.test.mjs` (or extend the closest pure test only after proving it)
-with fixed-seed loops for: tree canonicalization/round-trip idempotence, workspace plan
-active/order/close-empty invariants, and sidebar plan normalization/order/pane invariants using
-`generateCanonicalFixture()` and the pure `src/core`/`src/domain` APIs. Keep all existing tests
-green; add one deliberate-sabotage check proving an invariant fails when broken, then commit and
-update this baton.
+Begin **Phase 3 — live layer rewrite**. Target ~9–10 blocking live scenarios (12–13 including
+non-blocking stress) replacing the 34-case core suite plus 3 startup cases:
+- preserve oracle-backed startup/recovery, workspace flow (incl. close-empty setting), sidebar
+  flow (create/add/switch/delete), pane-state/history, picker/pane-action smoke, HUD/navigation,
+  settings/status/native mirror smoke, sidebar failure rollback, and reset;
+- move exact visual/animation/polish cases (picker icon centering, HUD motion/geometry/loading
+  exit) out of the blocking suite into an optional visual suite or remove after replacement;
+- keep tests green and prove oracle coverage on every mutating scenario.
 
-Verify this slice: `bun run verify:fast` stays green; `git diff --check` and doc checks pass. Do
-not delete existing tests or change production `src/` in this slice.
+Verify: `bun run verify:fast` and `bun run test:e2e` pass; `git diff --check`/docs checks clean;
+commit each slice and update this baton.
 
 ## Checklist
 
@@ -75,8 +77,8 @@ not delete existing tests or change production `src/` in this slice.
 - [x] **Phase 1 — map and foundation:** contract map for all active tests.
 - [x] **Phase 1 — oracle/fakes:** shared live consistency oracle/canonical fixture.
 - [x] **Phase 1 — seams:** fake `Host`/`Storage` boundaries with explicit failure injection.
-- [ ] **Phase 2 — pure layer:** consolidate migration/planner/storage/coordinator/picker tests.
-- [ ] **Phase 2 — property/invariants:** seeded deterministic loops for pure trees/planners/migration.
+- [x] **Phase 2 — pure layer:** consolidate migration/planner/storage/coordinator/picker tests.
+- [x] **Phase 2 — property/invariants:** seeded deterministic loops for pure trees/planners/migration.
 - [ ] **Phase 3 — live layer:** rewrite core/startup scenarios around the shared oracle.
 - [ ] **Phase 3 — UI/visual split:** keep animation/geometry/polish out of blocking E2E.
 - [ ] **Phase 3 — failure reporting:** independent scenarios, all failures reported, diagnostics kept.
@@ -170,3 +172,13 @@ Checks: `bun run verify:fast` 95 pass / 560 expect calls; `OMUX_SKIP_BUILD=1 bun
 37 pass; live negative control produced expected `workspace.live... expected viewType markdown got
 deliberate-mismatch`; links/diff checks clean. Unverified: fault E2E not re-run (test-support changes
 only); production `src/` untouched.
+
+2026-12-30 `d1a8ec6` — Added deterministic seeded property/invariant tests for trees, planners,
+migration, and settings; verified planner sabotage caused expected failure before restore.
+Checks: `bun test tests/unit/property-invariants.test.mjs` 3 pass / 42,344 expect calls;
+`bun run verify:fast` 98 pass / 42,904 expect calls.
+
+2026-12-30 `f6db0cb` — Consolidated pure contracts into 12 unit files / 57 tests (core/domain/picker/
+settings/diagnostics/state), preserving all assertions through `tests/support/cases.ts`.
+Checks: `bun run verify:fast` 57 pass / 42,904 expect calls / 12 files. E2E unchanged since
+`21e2def`; not re-run this slice (unit-only).
