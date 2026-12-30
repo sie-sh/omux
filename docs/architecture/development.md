@@ -43,7 +43,7 @@ old/        reference-only earlier tests, excluded from unit runs
 - `tests/e2e/run-stress.mjs` runs `suites/stress.mjs` against the 10-workspace complex fixture (splits, nested splits, stacked tabs, 1-10 tabs): a sequential next/previous walk (32 switches), coalesced next/previous bursts (126 triggers), and an injected apply failure followed by recovery and another burst. It validates live tree/active leaf, persisted `data.json`, native workspace mirror, sidebar preservation, and zero unexpected errors; artifact: `artifacts/e2e-stress-*.json`.
 - `tests/e2e/diagnostics.ts` collects bounded failure artifacts; `run.mjs` writes timings to `artifacts/e2e-timings-*.json` and `artifacts/e2e-timings.log` and keeps diagnostics/temp artifacts on failure; `run-faults.mjs` writes `artifacts/fault-e2e-*.json` and cleans up its temp vault; `run-stress.mjs` writes `artifacts/e2e-stress-*.json` and keeps temp/diagnostics on failure.
 - `tests/support/fixtures.mjs` generates the seeded E2E/benchmark fixture; preserve its defaults when changing it. The workspace stress fixture is `generateWorkspaceSwitchFixture({ profile: "stress" })`.
-- Manual strategy/harness reports: `tests/bench/workspace-switch/README.md`, `tests/bench/sidebar-switch/research/sidebar-strategy-findings.md`.
+- Strategy/harness reports: [workspace-switch harness](../../tests/bench/workspace-switch/README.md), [workspace switch strategies](../research/workspace-switch-strategies.md), [sidebar switch strategies](../research/sidebar-switch-strategies.md), and the [research index](../research/README.md).
 
 ## Testing rules
 

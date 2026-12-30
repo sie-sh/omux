@@ -2,6 +2,8 @@
 
 Isolated headless Obsidian harness for comparing **main workspace** switching methods across a deterministic sequence of varied workspaces. It never touches a live Obsidian profile or user vault, and it does not exercise sidebar preset switching.
 
+Findings: [workspace switch strategies](../../../docs/research/workspace-switch-strategies.md) and [workspace switch animations](../../../docs/research/workspace-switch-animations.md). Research index: [docs/research/README.md](../../../docs/research/README.md).
+
 ## Run
 
 ```bash

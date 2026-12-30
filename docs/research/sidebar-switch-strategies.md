@@ -1,11 +1,14 @@
-# Sidebar apply strategy discovery
+# Sidebar switch strategies and sidedock animation findings
+
+Canonical research report for sidebar preset apply performance, stress behavior, and sidedock
+open/close animation suppression. The harness and CLI live in `tests/bench/sidebar-switch/`.
 
 Isolated headless Obsidian benchmark for sidebar preset switching. It measures the current
 `applySidebarPresetInner` path against benchmark-only host strategy overlays on deterministic
 standard/stress fixtures, plus bounded high-volume stress and injected-failure scenarios.
-No production source was modified in the worktree; candidate code lives in
-`tests/bench/sidebar-switch/experiments/experimental-strategies.mjs` and is bundled into a
-temporary benchmark-only `main.js` by the runner (baseline always runs the normal build).
+Candidate code lives in `tests/bench/sidebar-switch/experiments/experimental-strategies.mjs`
+and is bundled into a temporary benchmark-only `main.js` by the runner (baseline always runs the
+normal build).
 
 > **Implementation status:** recommendations 1–3 are now production defaults in
 > `src/host/obsidian-host.ts` and `src/host/reconcile/apply.ts`. Re-measured production

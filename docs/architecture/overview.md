@@ -98,4 +98,4 @@ Sidebar apply uses `beginNoTransitions()` plus the desktop sidedock animation gu
 
 Unit tests cover pure planners, migration, storage, coordinator rollback/commit semantics, queue recovery, picker logic/actions/keybinds, diagnostics, and sidebar controller regressions. Headless Obsidian E2E tests (`tests/e2e/run.mjs`) cover live apply/verify, dirty state, HUD/picker/settings interactions. The fault E2E suite (`tests/e2e/run-faults.mjs`) covers injected apply/save/backup/native-mirror failures, concurrent rename/load, cross-workspace tab moves, and prototype-key safety. `verify:fast` builds, typechecks source/tests/build config, and runs unit tests.
 
-Related: [Obsidian interop](interop.md), [Reconciler](reconciler.md), [Development and testing](development.md), [Code style](code-style.md), [Obsidian API support](../research/obsidian-api-support.md).
+Related: [Obsidian interop](interop.md), [Reconciler](reconciler.md), [Development and testing](development.md), [Code style](code-style.md), [Research index](../research/README.md), [Obsidian API support](../research/obsidian-api-support.md).
