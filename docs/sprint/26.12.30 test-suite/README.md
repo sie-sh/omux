@@ -6,7 +6,8 @@ updated: 2026-12-30
 
 **Status:** planned. Baseline inspected at `main @ 1ca8c52` (clean before this doc). This is a
 working plan and evidence record while the rewrite is in progress; current product behavior and
-architecture stay authoritative in `docs/product/` and `docs/architecture/`.
+architecture stay authoritative in `docs/product/` and `docs/architecture/`. Execution handoff and
+progress live in [baton.md](baton.md).
 
 Test-writing playbook: [Testing guide](../../architecture/testing.md). Portable philosophy:
 [Testing philosophy](../../research/testing-philosophy.md).
@@ -186,17 +187,21 @@ harness ideas, and the accompanying warnings about mock drift.
 - Active test count is materially smaller (target roughly 60–70 cases), while failure and rollback
   coverage stays intact.
 
-## Open decisions
+## Decisions
 
-- Whether to add `fast-check` as a dev dependency for property tests, or start with small seeded
-  loops and no dependency.
-- Whether live E2E should run on every change or be the pre-deploy/release gate alongside
-  `verify:fast`.
-- Whether to keep `tests/smoke/` at all; recommend one fixture-based startup case instead.
-- Whether bench harnesses stay under `tests/bench/` (ignored by gates) or move to a top-level
-  `bench/` directory.
-- Whether mobile interaction coverage belongs in the blocking live suite or a separate optional
-  run.
+- No `fast-check` dependency initially; use small deterministic seeded property/invariant loops.
+- `verify:fast` (types + pure suite) blocks every change; the live Obsidian consistency gate is an
+  explicit pre-deploy/release command rather than a per-edit run.
+- Remove/replace `tests/smoke/` with one fixture-based startup scenario during cutover.
+- Keep bench harnesses under `tests/bench/` for now, excluded from gates and test counts.
+- Mobile runtime coverage is an optional smoke scenario; unit tests own platform gating.
+- Target roughly 60–70 active cases; no global coverage threshold; optional mutation/negative
+  controls only on critical pure contracts.
+- Begin with the contract map and shared oracle/fake seams; keep the old suite green until
+  replacement tests are proven to fail for the right reasons.
+
+Genuine open items: none blocking the rewrite; record any discovered tradeoff in this section and
+the baton.
 
 ## References
 
