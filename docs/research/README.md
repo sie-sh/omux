@@ -13,6 +13,7 @@ product behavior lives under [`docs/product/`](../product/); module architecture
 
 | Topic | Report | Notes |
 | --- | --- | --- |
+| Testing philosophy | [Testing philosophy](testing-philosophy.md) | Portable thesis and operating principles from testing literature |
 | Obsidian host API usage | [Obsidian API support](obsidian-api-support.md) | Public vs undocumented APIs used by `src/host/`; runtime guards and known limits |
 | Workspace switch animations | [Workspace switch animations](workspace-switch-animations.md) | Read-only source study of Obsidian tab/stacked-tab animations, WAAPI, smooth scroll, transitions, and candidate approaches |
 | Workspace switch strategies | [Workspace switch strategies](workspace-switch-strategies.md) | Harness comparison of transition suppression, instant stacked scroll, header WAAPI finishing, and full-layout rebuild control; outcome drove `src/host/switch-motion.ts` |

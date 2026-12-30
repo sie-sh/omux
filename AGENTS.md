@@ -17,18 +17,18 @@ Pointers and working tricks for the Omux repo. Feature behavior and authoritativ
 
 ## Testing rules
 
-- **Prove a test can fail** before trusting it: red-first for bugs, sabotage the subject, or invert an assertion; record concrete expected vs actual evidence, not "it failed". If it cannot be made to fail, replace or delete it and say which.
-- **Vacuity checklist**: no tautologies, the assertion actually calls the subject, no unused mocks, no expected value from the code under test, no unawaited/conditional assertions.
-- Never weaken assertions, delete failing tests, or add `@ts-ignore`/disable comments to get green.
-- **Flakes**: classify with evidence in `tests/flaky-inventory.md` (test-side vs product-side; environment conditions are test-side unless asserted/skipped). No entry ends at "flaky"; a forcing probe precedes the fix.
-- Build freshness: `test:e2e` self-builds; never run suites against stale `main.js`. See `docs/research/vim-motions-devops.md` and `docs/architecture/development.md`.
+Full playbook: `docs/architecture/testing.md`; portable thesis: `docs/research/testing-philosophy.md`; rewrite plan: `docs/sprint/26.12.30 test-suite/README.md`.
+
+- Choose the lowest layer that observes the behavior; assert independent observable outcomes, not implementation details. Prove new or critical tests can fail (red-first/sabotage/negative control), apply the vacuity checklist, and record concrete expected vs actual evidence.
+- Keep runs isolated and deterministic; use state predicates instead of fixed sleeps. Record flaky evidence in `tests/flaky-inventory.md` (test-side vs product-side; no terminal "flaky").
+- Never weaken assertions, delete failing tests, or silence failures to get green. `test:e2e` self-builds; never test stale `main.js`.
 
 ## Local docs map
 
 - Product behavior: `docs/product/workspaces.md`, `docs/product/sidebar-presets.md`, `docs/product/interface.md`.
-- Architecture/ownership: `docs/architecture/overview.md` (shared tree model, migration, concurrency), `docs/architecture/development.md` (commands, test layout, invariants), `docs/architecture/code-style.md` (contract comments, numbered phases, commit/rollback review rules), `docs/architecture/interop.md` (private API boundary, focus guard, hooks), `docs/architecture/reconciler.md` (shared reconciler rules).
+- Architecture/ownership: `docs/architecture/overview.md` (shared tree model, migration, concurrency), `docs/architecture/development.md` (commands, test layout), `docs/architecture/testing.md` (test-writing playbook, oracle, fault injection), `docs/architecture/code-style.md` (contract comments, numbered phases, commit/rollback review rules), `docs/architecture/interop.md` (private API boundary, focus guard, hooks), `docs/architecture/reconciler.md` (shared reconciler rules).
 - Rewrite rationale (implementation record): `docs/sprint/refactor2/rewrite/README.md`, `spec.md`, `plan.md`, `performance.md`, `testing.md`. Treat these as historical context where they differ from current architecture/product/source.
-- Research/API evidence: `docs/research/README.md` indexes current findings, historical studies, and capture rules: `obsidian-api-support.md` (public vs undocumented APIs), `workspace-switch-animations.md`, `workspace-switch-strategies.md`, `sidebar-switch-strategies.md`, `sidebar-plugin-source-study.md`, `sidebar-plugin-targets.md`, `notebook-navigator-internal-state.md`, `vim-motions-devops.md` (testing, verification, release/docs, and agent-tooling reference). Comparable plugin source studies live in `docs/refs/similar-plugins/` (`README.md` indexes them).
+- Research/API evidence: `docs/research/README.md` indexes current findings, historical studies, and capture rules: `testing-philosophy.md` (portable testing thesis), `obsidian-api-support.md` (public vs undocumented APIs), `workspace-switch-animations.md`, `workspace-switch-strategies.md`, `sidebar-switch-strategies.md`, `sidebar-plugin-source-study.md`, `sidebar-plugin-targets.md`, `notebook-navigator-internal-state.md`, `vim-motions-devops.md` (testing, verification, release/docs, and agent-tooling reference). Comparable plugin source studies live in `docs/refs/similar-plugins/` (`README.md` indexes them).
 - Completed sprint record: `docs/sprint/refactor2/README.md` and `architecture.md` are historical planning/delegation documents; current architecture is in `docs/architecture/overview.md`, and current behavior is under `docs/product/`. Lane specs beside the sprint README are historical.
 
 ## Reference material and tooling tricks

@@ -8,6 +8,9 @@ updated: 2026-12-30
 working plan and evidence record while the rewrite is in progress; current product behavior and
 architecture stay authoritative in `docs/product/` and `docs/architecture/`.
 
+Test-writing playbook: [Testing guide](../../architecture/testing.md). Portable philosophy:
+[Testing philosophy](../../research/testing-philosophy.md).
+
 ## Thesis
 
 Rewrite the test suite around **state invariants and one shared consistency oracle**, not around

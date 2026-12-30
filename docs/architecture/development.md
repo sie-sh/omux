@@ -49,30 +49,13 @@ old/        reference-only earlier tests, excluded from unit runs
 - `tests/support/fixtures.mjs` generates the seeded E2E/benchmark fixture; preserve its defaults when changing it. The workspace stress fixture is `generateWorkspaceSwitchFixture({ profile: "stress" })`.
 - Strategy/harness reports: [workspace-switch harness](../../tests/bench/workspace-switch/README.md), [workspace switch strategies](../research/workspace-switch-strategies.md), [sidebar switch strategies](../research/sidebar-switch-strategies.md), and the [research index](../research/README.md).
 
-## Testing rules
+## Testing guidance
 
-- **Prove a test can fail** before trusting it: red-first for bugs, sabotage the subject, or invert an assertion; record concrete expected vs actual evidence, not "it failed". If a test cannot be made to fail, replace or delete it and say which.
-- **Vacuity checklist**: no tautologies (`expect(true)`), the assertion actually calls the subject, no unused mocks, no expected value produced by the same code, no unawaited or conditional assertions.
-- Never weaken assertions, delete failing tests, or silence failures with `@ts-ignore`/lint-disable comments to get green.
-- **Build freshness**: `test:e2e` self-builds; do not run suites against a stale `main.js`.
-- **Failure discipline**: a failed E2E run writes a bounded JSON artifact under `artifacts/e2e-failures/` (error/stack, seed, temp/vault paths, timings summary, plugin error bundle, workspace/preset state, DOM summary, launch-log tail), kills the Obsidian process group, keeps the temp dir, and exits nonzero. Inspect the artifact and temp dir, then clean up leftover dirs/processes.
-- **Flakes**: record evidence and classify in [`tests/flaky-inventory.md`](../../tests/flaky-inventory.md); no entry may end at "flaky", and environment conditions count as test-side until asserted or explicitly skipped. See [Vim Motions devops/testing reference](../research/vim-motions-devops.md) for the adopted methodology.
+Test philosophy, layer selection, oracle checks, fault-injection rules, and the review checklist
+live in [Testing guide](testing.md). The portable version for other projects is
+[Testing philosophy](../research/testing-philosophy.md). The current rewrite plan is recorded in
+`docs/sprint/26.12.30 test-suite/README.md`.
 
-## Why tests are layered
-
-- **Static checks** catch source, test, and build-config type errors before runtime.
-- **Unit tests** cover pure logic without Obsidian: migration, comparison/capture policies, planning, keybinds, command registration, and queue semantics.
-- **E2E suites** cover live Obsidian behavior: user-facing commands, status bar, picker modes, HUD geometry, global search routing, startup/corrupt-data recovery, and restart/disable-enable.
-- **Real-plugin compatibility** can be checked by copying a plugin set read-only into a temporary vault; targets are in [Sidebar plugin compatibility targets](../research/sidebar-plugin-targets.md).
-
-## Non-obvious invariants
-
-- `getLayout()` is model serialization only. Tests must also inspect visible headers, leaf containers, order, active classes, visibility, open state, and focus.
-- Open state is checked after reconciliation because empty sidedocks can collapse as a side effect of layout mutation.
-- Fault injection is part of the suite: apply failure, persistence failure, overlapping selects, and failed cycling must restore live/store state and retract the HUD.
-
-## Limits
-
-- Runtime interop checks guard optional/private Obsidian methods at the host boundary; they cannot guarantee future Obsidian behavioral compatibility. E2E remains the source of truth for live behavior.
-- `old/` is historical reference only; current source and tests have no imports from it.
-- Headless Electron can occasionally fail on CDP/GPU startup. Treat that as a test-side environment issue until classified with evidence in `tests/flaky-inventory.md`; a lone rerun is not proof of determinism.
+Runtime interop checks guard optional/private Obsidian methods at the host boundary; they cannot
+guarantee future Obsidian behavior. Live E2E is the source of truth. `old/` is historical reference
+only; current tests have no imports from it.
