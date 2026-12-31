@@ -16,6 +16,20 @@ Workspaces and sidebar presets use the normalized `split` / `tabs` / `leaf` tree
 
 The tree is the persisted model. Obsidian's live workspace tree is an execution target, not the source of truth. Host adapters translate between the two.
 
+### Sizing and dimensions
+
+Obsidian exposes `dimension` as a flex-grow weight on any `WorkspaceItem`, and serializes it on splits, tab groups, and popout children. Omux stores only the subset that is durable layout state:
+
+| Surface | Storage | Owner / behavior |
+| --- | --- | --- |
+| Split proportions | `split.dimension` in tree | Captured on save; applied with `setDimension()` during reconcile. Omitted dimensions preserve live sizing; legacy/moved leaves are cleared with `setDimension(null)`. |
+| Tab-group `dimension` | Never stored | Dropped during load/compact/serialize even if present in old `data.json`. Tab headers and panes derive width from the live container, not workspace layout. |
+| Tab header width | Runtime only | Owned by Obsidian's `updateTabDisplay()` (inline `flex`/`width` plus 200 ms WAAPI add/remove animations). Omux must not write these styles or intercept the animation callbacks. |
+| Stacked tab geometry | Runtime only | Owned by Obsidian's `updateSlidingTabs()`, computed from current container width and header widths. Omux may defer it during a switch and replay it at finalize, but never persists it. |
+| Sidebar dock width | Optional (`surface.width`) | Policy-gated by **Save Sidebar Width**; applied with sidedock `setSize()`, not as a tree `dimension`. |
+
+The distinction matters because tab `dimension` values captured from live nodes are incidental flex weights, not stable user layout; persisting or applying them competes with Obsidian's own tab sizing and can freeze tab headers at stale widths. Split dimensions, by contrast, are the user's pane proportions and are the only tree `dimension` Omux manages.
+
 Workspace leaves keep stable IDs and full `viewState` across captures. Sidebar preset leaves keep stable IDs and `viewType` only (placement, not plugin view state). When a target preset uses a different leaf ID for a pane, sidebar apply binds target IDs onto live leaves by stable ID first, then view-type occurrence; the host then matches bound leaves by stable ID. Session pane state is cached by stable leaf ID, including for sidebar panes. Tree editing helpers (`src/core/workspaces.ts`, `src/core/sidebars.ts`) stay pure and synchronous.
 
 ## Operation ownership
