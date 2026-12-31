@@ -22,13 +22,13 @@ may create a dock copy while the popout copy remains.
 
 ## Commands (`omux:preset:*`, `omux:sidebar`, `omux:presets`, `omux:panes`)
 
-- `Open Sidebar…` (`Alt+Ctrl+Y`) — fuzzy picker; type a new name to create and activate a new blank preset. While open: `Alt+E` cycles tree/alphabetical/recent sorting, `Alt+Up/Down` reorders the selected preset, `Ctrl+R` renames it, `Ctrl+Backspace` (or the row X button on hover) deletes it. All picker keybinds are configurable in Settings.
-- `Sidebars > Open Presets…` (`omux:presets`) — opens the unified picker focused on presets only (`#` mode under `!` sidebar).
+- `Sidebars > Open Sidebar…` (`Alt+Ctrl+Y`) — fuzzy picker; type a new name to create and activate a new blank preset. While open: `Alt+E` cycles tree/alphabetical/recent sorting, `Alt+Up/Down` reorders the selected preset, `Ctrl+R` renames it, `Ctrl+Backspace` (or the row X button on hover) deletes it. All picker keybinds are configurable in Settings.
+- `Sidebars > Open Preset…` (`omux:presets`) — opens the unified picker focused on presets only (`#` mode under `!` sidebar).
 - `Sidebars > New Preset…` (`omux:preset:new`) — prompted new sidebar preset.
 - `Sidebars > Next Preset` / `Sidebars > Previous Preset` (`Alt+Ctrl+P` / `Alt+Ctrl+U`)
 - `Sidebars > Recent Preset` (`omux:preset:recent`) — switch to the most recently used other preset.
 - `Sidebars > Preset > Rename Preset…`, `Sidebars > Preset > Close Preset`, and `Sidebars > Preset > Swap Preset with Next` / `Sidebars > Preset > Swap Preset with Previous` (swap disabled by default).
-- `Sidebars > Open Panes…` (`omux:panes`) — opens the unified picker in the nested `$` panes-only mode under `!` sidebar, then picks which sidebar (left/right), ordered by most recent add. `Alt+E` cycles tree/alphabetical/recent sorting and `Alt+Up/Down` reorders panes when not alphabetically sorted (no rename/delete). `Ctrl+Enter` on a raw pane row adds a new pane to the current preset regardless of Unique Sidebar Panes. Choosing a pane keeps keyboard focus on the active note when a note was focused; if the pane is already open it is revealed instead of duplicated, and with **Unique Sidebar Panes** enabled a pane only present in another preset switches to that preset and reveals it. A failed reveal does not mark the pane handled.
+- `Sidebars > Open Pane…` (`omux:panes`) — opens the unified picker in the nested `$` panes-only mode under `!` sidebar, then picks which sidebar (left/right), ordered by most recent add. `Alt+E` cycles tree/alphabetical/recent sorting and `Alt+Up/Down` reorders panes when not alphabetically sorted (no rename/delete). `Ctrl+Enter` on a raw pane row adds a new pane to the current preset regardless of Unique Sidebar Panes. Choosing a pane keeps keyboard focus on the active note when a note was focused; if the pane is already open it is revealed instead of duplicated, and with **Unique Sidebar Panes** enabled a pane only present in another preset switches to that preset and reveals it. A failed reveal does not mark the pane handled.
 
 ## Global search routing
 

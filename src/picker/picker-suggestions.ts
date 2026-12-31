@@ -8,7 +8,7 @@ export function basePickerHeading(item: PickItem, searching: boolean): string | 
     return searching && item.workspaceName ? `Space > ${item.workspaceName}` : "Workspaces";
   }
   if (item.kind === "preset" || item.kind === "pane") {
-    return searching && item.presetName ? `Preset > ${item.presetName}` : "Sidebar";
+    return searching && item.presetName ? `Preset > ${item.presetName}` : "Sidebars";
   }
   if (item.kind === "action") {
     return item.group ? `Commands > ${ACTION_GROUP_HEADINGS[item.group]}` : "Commands";

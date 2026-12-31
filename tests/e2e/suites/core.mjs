@@ -268,7 +268,7 @@ export async function run(ctx) {
       };
     `);
     assert.deepEqual(headings.headings, [
-      "Workspaces", "Sidebar", "Commands > General", "Commands > Picker", "Commands > Workspace", "Commands > Sidebar", "Panes",
+      "Workspaces", "Sidebars", "Commands > General", "Commands > Picker", "Commands > Workspaces", "Commands > Sidebars", "Panes",
     ]);
     assert.equal(headings.selectableHeadings, false);
     assert.ok(headings.commandRows > 0);
@@ -288,8 +288,8 @@ export async function run(ctx) {
         sidebarMoveLastEnabled: p.getCommandActionEnabled("preset:swap-previous"),
         moveNextRegistered: !!app.commands.commands["omux:space:swap-next"],
         nextRegistered: !!app.commands.commands["omux:space:next"],
-        spacesPickerRegistered: (app.commands.commands["omux:spaces"]?.name ?? "").endsWith("Open Spaces…"),
-        presetsPickerRegistered: (app.commands.commands["omux:presets"]?.name ?? "").endsWith("Open Presets…"),
+        spacesPickerRegistered: (app.commands.commands["omux:spaces"]?.name ?? "").endsWith("Open Space…"),
+        presetsPickerRegistered: (app.commands.commands["omux:presets"]?.name ?? "").endsWith("Open Preset…"),
       };
       const ribbonIds = ["all", "workspace", "spaces", "tabs", "sidebar", "presets", "panes", "actions"];
       const ribbonBefore = Object.fromEntries(ribbonIds.map((id) => [id, p.getRibbonItemEnabled(id)]));

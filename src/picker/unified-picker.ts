@@ -360,7 +360,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     return ACTION_GROUP_ORDER.flatMap((group) =>
       ACTIONS.filter((action) => action.group === group && action.command && available[`omux:${commandIdForAction(action)}`])
         .map((action) => ({
-          kind: "action" as const, label: actionMenuLabel(action),
+          kind: "action" as const, label: action.pickerLabel ?? actionMenuLabel(action),
           actionId: `omux:${commandIdForAction(action)}`, group: action.group, indent: 1,
         })),
     );

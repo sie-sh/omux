@@ -10,15 +10,15 @@ Each workspace stores its main-area tree: splits, split flex sizing (`dimension`
 
 ## Commands (`omux:space:*`, `omux:workspace`, `omux:spaces`, `omux:tabs`)
 
-- `Open Workspace…` (`Alt+Y`) — fuzzy vertical list of workspaces with their open tabs listed below each; type a new name to create one. While open: `Alt+E` cycles tree/alphabetical/recent sorting, `Alt+Up/Down` reorders the selected workspace (or moves a selected tab before/after another tab across workspaces), `Ctrl+R` renames it, and `Ctrl+Backspace` (or the row X button on hover) deletes it. All picker keybinds are configurable in Settings.
-- `Workspaces > Open Spaces…` / `Workspaces > Open Tabs…` — focused picker modes listing spaces only or tabs only.
+- `Workspaces > Open Workspace…` (`Alt+Y`) — fuzzy vertical list of workspaces with their open tabs listed below each; type a new name to create one. While open: `Alt+E` cycles tree/alphabetical/recent sorting, `Alt+Up/Down` reorders the selected workspace (or moves a selected tab before/after another tab across workspaces), `Ctrl+R` renames it, and `Ctrl+Backspace` (or the row X button on hover) deletes it. All picker keybinds are configurable in Settings.
+- `Workspaces > Open Space…` / `Workspaces > Open Tab…` — focused picker modes listing spaces only or tabs only.
 - `Workspaces > Next Space` / `Workspaces > Previous Space` (`Alt+P` / `Alt+U`)
 - `Workspaces > New Space` — immediately creates and switches to the next auto-named `workspace N` (no prompt) with all main tabs cleared and the current sidebars kept.
 - `Workspaces > Recent Space` — switch to the most recently used other workspace.
 - `Workspaces > Space > Rename Space…` (`Alt+Shift+N`)
 - `Workspaces > Space > Close Space` — close the active workspace and activate the next one. Closing the last open tab of a workspace also closes that workspace and switches to the next (including when the tab is closed just before a switch, unload, or debounced autosave); closing the only remaining workspace replaces it with a fresh `default` workspace. Disable **Close workspace when all tabs are closed** under Settings → Behavior to keep the empty workspace instead.
 - `Workspaces > Space > Swap Space with Next` / `Workspaces > Space > Swap Space with Previous` — reorder the active space in cycle order (disabled by default).
-- `Workspaces > Space > Move Tab to Space…` — move the current main tab to another workspace; if the source workspace loses its last tab it is closed and the target workspace becomes active.
+- `Workspaces > Tab > Move Tab to Space…` — move the current main tab to another workspace; if the source workspace loses its last tab it is closed and the target workspace becomes active.
 - `Actions…` (`omux:actions`) — opens the unified picker in `>` Omux actions mode.
 
 ## Behavior

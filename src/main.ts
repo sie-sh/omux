@@ -14,7 +14,7 @@ import { SidebarRuntime } from "./runtime/sidebar-runtime";
 import { ObsidianHost } from "./host/obsidian-host";
 import { actionById, actionToggle, type PickerActionId } from "./core/actions";
 import { CommandController } from "./features/command-controller";
-import { RibbonController } from "./features/ribbon-controller";
+import { RibbonController, isLeftRibbonState, removeRibbonItem } from "./features/ribbon-controller";
 import { OmuxSettingTab } from "./settings";
 import { ConfirmModal, NameModal } from "./ui/name-modal";
 import { UnifiedPickerModal } from "./picker/unified-picker";
@@ -22,30 +22,6 @@ import { StatusBarController } from "./ui/status-bar";
 import { NavigationHud } from "./ui/navigation-hud";
 import { reportError } from "./errors";
 import { debugLog, logger, logError, setDebugLogging } from "./logging";
-
-interface RibbonItemState {
-  id: string;
-  title: string;
-  hidden: boolean;
-}
-
-interface LeftRibbonState {
-  items: RibbonItemState[];
-  onChange(save: boolean): void;
-}
-
-function isRibbonItemState(value: unknown): value is RibbonItemState {
-  return !!value && typeof value === "object" &&
-    "id" in value && typeof value.id === "string" &&
-    "title" in value && typeof value.title === "string" &&
-    "hidden" in value && typeof value.hidden === "boolean";
-}
-
-function isLeftRibbonState(value: unknown): value is LeftRibbonState {
-  return !!value && typeof value === "object" &&
-    "items" in value && Array.isArray(value.items) && value.items.every(isRibbonItemState) &&
-    "onChange" in value && typeof value.onChange === "function";
-}
 
 export default class OmuxPlugin extends Plugin {
   private readonly documentStore = new DocumentStore({ version: OMUX_DATA_VERSION, settings: defaultOmuxSettings() });
@@ -162,7 +138,7 @@ export default class OmuxPlugin extends Plugin {
     });
     this.ribbonController = new RibbonController({
       addRibbonIcon: (icon, title, callback) => this.addRibbonIcon(icon, title, callback),
-      setRibbonItemsHidden: (entries) => this.setRibbonItemsHidden(entries),
+      removeRibbonIcon: (title, element) => this.removeRibbonIcon(title, element),
       isActionEnabled: (id) => this.getRibbonItemEnabled(id),
       context: () => this,
       reportError: (message, err, id) => reportError(message, "ribbon", "ribbon action failed", { id, error: String(err) }),
@@ -521,20 +497,11 @@ export default class OmuxPlugin extends Plugin {
     this.commandController?.sync();
   }
 
-  setRibbonItemsHidden(entries: Array<{ title: string; hidden: boolean }>): void {
+  removeRibbonIcon(title: string, element: HTMLElement): void {
+    element.remove();
     const ribbon = this.app.workspace.leftRibbon;
     if (!isLeftRibbonState(ribbon)) return;
-    let changed = false;
-    for (const entry of entries) {
-      // Mobile ribbon menu filters leftRibbon.items on hidden; CSS display alone does not hide it there.
-      const id = `${this.manifest.id}:${entry.title}`;
-      const item = ribbon.items.find((candidate) => candidate.id === id) ??
-        ribbon.items.find((candidate) => candidate.title === entry.title);
-      if (!item || item.hidden === entry.hidden) continue;
-      item.hidden = entry.hidden;
-      changed = true;
-    }
-    if (changed) ribbon.onChange(false);
+    removeRibbonItem(ribbon, `${this.manifest.id}:${title}`, title);
   }
 
   getRibbonItemEnabled(id: string): boolean {

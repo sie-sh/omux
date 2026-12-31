@@ -6,8 +6,8 @@ export const ACTION_GROUP_ORDER: ActionGroup[] = ["general", "picker", "workspac
 
 export const ACTION_GROUP_HEADINGS: Record<ActionGroup, string> = {
   general: "General",
-  workspace: "Workspace",
-  sidebar: "Sidebar",
+  workspace: "Workspaces",
+  sidebar: "Sidebars",
   picker: "Picker",
 };
 
@@ -47,12 +47,14 @@ export interface ActionDefinition {
   command?: ActionCommand;
   ribbon?: ActionRibbon;
   picker?: ActionPickerEntry;
+  /** Optional picker Actions label override when the row must keep its domain prefix. */
+  pickerLabel?: string;
 }
 
 export const ACTIONS: ActionDefinition[] = [
   {
     id: "all",
-    label: "All",
+    label: "Open All…",
     description: "Open the all picker.",
     group: "general",
     command: { name: "Open All…", defaultEnabled: true },
@@ -61,7 +63,7 @@ export const ACTIONS: ActionDefinition[] = [
   },
   {
     id: "actions",
-    label: "Actions",
+    label: "Actions…",
     description: "Open the Omux actions picker.",
     group: "general",
     command: { name: "Actions…", defaultEnabled: true },
@@ -78,7 +80,7 @@ export const ACTIONS: ActionDefinition[] = [
   },
   {
     id: "space:rename",
-    label: "Rename Space",
+    label: "Rename Space…",
     description: "Rename the active space.",
     group: "workspace",
     command: { name: "Workspaces > Space > Rename Space…", hotkeys: [{ modifiers: ["Alt", "Shift"], key: "N" }], defaultEnabled: true },
@@ -129,7 +131,7 @@ export const ACTIONS: ActionDefinition[] = [
   },
   {
     id: "preset:new",
-    label: "New Preset",
+    label: "New Preset…",
     description: "Create a new sidebar preset.",
     group: "sidebar",
     desktopOnly: true,
@@ -138,7 +140,7 @@ export const ACTIONS: ActionDefinition[] = [
   },
   {
     id: "preset:rename",
-    label: "Rename Preset",
+    label: "Rename Preset…",
     description: "Rename the active sidebar preset.",
     group: "sidebar",
     desktopOnly: true,
@@ -196,58 +198,60 @@ export const ACTIONS: ActionDefinition[] = [
   },
   {
     id: "workspace",
-    label: "Workspace",
+    label: "Open Workspace…",
     description: "Open the workspace picker.",
     group: "picker",
-    command: { name: "Open Workspace…", hotkeys: [{ modifiers: ["Alt"], key: "Y" }], defaultEnabled: true },
+    command: { name: "Workspaces > Open Workspace…", hotkeys: [{ modifiers: ["Alt"], key: "Y" }], defaultEnabled: true },
+    pickerLabel: "Workspaces > Open Workspace…",
     ribbon: { icon: "lucide-folder-open", defaultEnabled: true },
     picker: { path: "workspace" },
   },
   {
     id: "spaces",
-    label: "Spaces",
+    label: "Open Space…",
     description: "Open the saved spaces picker.",
     group: "picker",
-    command: { name: "Workspaces > Open Spaces…", defaultEnabled: true },
+    command: { name: "Workspaces > Open Space…", defaultEnabled: true },
     ribbon: { icon: "lucide-folder", defaultEnabled: false },
     picker: { path: "workspace > spaces" },
   },
   {
     id: "tabs",
-    label: "Tabs",
+    label: "Open Tab…",
     description: "Open the individual tabs picker.",
     group: "picker",
-    command: { name: "Workspaces > Open Tabs…", defaultEnabled: true },
+    command: { name: "Workspaces > Open Tab…", defaultEnabled: true },
     ribbon: { icon: "lucide-file", defaultEnabled: false },
     picker: { path: "workspace > tabs" },
   },
   {
     id: "sidebar",
-    label: "Sidebar",
+    label: "Open Sidebar…",
     description: "Open the sidebar picker.",
     group: "picker",
     desktopOnly: true,
-    command: { name: "Open Sidebar…", hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "Y" }], defaultEnabled: true },
+    command: { name: "Sidebars > Open Sidebar…", hotkeys: [{ modifiers: ["Alt", "Ctrl"], key: "Y" }], defaultEnabled: true },
+    pickerLabel: "Sidebars > Open Sidebar…",
     ribbon: { icon: "lucide-panel-right", defaultEnabled: false },
     picker: { path: "sidebar" },
   },
   {
     id: "presets",
-    label: "Presets",
+    label: "Open Preset…",
     description: "Open the sidebar presets picker.",
     group: "picker",
     desktopOnly: true,
-    command: { name: "Sidebars > Open Presets…", defaultEnabled: true },
+    command: { name: "Sidebars > Open Preset…", defaultEnabled: true },
     ribbon: { icon: "lucide-list", defaultEnabled: false },
     picker: { path: "sidebar > presets" },
   },
   {
     id: "panes",
-    label: "Panes",
+    label: "Open Pane…",
     description: "Open the sidebar panes picker.",
     group: "picker",
     desktopOnly: true,
-    command: { name: "Sidebars > Open Panes…", defaultEnabled: true },
+    command: { name: "Sidebars > Open Pane…", defaultEnabled: true },
     ribbon: { icon: "lucide-square-dashed", defaultEnabled: false },
     picker: { path: "sidebar > panes" },
   },
@@ -256,7 +260,7 @@ export const ACTIONS: ActionDefinition[] = [
     label: "Move Tab",
     description: "Move the current tab to another space.",
     group: "workspace",
-    command: { name: "Workspaces > Space > Move Tab to Space…", defaultEnabled: true },
+    command: { name: "Workspaces > Tab > Move Tab to Space…", defaultEnabled: true },
   },
 ];
 

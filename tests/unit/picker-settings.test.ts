@@ -60,9 +60,9 @@ describe("picker and settings contracts", () => {
         ];
         expect(basePickerHeading({ kind: "workspace", label: "Alpha", workspaceName: "Alpha" }, false)).toBe("Workspaces");
         expect(basePickerHeading({ kind: "tab", label: "Note", workspaceName: "Alpha" }, true)).toBe("Space > Alpha");
-        expect(basePickerHeading({ kind: "preset", label: "Calm", presetName: "Calm" }, false)).toBe("Sidebar");
+        expect(basePickerHeading({ kind: "preset", label: "Calm", presetName: "Calm" }, false)).toBe("Sidebars");
         expect(basePickerHeading({ kind: "pane", label: "Outline", presetName: "Calm" }, true)).toBe("Preset > Calm");
-        expect(basePickerHeading({ kind: "action", label: "Open", group: "workspace" }, true)).toBe("Commands > Workspace");
+        expect(basePickerHeading({ kind: "action", label: "Open", group: "workspace" }, true)).toBe("Commands > Workspaces");
         expect(basePickerHeading({ kind: "availablePane", label: "Outline" }, true)).toBe("Panes");
         const ordered = orderPickerMatches(
           matches,
@@ -87,14 +87,14 @@ describe("picker and settings contracts", () => {
     await runCases([
       ["defines breadcrumb, placeholder, empty text, and symbol hints for every mode", () => {
         const expected: Record<PickerCurrentMode, [string, string, string, string[]]> = {
-          base: ["omux", "Go anywhere…", "No spaces", ["actions actions", "workspace workspace", "sidebar sidebar"]],
+          base: ["omux", "Go anywhere…", "No spaces", ["actions actions", "workspace workspaces", "sidebar sidebars"]],
           actions: ["omux > actions", "Actions…", "No actions", []],
-          workspace: ["omux > workspace", "Workspace… (type a new name to create)", "No saved spaces", ["entities spaces", "items tabs"]],
-          spaces: ["omux > workspace > spaces", "Spaces… (type a new name to create)", "No saved spaces", ["entities spaces", "items tabs"]],
-          tabs: ["omux > workspace > tabs", "Pick a tab…", "No open tabs", []],
-          sidebar: ["omux > sidebar", "Sidebar…", "No sidebar presets", ["entities presets", "items panes"]],
-          presets: ["omux > sidebar > presets", "Presets… (type a new name to create)", "No sidebar presets", ["entities presets", "items panes"]],
-          panes: ["omux > sidebar > panes", "Pick a pane to add…", "No available panes", []],
+          workspace: ["omux > workspaces", "Workspace… (type a new name to create)", "No saved spaces", ["entities spaces", "items tabs"]],
+          spaces: ["omux > workspaces > spaces", "Spaces… (type a new name to create)", "No saved spaces", ["entities spaces", "items tabs"]],
+          tabs: ["omux > workspaces > tabs", "Pick a tab…", "No open tabs", []],
+          sidebar: ["omux > sidebars", "Sidebar…", "No sidebar presets", ["entities presets", "items panes"]],
+          presets: ["omux > sidebars > presets", "Presets… (type a new name to create)", "No sidebar presets", ["entities presets", "items panes"]],
+          panes: ["omux > sidebars > panes", "Pick a pane to add…", "No available panes", []],
         };
         for (const mode of Object.keys(expected) as PickerCurrentMode[]) {
           const meta = PICKER_MODE_META[mode];
