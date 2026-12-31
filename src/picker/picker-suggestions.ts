@@ -5,10 +5,10 @@ import type { PickItem } from "./types";
 /** Base-mode heading; non-empty searches identify the owning space or sidebar preset. */
 export function basePickerHeading(item: PickItem, searching: boolean): string | undefined {
   if (item.kind === "workspace" || item.kind === "tab") {
-    return searching && item.workspaceName ? `Workspaces > ${item.workspaceName}` : "Workspaces";
+    return searching && item.workspaceName ? `Space > ${item.workspaceName}` : "Workspaces";
   }
   if (item.kind === "preset" || item.kind === "pane") {
-    return searching && item.presetName ? `Sidebar > ${item.presetName}` : "Sidebar";
+    return searching && item.presetName ? `Preset > ${item.presetName}` : "Sidebar";
   }
   if (item.kind === "action") {
     return item.group ? `Commands > ${ACTION_GROUP_HEADINGS[item.group]}` : "Commands";

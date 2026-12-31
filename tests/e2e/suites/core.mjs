@@ -273,10 +273,10 @@ export async function run(ctx) {
     assert.equal(headings.selectableHeadings, false);
     assert.ok(headings.commandRows > 0);
     assert.ok(headings.paneRows > 0);
-    assert.deepEqual(headings.searchHeadings, [`Workspaces > ${headings.firstSpace}`]);
-    assert.deepEqual(headings.presetSearchHeadings, [`Sidebar > ${headings.firstPreset}`]);
+    assert.deepEqual(headings.searchHeadings, [`Space > ${headings.firstSpace}`]);
+    assert.deepEqual(headings.presetSearchHeadings, [`Preset > ${headings.firstPreset}`]);
     assert.ok(headings.multiHeadings.length >= 2, `expected matches across spaces: ${JSON.stringify(headings.multiHeadings)}`);
-    assert.ok(headings.multiHeadings.every((heading) => heading.startsWith("Workspaces > ")));
+    assert.ok(headings.multiHeadings.every((heading) => heading.startsWith("Space > ")));
     assert.equal(new Set(headings.multiHeadings).size, headings.multiHeadings.length);
 
     const commandResult = await actionEval("commands.ribbonDefaults", `

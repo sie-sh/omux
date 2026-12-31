@@ -59,9 +59,9 @@ describe("picker and settings contracts", () => {
           { item: space, match: { score: 0, matches: [] } },
         ];
         expect(basePickerHeading({ kind: "workspace", label: "Alpha", workspaceName: "Alpha" }, false)).toBe("Workspaces");
-        expect(basePickerHeading({ kind: "tab", label: "Note", workspaceName: "Alpha" }, true)).toBe("Workspaces > Alpha");
+        expect(basePickerHeading({ kind: "tab", label: "Note", workspaceName: "Alpha" }, true)).toBe("Space > Alpha");
         expect(basePickerHeading({ kind: "preset", label: "Calm", presetName: "Calm" }, false)).toBe("Sidebar");
-        expect(basePickerHeading({ kind: "pane", label: "Outline", presetName: "Calm" }, true)).toBe("Sidebar > Calm");
+        expect(basePickerHeading({ kind: "pane", label: "Outline", presetName: "Calm" }, true)).toBe("Preset > Calm");
         expect(basePickerHeading({ kind: "action", label: "Open", group: "workspace" }, true)).toBe("Commands > Workspace");
         expect(basePickerHeading({ kind: "availablePane", label: "Outline" }, true)).toBe("Panes");
         const ordered = orderPickerMatches(
