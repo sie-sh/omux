@@ -36,7 +36,7 @@ Full playbook: `docs/architecture/testing.md`; portable thesis: `docs/research/t
 - Local reference repos under the sibling `ref/` directory: `obsidian-api`, `obsidian-developer-docs`, `obsidian-typings`, `motions`, `notebook-navigator`. Use freely for API patterns and source comparisons; they are not part of this repo.
 - Obsidian declarations: `node_modules/obsidian/obsidian.d.ts`; installed app for source/UI evidence: `/usr/lib/obsidian/app.asar` (read-only). Unofficial/internal typings are in the reference repos.
 - All undocumented/private Obsidian API access is isolated in `src/host/` (host adapter/interop/reconcile/motion/pane-state). Keep new private access there, guard it with runtime checks, and document it in `docs/research/obsidian-api-support.md`.
-- `main.js` and root `styles.css` are generated and ignored; edit TypeScript/CSS under `src/` and run `bun run build`/`verify:fast`. `manifest.json` is tracked; the build copies `src/styles.css` to root `styles.css`.
+- `main.js` and root `styles.css` are generated but tracked for BRAT/default-branch installs; edit TypeScript/CSS under `src/`, run `bun run build`/`verify:fast`, and commit the rebuilt root `main.js` and `styles.css` before pushing. `manifest.json` is tracked; the build copies `src/styles.css` to root `styles.css`.
 - Shared domain types live in `src/base/{tree,data,pane-state,picker-ids}.ts`; serialization lives in `src/core/tree.ts`, `src/core/workspaces.ts`, `src/core/sidebars.ts`; persistence schema/migration lives in `src/core/migration.ts`. Data changes must preserve existing schema/migration and not break the fixture format.
 
 ## Working constraints

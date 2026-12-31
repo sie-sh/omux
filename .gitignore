@@ -8,9 +8,7 @@
 # npm
 node_modules/
 
-# Generated plugin bundle
-main.js
-styles.css
+# Generated source maps (main.js and styles.css are tracked for BRAT)
 *.map
 
 # Obsidian local state

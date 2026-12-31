@@ -19,7 +19,11 @@ bun run verify       # alias for verify:fast
 bun run bench        # manual benchmark harness (tests/bench/run.mjs)
 ```
 
-`test:e2e` always rebuilds `main.js` first, so it cannot run against a stale bundle. `check:tests` runs with `@types/bun` for `bun:test`; `check:config` uses `allowJs`/`checkJs` for the root build config. Tests and config are in separate tsconfigs (`tsconfig.tests.json`, `tsconfig.config.json`) from `src/` (`tsconfig.json`).
+ `test:e2e` always rebuilds `main.js` first, so it cannot run against a stale bundle. `check:tests` runs with `@types/bun` for `bun:test`; `check:config` uses `allowJs`/`checkJs` for the root build config. Tests and config are in separate tsconfigs (`tsconfig.tests.json`, `tsconfig.config.json`) from `src/` (`tsconfig.json`).
+
+## Build artifacts
+
+`main.js` and root `styles.css` are generated build artifacts but are tracked at the repository root so BRAT and default-branch installs work without depending on release assets. Before every push, run `bun run build` (or `bun run verify:fast`), then commit the rebuilt `main.js` and `styles.css` together with any source change and matching `manifest.json` version. Never hand-edit the generated files; if a rebase or merge changes source, rebuild and include the result.
 
 ## Working constraints
 
