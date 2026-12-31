@@ -8,7 +8,7 @@ updated: 2026-12-30
 > installed `obsidian.asar!/app.js` 1.15.1 build and 1.16 declarations before the switch-motion
 > implementation. Candidate methods were then measured in
 > [Workspace switch strategies](workspace-switch-strategies.md); production behavior lives in
-> `src/host/switch-motion.ts` and `docs/sprint/refactor2/rewrite/performance.md`. The harness
+> `src/host/switch-motion.ts` and `docs/sprint/26.12.22 refactor2/rewrite/performance.md`. The harness
 > contract and commands remain in `tests/bench/workspace-switch/README.md`.
 
 Research for the isolated headless harness in `tests/bench/workspace-switch/`.

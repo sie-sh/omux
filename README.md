@@ -24,7 +24,7 @@ Install **BRAT** from Obsidian's Community Plugins, then use **Add Beta Plugin**
 
 - Product: [Workspaces](docs/product/workspaces.md), [Sidebar presets](docs/product/sidebar-presets.md), [Picker, HUD, settings, and mobile](docs/product/interface.md)
 - Architecture: [Overview](docs/architecture/overview.md), [Reconciler](docs/architecture/reconciler.md), [Obsidian interop](docs/architecture/interop.md), [Development and testing](docs/architecture/development.md), [Code style](docs/architecture/code-style.md)
-- Rewrite: [Rewrite documentation](docs/sprint/refactor2/rewrite/README.md), [Specification](docs/sprint/refactor2/rewrite/spec.md), [Implementation plan](docs/sprint/refactor2/rewrite/plan.md)
+- Rewrite: [Rewrite documentation](<docs/sprint/26.12.22 refactor2/rewrite/README.md>), [Specification](<docs/sprint/26.12.22 refactor2/rewrite/spec.md>), [Implementation plan](<docs/sprint/26.12.22 refactor2/rewrite/plan.md>)
 - Research: [Research index](docs/research/README.md) - API support, workspace/sidebar switch findings, plugin studies, and Vim Motions devops; [comparable plugin reference reports](docs/research/similar-plugins/README.md)
 
 ## License

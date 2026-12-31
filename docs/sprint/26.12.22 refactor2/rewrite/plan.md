@@ -47,7 +47,7 @@ updated: 2026-12-30
 - [x] Native settings definitions with Sidebar/General/Keybinds page/Advanced.
 - [x] Reset plugin state with confirmation/backup.
 - [x] Picker indentation, subdued hints, hover-only close, keybinds.
-- [x] Rewrite docs under `docs/sprint/refactor2/rewrite/`; research docs under `docs/research/`.
+- [x] Rewrite docs under `docs/sprint/26.12.22 refactor2/rewrite/`; research docs under `docs/research/`.
 
 ## Remaining
 

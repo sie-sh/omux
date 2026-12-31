@@ -7,7 +7,7 @@ updated: 2026-12-30
 Research findings, source studies, and benchmark results that inform Omux's design. Current
 product behavior lives under [`docs/product/`](../product/); module architecture lives under
 [`docs/architecture/`](../architecture/); historical rewrite planning lives under
-[`docs/sprint/refactor2/`](../sprint/refactor2/).
+[`docs/sprint/26.12.22 refactor2/`](<../sprint/26.12.22 refactor2/>).
 
 ## Current findings
 
@@ -34,8 +34,8 @@ workspace, sidebar, and navigation plugins. Their checkouts live outside the rep
 - Workspace strategy harness (CLI, fixtures, metrics, artifact schema): [`tests/bench/workspace-switch/README.md`](../../tests/bench/workspace-switch/README.md)
 - Sidebar strategy/stress harness: [`tests/bench/sidebar-switch/`](../../tests/bench/sidebar-switch/) (see findings above)
 - Main E2E/fault/stress commands and verification rules: [Development and testing](../architecture/development.md)
-- Implemented switch performance decisions: [Performance record](../sprint/refactor2/rewrite/performance.md)
-- Rewrite specification and rationale (historical implementation record): [`docs/sprint/refactor2/rewrite/`](../sprint/refactor2/rewrite/README.md)
+- Implemented switch performance decisions: [Performance record](<../sprint/26.12.22 refactor2/rewrite/performance.md>)
+- Rewrite specification and rationale (historical implementation record): [`docs/sprint/26.12.22 refactor2/rewrite/`](<../sprint/26.12.22 refactor2/rewrite/README.md>)
 
 ## Research capture rules
 

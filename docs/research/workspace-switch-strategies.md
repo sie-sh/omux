@@ -6,7 +6,7 @@ updated: 2026-12-30
 
 Harness: [`tests/bench/workspace-switch/`](../../tests/bench/workspace-switch/README.md). Source study of Obsidian's animations:
 [Workspace switch animations](workspace-switch-animations.md). Implemented behavior:
-[performance record](../sprint/refactor2/rewrite/performance.md) and `src/host/switch-motion.ts`.
+[performance record](<../sprint/26.12.22 refactor2/rewrite/performance.md>) and `src/host/switch-motion.ts`.
 
 **Status:** historical experiment record that selected the workspace switch motion guard. Numbers are
 from the workspace-switch harness, not production benchmarks or gates.
