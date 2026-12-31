@@ -1,6 +1,6 @@
 {
   "name": "omux",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Tmux-like Obsidian workspace and sidebar-preset multiplexer",
   "author": "seace",
   "main": "main.js",
