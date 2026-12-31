@@ -77,7 +77,7 @@ export function createSettingsSchema(plugin: OmuxPlugin): SettingsSchema {
     toggle(
       "showNavigationHud",
       "Navigation HUD",
-      "Show the navigation HUD when cycling workspaces or sidebar presets.",
+      "Show the navigation HUD when cycling workspaces or sidebar presets, or jumping to a numbered space.",
       () => plugin.getNavigationHudEnabled(),
       (value) => plugin.setNavigationHudEnabled(value),
     ),

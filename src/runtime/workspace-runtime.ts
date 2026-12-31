@@ -107,6 +107,10 @@ export class WorkspaceRuntime {
     return this.host.getMostRecentMainLeaf();
   }
 
+  getFocusedMainLeaf(): ReturnType<ObsidianHost["getFocusedMainLeaf"]> {
+    return this.host.getFocusedMainLeaf();
+  }
+
   revealAndActivateLeaf(leaf: Parameters<ObsidianHost["revealAndActivateLeaf"]>[0]): Promise<void> {
     return this.host.revealAndActivateLeaf(leaf);
   }

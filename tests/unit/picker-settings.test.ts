@@ -103,8 +103,8 @@ describe("picker and settings contracts", () => {
         }
       }],
       ["applies moveTab placeholder and empty-state overrides", () => {
-        expect(placeholderForMode("workspace", true)).toBe("Move current tab to space…");
-        expect(placeholderForMode("spaces", true)).toBe("Move current tab to space…");
+        expect(placeholderForMode("workspace", true)).toBe("Move focused tab to space…");
+        expect(placeholderForMode("spaces", true)).toBe("Move focused tab to space…");
         expect(placeholderForMode("workspace", false)).toBe("Workspace… (type a new name to create)");
         expect(emptyStateForMode("spaces", true)).toBe("No other spaces");
         expect(emptyStateForMode("workspace", true)).toBe("No saved spaces");

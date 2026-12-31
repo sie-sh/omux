@@ -7,7 +7,7 @@ import type { PickerKeybindAction, PickerSymbolAction } from "../base/picker-ids
 import { collectSidebarViewTypes, paneIcon, paneLabel } from "../core/sidebars";
 import {
   ACTIONS, ACTION_GROUP_HEADINGS, ACTION_GROUP_ORDER,
-  actionMenuLabel, commandIdForAction, type ActionGroup,
+  actionMenuLabel, actionShownInPicker, commandIdForAction, type ActionGroup,
 } from "../core/actions";
 import { PICKER_KEYBIND_CONTROLS, resolvePickerKeybind } from "./keybinds";
 import { availablePickerActions, isPickerActionAvailable, type PickerAction } from "./picker-actions";
@@ -189,6 +189,15 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
 
   private handleKeyDown(evt: KeyboardEvent): void {
     if (evt.key === "Enter" && (evt.ctrlKey || evt.metaKey) && !evt.altKey && !evt.shiftKey) {
+      if (this.moveTab) {
+        const item = this.getSelectedItem();
+        if (item?.kind !== "workspace") return;
+        evt.preventDefault();
+        evt.stopPropagation();
+        this.close();
+        this.moveTabTo(item, true);
+        return;
+      }
       if (!this.actionAvailable("newPane")) return;
       evt.preventDefault();
       evt.stopPropagation();
@@ -274,6 +283,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     const item = this.getSelectedItem();
     const available = availablePickerActions(item, mode, this.sortMode, this.moveTab);
     const instructions: PickerHint[] = [this.primaryHint(item, mode)];
+    if (this.moveTab && item?.kind === "workspace") instructions.push({ command: "Ctrl+↵", purpose: "move in background" });
     if (available.newPane) instructions.push({ command: "Ctrl+↵", purpose: "new pane" });
     if (available.sort) instructions.push({ command: this.keybindHint("sort"), purpose: `sort: ${this.sortMode}` });
     if (available.swap) instructions.push({ command: this.swapHint(), purpose: "swap" });
@@ -358,7 +368,7 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     const app = this.plugin.app as unknown as { commands?: { commands?: Record<string, { id: string }> } };
     const available = app.commands?.commands ?? {};
     return ACTION_GROUP_ORDER.flatMap((group) =>
-      ACTIONS.filter((action) => action.group === group && action.command && available[`omux:${commandIdForAction(action)}`])
+      ACTIONS.filter((action) => action.group === group && actionShownInPicker(action) && available[`omux:${commandIdForAction(action)}`])
         .map((action) => ({
           kind: "action" as const, label: action.pickerLabel ?? actionMenuLabel(action),
           actionId: `omux:${commandIdForAction(action)}`, group: action.group, indent: 1,
@@ -696,13 +706,18 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     this.refreshList();
   }
 
+  private moveTabTo(item: PickItem, background: boolean): void {
+    const name = item.workspaceName ?? item.label;
+    void this.plugin.workspaces.moveCurrentTab(name, background);
+  }
+
   /** Dispatches the chosen row after closing the modal; every side effect runs post-close. */
   onChooseItem(item: PickItem): void {
     this.close();
     switch (item.kind) {
       case "workspace": {
         const name = item.workspaceName ?? item.label;
-        if (this.moveTab) void this.plugin.workspaces.moveCurrentTab(name);
+        if (this.moveTab) this.moveTabTo(item, false);
         else if (name !== this.plugin.workspaces.activeName) void this.plugin.workspaces.load(name);
         return;
       }

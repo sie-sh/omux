@@ -58,7 +58,7 @@ export const PICKER_MODE_META: Record<PickerCurrentMode, PickerModeMeta> = {
 
 /** Placeholder is mode metadata, except workspace/spaces switch to the move-tab wording. */
 export function placeholderForMode(mode: PickerCurrentMode, moveTab: boolean): string {
-  if (moveTab && (mode === "workspace" || mode === "spaces")) return "Move current tab to space…";
+  if (moveTab && (mode === "workspace" || mode === "spaces")) return "Move focused tab to space…";
   return PICKER_MODE_META[mode].placeholder;
 }
 

@@ -35,7 +35,9 @@ export function executeAction(actionId: string, context: ActionContext): void | 
   const action = actionById(actionId);
   if (!action) throw new Error(`Unknown action: ${actionId}`);
   const handler = HANDLERS[actionId];
-  if (!handler) throw new Error(`No handler for action: ${actionId}`);
-  return handler(context);
+  if (handler) return handler(context);
+  const goto = /^space:goto-([1-9])$/.exec(actionId);
+  if (goto) return context.gotoSpace(Number(goto[1]));
+  throw new Error(`No handler for action: ${actionId}`);
 }
 

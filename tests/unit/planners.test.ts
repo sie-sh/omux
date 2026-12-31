@@ -146,6 +146,79 @@ describe("document planner contracts", () => {
         expect(plan.live?.activeName).toBe("two");
         expect(plan.movedLeafId).toBeDefined();
       }],
+      ["current-tab move always opens target when source remains non-empty", () => {
+        const before = doc();
+        const source = before.workspaces!.items.one!;
+        source.surfaces.main.root = {
+          type: "split",
+          id: "root",
+          direction: "vertical",
+          children: [{
+            type: "tabs",
+            id: "tabs",
+            children: [
+              { type: "leaf", id: "tab-a", viewType: "markdown", viewState: { type: "markdown", state: {} } },
+              { type: "leaf", id: "tab-b", viewType: "markdown", viewState: { type: "markdown", state: {} } },
+            ],
+            currentTab: 0,
+          }],
+        };
+        const target = before.workspaces!.items.two!;
+        target.surfaces.main.root = {
+          type: "split",
+          id: "root",
+          direction: "vertical",
+          children: [{
+            type: "tabs",
+            id: "tabs",
+            children: [{ type: "leaf", id: "tab-c", viewType: "markdown", viewState: { type: "markdown", state: {} } }],
+            currentTab: 0,
+          }],
+        };
+        const plan = planMoveCurrentTabWorkspace(before, "two", "tab-a", true, { name: "one", item: source })!;
+        expect(plan.document.workspaces?.active).toBe("two");
+        expect(plan.live?.activeName).toBe("two");
+        expect(plan.sourceEmpty).toBe(false);
+        expect(plan.document.workspaces?.items.two?.surfaces.main.activeLeafId).toBe("tab-a");
+        expect(plan.document.workspaces?.items.one?.surfaces.main.root).toBeDefined();
+      }],
+      ["background current-tab move keeps source active unless close-empty deletes it", () => {
+        const before = doc();
+        const source = before.workspaces!.items.one!;
+        source.surfaces.main.root = {
+          type: "split",
+          id: "root",
+          direction: "vertical",
+          children: [{
+            type: "tabs",
+            id: "tabs",
+            children: [
+              { type: "leaf", id: "tab-a", viewType: "markdown", viewState: { type: "markdown", state: {} } },
+              { type: "leaf", id: "tab-b", viewType: "markdown", viewState: { type: "markdown", state: {} } },
+            ],
+            currentTab: 0,
+          }],
+        };
+        const background = planMoveCurrentTabWorkspace(before, "two", "tab-a", true, { name: "one", item: source }, true)!;
+        expect(background.document.workspaces?.active).toBe("one");
+        expect(background.live?.activeName).toBe("one");
+        expect(background.closedSource).toBe(false);
+        expect(background.document.workspaces?.items.one?.surfaces.main.activeLeafId).toBe("tab-b");
+        expect(background.document.workspaces?.items.two?.surfaces.main.activeLeafId).toBe("tab-a");
+
+        const emptySource = doc();
+        const oneItem = emptySource.workspaces!.items.one!;
+        const singleLeaf = firstLeafId(oneItem.surfaces.main.root)!;
+        const fallback = planMoveCurrentTabWorkspace(emptySource, "two", singleLeaf, true, { name: "one", item: oneItem }, true)!;
+        expect(fallback.document.workspaces?.items.one).toBeUndefined();
+        expect(fallback.document.workspaces?.active).toBe("two");
+        expect(fallback.live?.activeName).toBe("two");
+
+        const kept = planMoveCurrentTabWorkspace(emptySource, "two", singleLeaf, false, { name: "one", item: oneItem }, true)!;
+        expect(kept.document.workspaces?.items.one).toBeDefined();
+        expect(kept.document.workspaces?.active).toBe("one");
+        expect(kept.live?.activeName).toBe("one");
+      }],
       ["close-tab handles unknown leaf and closing empty active workspace", () => {
         const before = doc();
         expect(planCloseTabWorkspace(before, "one", "missing", true)).toBeNull();

@@ -9,6 +9,18 @@ export interface NavigationHudState {
   names: string[];
 }
 
+export interface NavigationHudShowOptions {
+  animate?: boolean;
+}
+
+export function shouldAnimateNavigationHud(
+  previousCurrent: string | null,
+  state: NavigationHudState,
+  options: NavigationHudShowOptions = {},
+): boolean {
+  return options.animate !== false && previousCurrent !== state.current;
+}
+
 export class NavigationHud {
   private el: HTMLElement | null = null;
   private titleEl: HTMLElement | null = null;
@@ -101,12 +113,12 @@ export class NavigationHud {
     this.fadeOut();
   }
 
-  show(state: NavigationHudState): void {
+  show(state: NavigationHudState, options: NavigationHudShowOptions = {}): void {
     const previousCurrent = this.lastCurrent;
     const wasVisible = this.el?.classList.contains("is-visible") ?? false;
     const previousKind = this.lastKind;
     const direction = this.directionOf(state, previousCurrent);
-    const animate = previousCurrent !== state.current
+    const animate = shouldAnimateNavigationHud(previousCurrent, state, options)
       ? () => this.animate(direction, wasVisible && previousKind === state.kind)
       : undefined;
     this.render(state, "Open", animate);
@@ -136,7 +148,11 @@ export class NavigationHud {
     this.position(el);
     el.classList.remove("is-leaving");
     el.classList.add("is-visible");
-    animate?.();
+    if (animate) animate();
+    else {
+      this.track?.classList.remove("is-animating");
+      if (this.track) this.track.style.transform = "";
+    }
     this.lastKind = state.kind;
     this.lastCurrent = state.current;
     this.timer = window.setTimeout(() => {

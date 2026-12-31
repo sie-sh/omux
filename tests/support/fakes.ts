@@ -121,6 +121,7 @@ export type FakeHostMethod =
   | "saveNativeLayout"
   | "getOpenMainLeaves"
   | "getMostRecentMainLeaf"
+  | "getFocusedMainLeaf"
   | "revealAndActivateLeaf"
   | "captureSidebarPreset"
   | "applySidebarPreset"
@@ -147,6 +148,9 @@ function cloneSidebarBindings(bindings: SidebarBindings): SidebarBindings {
 export class FakeHost {
   workspace: WorkspaceItem = emptyWorkspaceItem();
   sidebar: SidebarPreset = emptySidebarPreset();
+  recentMainLeaf: WorkspaceLeaf | null = null;
+  focusedMainLeaf: WorkspaceLeaf | null = null;
+  capturedPaneStates = new Map<string, CapturedPaneState>();
   paneVisuals: Record<string, PaneOption> = {};
   nativeLayoutSaves = 0;
   nativeCopies: Array<{ activeName: string; items: Record<string, WorkspaceItem> }> = [];
@@ -188,7 +192,12 @@ export class FakeHost {
 
   getMostRecentMainLeaf(): WorkspaceLeaf | null {
     this.record("getMostRecentMainLeaf");
-    return null;
+    return this.recentMainLeaf;
+  }
+
+  getFocusedMainLeaf(): WorkspaceLeaf | null {
+    this.record("getFocusedMainLeaf");
+    return this.focusedMainLeaf;
   }
 
   getOpenMainLeaves(): WorkspaceLeaf[] {
@@ -234,8 +243,13 @@ export class FakeHost {
     return { item: deepClone(this.workspace), bindings: new Map(currentBindings) };
   }
 
-  captureWorkspacePaneStates(_bindings: WorkspaceBindings): Map<string, CapturedPaneState> {
-    return new Map();
+  captureWorkspacePaneStates(bindings: WorkspaceBindings): Map<string, CapturedPaneState> {
+    const out = new Map<string, CapturedPaneState>();
+    for (const id of bindings.keys()) {
+      const state = this.capturedPaneStates.get(id);
+      if (state) out.set(id, deepClone(state));
+    }
+    return out;
   }
 
   async applyWorkspace(

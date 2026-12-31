@@ -226,6 +226,12 @@ export class ObsidianHost {
     return typeof getter === "function" ? getter.call(this.ws, this.ws.rootSplit) : null;
   }
 
+  getFocusedMainLeaf(): WorkspaceLeaf | null {
+    const active = this.ws.activeLeaf;
+    if (!active || active.getRoot() !== this.ws.rootSplit) return null;
+    return leafViewTypeFromLive(active) === "empty" ? null : active;
+  }
+
   getOpenMainLeaves(): WorkspaceLeaf[] {
     return collectLiveLeaves(this.ws.rootSplit).filter(
       (leaf) => leafViewTypeFromLive(leaf) !== "empty",

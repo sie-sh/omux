@@ -1,5 +1,5 @@
 ---
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Workspaces
@@ -18,7 +18,8 @@ Each workspace stores its main-area tree: splits, split flex sizing (`dimension`
 - `Workspaces > Space > Rename Space…` (`Alt+Shift+N`)
 - `Workspaces > Space > Close Space` — close the active workspace and activate the next one. Closing the last open tab of a workspace also closes that workspace and switches to the next (including when the tab is closed just before a switch, unload, or debounced autosave); closing the only remaining workspace replaces it with a fresh `default` workspace. Disable **Close workspace when all tabs are closed** under Settings → Behavior to keep the empty workspace instead.
 - `Workspaces > Space > Swap Space with Next` / `Workspaces > Space > Swap Space with Previous` — reorder the active space in cycle order (disabled by default).
-- `Workspaces > Tab > Move Tab to Space…` — move the current main tab to another workspace; if the source workspace loses its last tab it is closed and the target workspace becomes active.
+- `Workspaces > Go to Space 1` … `Workspaces > Go to Space 9` — opt-in numbered jumps (grouped toggle **Go to Space 1–9** under Settings → Command actions → Workspaces, default off). Slot N targets the Nth space in workspace order; commands are named `Workspaces > Go to Space N - <space name>` (or `Go to Space N` when the slot is empty) and refresh on create/rename/delete/reorder. All nine stay registered while enabled so keybinds persist; out-of-range and active-space jumps are no-ops. Successful jumps show the static HUD; they never appear in the picker Actions list.
+- `Workspaces > Tab > Move Tab to Space…` — pick another space from the spaces-only picker; rows show the space name with its open tabs as previews (no creation row). `Enter` moves the focused main-area tab to the end of the target's first tabs group, opens the target space, and focuses the moved tab. `Ctrl+Enter`/`Cmd+Enter` moves it in the background without opening or focusing the target; if that empties the source and close-empty is enabled it falls back to foreground behavior (source closes, target opens with moved tab focused). If there is no main tab, a Notice is shown.
 - `Actions…` (`omux:actions`) — opens the unified picker in `>` Omux actions mode.
 
 ## Behavior
@@ -29,7 +30,7 @@ A workspace switch is applied to the live main-area leaves and verified before i
 
 The status bar shows the current workspace; clicking it opens a menu anchored above it with `Open Workspace…`, workspace entries, and `New Space`. Right-click an entry for a submenu on its left with Rename and Delete.
 
-- Moving the last tab out of a workspace closes that workspace and activates the target workspace while **Close workspace when all tabs are closed** is enabled, whether using the move-tab command or a picker cross-workspace tab reorder. Moving the current tab uses the most recent main-area leaf.
+- Moving the last tab out of a workspace closes that workspace and activates the target workspace while **Close workspace when all tabs are closed** is enabled, whether using the move-tab command or a picker cross-workspace tab reorder. Move Tab to Space uses the focused main-area leaf, falling back to the most recent main-area leaf when focus is outside the main area. Background moves keep the source active when it still has tabs (or when close-empty is off and the source remains open empty); an emptied source with close-empty enabled falls back to foreground. After removing the focused tab, source focus follows the first non-empty leaf in tree order.
 
 ## Popout windows
 

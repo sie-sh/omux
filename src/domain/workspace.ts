@@ -136,7 +136,7 @@ export function planLoadWorkspace(
   if (!ws || !hasOwn(ws.items, name) || !ws.items[name]) return null;
   const next = deepClone(doc);
   const target = next.workspaces!;
-  if (capturedActive && hasOwn(target.items, capturedActive.name)) target.items[capturedActive.name] = capturedActive.item;
+  if (capturedActive && hasOwn(target.items, capturedActive.name)) target.items[capturedActive.name] = deepClone(capturedActive.item);
   target.active = name;
   target.recent = [name, ...recentWorkspaceNames(doc).filter((item) => item !== name)];
   return { document: next, live: { activeName: name } };
@@ -152,7 +152,7 @@ export function planCreateWorkspace(
   if (!ws || !name || hasOwn(ws.items, name)) return null;
   const next = deepClone(doc);
   const target = next.workspaces!;
-  if (capturedActive && hasOwn(target.items, capturedActive.name)) target.items[capturedActive.name] = capturedActive.item;
+  if (capturedActive && hasOwn(target.items, capturedActive.name)) target.items[capturedActive.name] = deepClone(capturedActive.item);
   target.items[name] = emptyWorkspaceItem();
   target.active = name;
   target.recent = [name, ...recentWorkspaceNames(doc).filter((item) => item !== name)];
@@ -169,7 +169,7 @@ export function planDeleteWorkspace(
   if (!ws || !hasOwn(ws.items, name) || !ws.items[name]) return null;
   const next = deepClone(doc);
   const target = next.workspaces!;
-  if (capturedActive && hasOwn(target.items, capturedActive.name)) target.items[capturedActive.name] = capturedActive.item;
+  if (capturedActive && hasOwn(target.items, capturedActive.name)) target.items[capturedActive.name] = deepClone(capturedActive.item);
   if (ws.active !== name) {
     delete target.items[name];
     target.recent = recentWorkspaceNames(doc).filter((item) => item !== name);
@@ -248,7 +248,7 @@ export function planMoveTabWorkspace(
   if (!ws || !tabId || !ws.items[sourceName] || !ws.items[targetName]) return null;
   const next = deepClone(doc);
   const targetWs = next.workspaces!;
-  if (capturedActive && hasOwn(targetWs.items, capturedActive.name)) targetWs.items[capturedActive.name] = capturedActive.item;
+  if (capturedActive && hasOwn(targetWs.items, capturedActive.name)) targetWs.items[capturedActive.name] = deepClone(capturedActive.item);
   const sourceItem = targetWs.items[sourceName];
   const targetItem = targetWs.items[targetName];
   if (!sourceItem || !targetItem) return null;
@@ -288,13 +288,14 @@ export function planMoveCurrentTabWorkspace(
   sourceLeafId: string,
   closeEmpty: boolean,
   capturedActive?: { name: string; item: WorkspaceItem },
+  background = false,
 ): WorkspacePlan | null {
   const ws = doc.workspaces;
   const active = ws?.active;
   if (!ws || !active || active === targetName || !ws.items[targetName] || !sourceLeafId) return null;
   const next = deepClone(doc);
   const targetWs = next.workspaces!;
-  if (capturedActive && capturedActive.name === active) targetWs.items[active] = capturedActive.item;
+  if (capturedActive && capturedActive.name === active) targetWs.items[active] = deepClone(capturedActive.item);
   const sourceItem = targetWs.items[active];
   const targetItem = targetWs.items[targetName];
   if (!sourceItem || !targetItem) return null;
@@ -308,18 +309,28 @@ export function planMoveCurrentTabWorkspace(
   targetItem.surfaces.main.root = moved.target;
   targetItem.surfaces.main.activeLeafId = moved.movedLeafId;
   const sourceEmpty = collectWorkspaceTabs(moved.source).length === 0;
-  let activeAfter = active;
-  if (sourceEmpty) {
-    if (closeEmpty) delete targetWs.items[active];
-    activeAfter = targetName;
-    targetWs.active = targetName;
-    targetWs.recent = [targetName, ...recentWorkspaceNames(doc).filter((item) => item !== targetName)];
+  const closeSource = sourceEmpty && closeEmpty;
+  const backgroundStays = background && !closeSource;
+  if (closeSource) delete targetWs.items[active];
+  if (backgroundStays) {
+    return {
+      document: next,
+      live: { activeName: active },
+      movedLeafId: moved.movedLeafId,
+      sourceEmpty,
+      closedSource: false,
+    };
   }
+  targetWs.active = targetName;
+  targetWs.recent = [
+    targetName,
+    ...recentWorkspaceNames(doc).filter((item) => item !== targetName && !(closeSource && item === active)),
+  ];
   return {
     document: next,
-    live: { activeName: activeAfter },
+    live: { activeName: targetName },
     movedLeafId: moved.movedLeafId,
     sourceEmpty,
-    closedSource: sourceEmpty && closeEmpty,
+    closedSource: closeSource,
   };
 }

@@ -49,7 +49,21 @@ export interface ActionDefinition {
   picker?: ActionPickerEntry;
   /** Optional picker Actions label override when the row must keep its domain prefix. */
   pickerLabel?: string;
+  /** Registered command only; never listed in picker Actions. */
+  hiddenInPicker?: boolean;
 }
+
+const SPACE_GOTO_ACTIONS: ActionDefinition[] = Array.from({ length: 9 }, (_, index) => {
+  const slot = index + 1;
+  return {
+    id: `space:goto-${slot}`,
+    label: `Go to Space ${slot}`,
+    description: `Jump directly to space ${slot} in workspace order.`,
+    group: "workspace",
+    hiddenInPicker: true,
+    command: { name: `Workspaces > Go to Space ${slot}`, defaultEnabled: false },
+  };
+});
 
 export const ACTIONS: ActionDefinition[] = [
   {
@@ -129,6 +143,7 @@ export const ACTIONS: ActionDefinition[] = [
     group: "workspace",
     command: { name: "Workspaces > Recent Space", defaultEnabled: true },
   },
+  ...SPACE_GOTO_ACTIONS,
   {
     id: "preset:new",
     label: "New Preset…",
@@ -257,8 +272,8 @@ export const ACTIONS: ActionDefinition[] = [
   },
   {
     id: "space:move-tab",
-    label: "Move Tab",
-    description: "Move the current tab to another space.",
+    label: "Move Tab to Space…",
+    description: "Move the focused tab to another space.",
     group: "workspace",
     command: { name: "Workspaces > Tab > Move Tab to Space…", defaultEnabled: true },
   },
@@ -323,6 +338,14 @@ const GROUPED_TOGGLES: Array<Omit<ActionToggle, "actionIds"> & { ids: string[] }
     group: "workspace",
     defaultEnabled: true,
     ids: ["space:next", "space:previous"],
+  },
+  {
+    id: "space:goto",
+    name: "Go to Space 1–9",
+    description: "Enable commands that jump directly to space 1 through 9 in workspace order.",
+    group: "workspace",
+    defaultEnabled: false,
+    ids: SPACE_GOTO_ACTIONS.map((action) => action.id),
   },
   {
     id: "space:swap",
@@ -397,4 +420,22 @@ export const RIBBON_ACTIONS: ActionDefinition[] = RIBBON_ACTION_IDS
 
 export function actionMenuLabel(action: ActionDefinition): string {
   return (action.command?.name ?? action.label).replace(/^(Workspaces|Sidebars) > /, "");
+}
+
+/** Resolves the command palette name; numbered space jumps include the current space name. */
+export function actionCommandName(action: ActionDefinition, workspaceNames: readonly string[] = []): string {
+  const match = /^space:goto-([1-9])$/.exec(action.id);
+  if (match && action.command) {
+    const slot = Number(match[1]);
+    const name = workspaceNames[slot - 1];
+    return name
+      ? `Workspaces > Go to Space ${slot} - ${name}`
+      : `Workspaces > Go to Space ${slot}`;
+  }
+  return action.command?.name ?? action.label;
+}
+
+/** Whether a registered action is listed in the unified picker's Actions view. */
+export function actionShownInPicker(action: ActionDefinition): boolean {
+  return !!action.command && action.hiddenInPicker !== true;
 }

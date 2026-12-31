@@ -12,7 +12,7 @@ import { OperationCoordinator } from "./app/operation-coordinator";
 import { WorkspaceRuntime } from "./runtime/workspace-runtime";
 import { SidebarRuntime } from "./runtime/sidebar-runtime";
 import { ObsidianHost } from "./host/obsidian-host";
-import { actionById, actionToggle, type PickerActionId } from "./core/actions";
+import { actionById, actionCommandName, actionToggle, type PickerActionId } from "./core/actions";
 import { CommandController } from "./features/command-controller";
 import { RibbonController, isLeftRibbonState, removeRibbonItem } from "./features/ribbon-controller";
 import { OmuxSettingTab } from "./settings";
@@ -101,7 +101,7 @@ export default class OmuxPlugin extends Plugin {
       new WorkspaceRuntime(host),
       this.documentStore,
       this.coordinator,
-      () => this.updateStatusBar(),
+      () => { this.updateStatusBar(); this.commandController?.refreshNames(); },
       (name) => this.statusBar?.setPlanned("workspace", name),
     );
     this.sidebars = new SidebarController(
@@ -133,6 +133,7 @@ export default class OmuxPlugin extends Plugin {
       addCommand: (command) => this.addCommand(command),
       removeCommand: (id) => this.removeCommand(id),
       isActionEnabled: (id) => this.getCommandActionEnabled(id),
+      commandName: (action) => actionCommandName(action, this.workspaces?.names ?? []),
       context: () => this,
       reportError: (message, err, id) => reportError(message, "command", "command action failed", { id, error: String(err) }),
     });
@@ -373,6 +374,27 @@ export default class OmuxPlugin extends Plugin {
 
   recentSpace(): Promise<void> {
     return this.workspaces.loadMostRecent();
+  }
+
+  gotoSpace(slot: number): void {
+    const names = this.workspaces.names;
+    const name = names[slot - 1];
+    const active = this.workspaces.activeName;
+    if (!name || name === active) return;
+    let shown = false;
+    void this.workspaces.load(name, {
+      onPlanned: () => {
+        if (!this.getNavigationHudEnabled()) return;
+        shown = true;
+        this.navigationHud.show(
+          { kind: "workspace", current: name, exited: active, names: this.workspaces.names },
+          { animate: false },
+        );
+      },
+      onFailed: () => {
+        if (shown) this.navigationHud.hide();
+      },
+    });
   }
 
   newPreset(): void {

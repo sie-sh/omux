@@ -35,6 +35,11 @@ function mainOf(item: WorkspaceItem) {
   return item.surfaces.main;
 }
 
+export interface WorkspaceLoadHooks {
+  onPlanned?: (name: string) => void;
+  onFailed?: () => void;
+}
+
 export class WorkspaceController {
   private readonly cycleQueue: CycleQueue;
 
@@ -191,20 +196,22 @@ export class WorkspaceController {
     this.onChange();
   }
 
-  async load(name: string): Promise<boolean> {
-    return this.operation({
+  async load(name: string, hooks?: WorkspaceLoadHooks): Promise<boolean> {
+    const result = await this.operation({
       description: `load workspace "${name}"`,
       source: "workspace",
       details: () => ({ name }),
       mirror: () => this.runtime.writeNativeCopy(this.store.get()),
       failureResult: () => false,
-      apply: () => this.loadOp(name),
+      apply: () => this.loadOp(name, hooks),
       onSuccess: () => { this.runtime.requestSaveLayout(); this.endOperation(); },
       onFailure: () => this.endOperation(),
     });
+    if (!result) hooks?.onFailed?.();
+    return result;
   }
 
-  private async loadOp(name: string): Promise<boolean> {
+  private async loadOp(name: string, hooks?: WorkspaceLoadHooks): Promise<boolean> {
     const ws = this.store.get().workspaces;
     if (!ws || this.runtime.loading || !hasOwn(ws.items, name)) return false;
     if (ws.active === name) { this.runtime.requestSaveLayout(); return true; }
@@ -231,6 +238,7 @@ export class WorkspaceController {
     this.store.replace(plan.document);
     const restoreStates = this.runtime.cache.get(name);
     this.onActivePlanned?.(name);
+    hooks?.onPlanned?.(name);
     this.runtime.loading = true;
     try {
       const target = this.store.get().workspaces?.items[name];
@@ -608,36 +616,39 @@ export class WorkspaceController {
     if (this.activeName) await this.delete(this.activeName);
   }
 
-  async moveCurrentTab(targetName: string): Promise<boolean> {
+  async moveCurrentTab(targetName: string, background = false): Promise<boolean> {
     return this.operation({
-      description: "move current tab",
+      description: background ? "move focused tab in background" : "move focused tab",
       source: "workspace",
       mirror: () => this.runtime.writeNativeCopy(this.store.get()),
       failureResult: () => false,
-      apply: () => this.moveCurrentTabOp(targetName),
+      apply: () => this.moveCurrentTabOp(targetName, background),
       onSuccess: () => this.endOperation(),
       onFailure: () => this.endOperation(),
     });
   }
 
-  private async moveCurrentTabOp(targetName: string): Promise<boolean> {
+  private async moveCurrentTabOp(targetName: string, background: boolean): Promise<boolean> {
     const ws = this.store.get().workspaces;
     if (!ws || this.runtime.loading) return false;
     const active = ws.active;
     if (!active || targetName === active || !ws.items[targetName]) return false;
     this.runtime.cancelSaveTimer();
-    const leaf = this.runtime.getMostRecentMainLeaf();
-    if (!leaf) { new Notice("No main tab to move."); return false; }
     const previousSession = this.runtime.snapshot();
     const capturedSource = this.runtime.captureActive();
     const previousActiveItem = deepClone(capturedSource.item);
+    const leaf = this.runtime.getFocusedMainLeaf() ?? this.runtime.getMostRecentMainLeaf();
+    if (!leaf) { new Notice("No main tab to move."); return false; }
     let sourceLeafId = "";
     for (const [id, bound] of this.runtime.bindings) if (bound === leaf) { sourceLeafId = id; break; }
-    if (!sourceLeafId) return false;
+    const sourceTab = sourceLeafId
+      ? collectWorkspaceTabEntries(mainOf(capturedSource.item).root).find((entry) => entry.id === sourceLeafId)
+      : undefined;
+    if (!sourceTab) { new Notice("No main tab to move."); return false; }
     const movedState = this.runtime.capturePaneStates(new Map([[sourceLeafId, leaf]])).get(sourceLeafId);
     const plan = planMoveCurrentTabWorkspace(
       this.store.get(), targetName, sourceLeafId, this.shouldCloseEmpty(),
-      { name: active, item: capturedSource.item },
+      { name: active, item: capturedSource.item }, background,
     );
     if (!plan?.live || !plan.movedLeafId) { new Notice("Failed to move current tab."); return false; }
     if (movedState) {
@@ -645,24 +656,27 @@ export class WorkspaceController {
       states.set(plan.movedLeafId, movedState);
       this.runtime.cache.set(targetName, states);
     }
+    this.runtime.cache.get(active)?.delete(sourceLeafId);
     this.store.replace(plan.document);
-    if (plan.sourceEmpty) this.onActivePlanned?.(targetName);
+    const appliedName = plan.live.activeName;
+    const switched = appliedName !== active;
+    if (switched) this.onActivePlanned?.(appliedName);
     this.runtime.loading = true;
     try {
-      const appliedItem = this.store.get().workspaces?.items[plan.live.activeName];
-      if (!appliedItem) return false;
+      const appliedItem = this.store.get().workspaces?.items[appliedName];
+      if (!appliedItem) throw new Error("omux: active workspace disappeared during tab move");
       await this.runtime.applyRaw(
         appliedItem,
         this.runtime.bindings,
-        plan.sourceEmpty ? this.runtime.cache.get(targetName) : undefined,
+        appliedName === targetName ? this.runtime.cache.get(targetName) : undefined,
       );
-      if (plan.sourceEmpty) this.runtime.cache.delete(targetName);
+      if (appliedName === targetName) this.runtime.cache.delete(targetName);
       const captured = this.runtime.captureActive();
-      const updated = setWorkspaceItemDocument(this.store.get(), plan.live.activeName, captured.item);
+      const updated = setWorkspaceItemDocument(this.store.get(), appliedName, captured.item);
       if (updated) this.store.replace(updated);
       return true;
     } catch (err) {
-      if (plan.sourceEmpty) this.onActivePlanned?.(null);
+      if (switched) this.onActivePlanned?.(null);
       this.runtime.restoreSnapshot(previousSession);
       try {
         await this.runtime.applyRaw(previousActiveItem, previousSession.bindings, previousSession.cache.get(active));

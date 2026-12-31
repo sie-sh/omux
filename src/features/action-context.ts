@@ -8,6 +8,7 @@ export interface ActionContext {
   closeSpace(): Promise<void> | void;
   nextSpace(): Promise<void> | void;
   previousSpace(): Promise<void> | void;
+  gotoSpace(slot: number): Promise<void> | void;
   swapSpace(direction: SwapDirection): Promise<void> | void;
   recentSpace(): Promise<void> | void;
   newPreset(): void;
