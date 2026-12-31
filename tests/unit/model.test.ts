@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { canonicalizeRoot, collectLeaves } from "../../src/core/tree";
+import { canonicalizeRoot, collectLeaves, serializeWorkspaceTree } from "../../src/core/tree";
 import {
   appendSidebarPane,
   applySidebarCapturePolicy,
@@ -82,6 +82,23 @@ describe("model contracts", () => {
         if (root.children[0]?.type !== "tabs") throw new Error("expected tabs");
         expect(root.children[0].currentTab ?? 0).toBe(0);
         expect(collectLeaves(root)[0]?.viewState).toEqual({ type: "markdown", state: { file: "a.md" } });
+      }],
+      ["drops persisted tab-group dimensions but keeps split dimensions", () => {
+        const root = canonicalizeRoot({
+          type: "split",
+          direction: "vertical",
+          dimension: 0.25,
+          children: [{
+            type: "tabs",
+            dimension: 0.75,
+            children: [{ type: "leaf", id: "a", viewType: "markdown", viewState: { type: "markdown", state: {} } }],
+          }],
+        }, { rootDirection: "vertical" });
+        expect(root.dimension).toBe(0.25);
+        expect("dimension" in root.children[0]!).toBe(false);
+        const serialized = serializeWorkspaceTree(root) as { dimension?: number; children?: Array<Record<string, unknown>> };
+        expect(serialized.dimension).toBe(0.25);
+        expect(serialized.children?.[0]?.dimension).toBeUndefined();
       }],
       ["append pane creates ids and capture policy strips optional fields", () => {
         const preset = emptySidebarPreset();

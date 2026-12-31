@@ -27,7 +27,7 @@ Cycling workspaces or sidebar presets with the `Next`/`Previous` commands immedi
   - **Close workspace when all tabs are closed** — close a workspace automatically once its last tab is closed (default on).
   - **Unique Sidebar Panes** — picks the sidebar preset with the desired pane when picked (default on).
   - **Capture Open Sidebars** — store and restore which sidebars are open or collapsed in each preset (default on).
-  - **Save Sidebar Width** — capture and restore the side dock width in presets. Pane split dimensions are always captured (default off).
+  - **Save Sidebar Width** — capture and restore the side dock width in presets. Split dimensions are always captured (default off).
 - **Appearance**
   - **Navigation HUD** — show the HUD when cycling workspaces or sidebar presets (default on).
   - **Minimal status bar** — show one compact status item with no icons displaying `space · preset`; each name is truncated after 12 characters. Clicking opens the go-anywhere picker (default off). Both full and minimal status bar layouts update optimistically to planned targets and roll back on failed switches.

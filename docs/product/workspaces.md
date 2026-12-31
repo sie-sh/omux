@@ -6,7 +6,7 @@ updated: 2026-12-30
 
 Omux keeps workspaces as its own source of truth in plugin `data.json` and drives live main-area leaves open/close to switch instead of applying layouts through the built-in Workspaces plugin. Changes are mirrored as a best-effort compatibility copy to `.obsidian/workspaces.json` (and to the built-in Workspaces plugin when enabled); plugin data remains authoritative, and mirror failures are reported without rolling back a successful workspace switch.
 
-Each workspace stores its main-area tree: splits, tab groups, tab order, stacked state, active tab, active leaf, and pane view state. Split flex sizing (`dimension`) is captured and restored as part of the tree.
+Each workspace stores its main-area tree: splits, split flex sizing (`dimension`), tab groups, tab order, stacked state, active tab, active leaf, and pane view state. Tab-group sizing is never stored; switching workspaces leaves live tab sizing untouched.
 
 ## Commands (`omux:space:*`, `omux:workspace`, `omux:spaces`, `omux:tabs`)
 

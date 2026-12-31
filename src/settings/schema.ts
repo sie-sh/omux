@@ -67,7 +67,7 @@ export function createSettingsSchema(plugin: OmuxPlugin): SettingsSchema {
     toggle(
       "saveSidebarWidth",
       "Save Sidebar Width",
-      "Capture and restore the side dock width in presets. Pane split dimensions are always captured.",
+      "Capture and restore the side dock width in presets. Split dimensions are always captured.",
       () => plugin.sidebars.getSaveSidebarWidth(),
       (value) => plugin.sidebars.setSaveSidebarWidth(value),
     ),

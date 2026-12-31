@@ -132,7 +132,6 @@
         id: typeof node.id === "string" ? node.id : null,
         currentTab: normalizeCurrentTab(node),
         stacked: node.isStacked === true || node.stacked === true,
-        dimension: typeof node.dimension === "number" ? node.dimension : null,
         children: kids.map((child) => liveTreeSummary(child, ws)),
       };
     }
@@ -155,7 +154,6 @@
         kind: "tabs",
         currentTab: clamped,
         stacked: node.stacked === true,
-        ...(typeof node.dimension === "number" ? { dimension: node.dimension } : {}),
         children: kids.map(expectedTreeSummary),
       };
     }
@@ -186,7 +184,7 @@
     } else if (expected.direction !== actual.direction) {
       diffs.push(`${path}.direction: expected ${expected.direction} got ${actual.direction}`);
     }
-    if (typeof expected.dimension === "number") {
+    if (expected.kind === "split" && typeof expected.dimension === "number") {
       if (typeof actual.dimension !== "number" || Math.abs(expected.dimension - actual.dimension) > 0.01) {
         diffs.push(`${path}.dimension: expected ${expected.dimension} got ${actual.dimension}`);
       }
@@ -208,7 +206,7 @@
     }
     if (kind === "tabs") {
       const cur = normalizeCurrentTab(node);
-      return `T(${cur},${node.stacked === true ? 1 : 0}${typeof node.dimension === "number" ? `,d${round(node.dimension, 2)}` : ""})[${(node.children ?? []).map(treeShapeSig).join(",")}]`;
+      return `T(${cur},${node.stacked === true ? 1 : 0})[${(node.children ?? []).map(treeShapeSig).join(",")}]`;
     }
     return `S(${node.direction}${typeof node.dimension === "number" ? `,d${round(node.dimension, 2)}` : ""})[${(node.children ?? []).map(treeShapeSig).join(",")}]`;
   }

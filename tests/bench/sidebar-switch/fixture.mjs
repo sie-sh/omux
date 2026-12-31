@@ -27,14 +27,11 @@ function tabs(id, children, options = {}) {
   const node = { type: "tabs", id, children };
   if (typeof options.currentTab === "number") node.currentTab = options.currentTab;
   if (options.stacked === true) node.stacked = true;
-  if (typeof options.dimension === "number") node.dimension = options.dimension;
   return node;
 }
 
-function split(id, children, direction = "vertical", dimension) {
-  const node = { type: "split", id, direction, children };
-  if (typeof dimension === "number") node.dimension = dimension;
-  return node;
+function split(id, children, direction = "vertical") {
+  return { type: "split", id, direction, children };
 }
 
 function surface(root, open, width) {
@@ -151,16 +148,12 @@ function buildStressPresets(seed) {
       rightStacked = false,
       leftSplit = null,
       rightSplit = null,
-      leftDimension,
-      rightDimension,
     } = opts;
     const leftLeaves = leftViews.map((viewType, index) => leaf(id(`${name}-l-${index}`), viewType));
     const rightLeaves = rightViews.map((viewType, index) => leaf(id(`${name}-r-${index}`), viewType));
-    const buildSide = (side, leaves, splitAt, tab, stacked, dim) => {
+    const buildSide = (side, leaves, splitAt, tab, stacked) => {
       if (!splitAt) {
-        const t = tabs(id(`${name}-${side}t`), leaves, { currentTab: tab, stacked });
-        if (typeof dim === "number") t.dimension = dim;
-        return t;
+        return tabs(id(`${name}-${side}t`), leaves, { currentTab: tab, stacked });
       }
       const first = tabs(id(`${name}-${side}t1`), leaves.slice(0, splitAt), {
         currentTab: side === "l" ? tab : 0,
@@ -170,10 +163,10 @@ function buildStressPresets(seed) {
         currentTab: side === "r" ? tab : 0,
         stacked: side === "r" && stacked,
       });
-      return split(id(`${name}-${side}s`), [first, second], "vertical", dim);
+      return split(id(`${name}-${side}s`), [first, second], "vertical");
     };
-    const leftTree = buildSide("l", leftLeaves, leftSplit, leftTab, leftStacked, leftDimension);
-    const rightTree = buildSide("r", rightLeaves, rightSplit, rightTab, rightStacked, rightDimension);
+    const leftTree = buildSide("l", leftLeaves, leftSplit, leftTab, leftStacked);
+    const rightTree = buildSide("r", rightLeaves, rightSplit, rightTab, rightStacked);
     presets[name] = {
       surfaces: {
         left: surface(split(id(`${name}-lroot`), [leftTree], "horizontal"), leftOpen, leftWidth),

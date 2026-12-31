@@ -49,7 +49,6 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
   const matched = options.matchedLeaves ?? new Map<DesiredLeaf, WorkspaceLeaf>();
   const tabsCtor = findTabsCtor(ws, root);
   const splitCtor = findSplitCtor(root);
-  const applyDimensions = options.applyDimensions !== false;
   const rootState = root as unknown as { collapsed?: boolean; expand?: () => void };
   const wasCollapsed = typeof rootState.collapsed === "boolean" ? rootState.collapsed : null;
   const oldNodes = collectLiveNodes(root);
@@ -193,16 +192,16 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
     }
   }
 
-  // 4. Order split children, apply dimensions/direction, and load deferred active tabs.
+  // 4. Order split children, apply split dimensions/sidedock width/direction, and load deferred active tabs.
   for (const plan of plans.splits) {
     if (!plan.live || !Array.isArray(plan.live.children)) continue;
     const ordered = plan.children
       .map((child) => child.live)
       .filter((child): child is LiveNodeLike => !!child);
     reorderChildContainers(plan.live, ordered);
-    if (applyDimensions) {
-      for (const childPlan of plan.children) {
-        if (childPlan.live) applyDimension(childPlan.live, childPlan.desired.dimension, "layout container");
+    for (const childPlan of plan.children) {
+      if (childPlan.live && childPlan.desired.type === "split") {
+        applyDimension(childPlan.live, childPlan.desired.dimension, "layout container");
       }
     }
   }
@@ -212,10 +211,8 @@ export async function reconcileTree(options: ReconcileTreeOptions): Promise<Map<
     if (typeof root.setDirection !== "function") throw new Error("omux: root split does not support setDirection");
     root.setDirection(direction);
   }
-  if (applyDimensions) {
-    applyDimension(root, desired.dimension, "root split");
-    applySidedockWidth(root, options.sidedockWidth, "root split");
-  }
+  applyDimension(root, desired.dimension, "root split");
+  applySidedockWidth(root, options.sidedockWidth, "root split");
   if (typeof root.recomputeChildrenDimensions === "function") root.recomputeChildrenDimensions();
   if (plans.splits.length > 0 && wasCollapsed === false && rootState.collapsed === true) rootState.expand?.();
   if (options.loadDeferred !== false) {

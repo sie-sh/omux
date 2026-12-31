@@ -284,7 +284,6 @@ const STRESS_HELPERS = `
       const out = { type: "tabs", children: (node.children || []).map(sidebarSemanticNode) };
       if (Number.isInteger(node.currentTab)) out.currentTab = node.currentTab;
       if (node.stacked === true) out.stacked = true;
-      if (typeof node.dimension === "number") out.dimension = node.dimension;
       return out;
     }
     const out = {

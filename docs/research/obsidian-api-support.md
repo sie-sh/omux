@@ -43,7 +43,7 @@ These are present in `obsidian-typings` (or the live runtime prototype) but not 
 | `Workspace.rootSplit` internals (`containerEl`, child tree, constructors) | Traverse/reconcile the live tree and create empty containers | Required for structural apply |
 | `WorkspaceSidedock.collapsed` / `size` / `setSize()` | Sidebar open state and width | Width is optional; only used when **Save Sidebar Width** is enabled |
 | `WorkspaceItem.containerEl` | DOM child ordering, tab-header cleanup, and scoped sidedock `animate` override | Optional; DOM sync/animation suppression skipped if absent |
-| `WorkspaceItem.dimension` / `setDimension()` | Flex-grow dimensions on split/tabs/container nodes | Required when captured dimensions are applied |
+| `WorkspaceItem.dimension` / `setDimension()` | Flex-grow dimensions on split/tabs/container nodes | Persisted `split` dimensions are applied with `setDimension`; tab-group dimensions are never persisted or applied, and `setDimension(null)` clears a moved leaf's inherited sizing |
 | `WorkspaceItem.setParent()` | Keep live parent links consistent during moves | Optional fallback |
 | `WorkspaceParent.children` / `insertChild()` / `removeChild()` / `recomputeChildrenDimensions()` | In-place tree reconciliation | Required for structural apply |
 | `WorkspaceParent.replaceChild()` | Reserved in the adapter type only; not currently called | Optional |

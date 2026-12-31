@@ -173,9 +173,6 @@ const HOST_INJECTION = `
       const lcur = Math.max(0, Math.min(node.children.length - 1, typeof node.currentTab === "number" ? node.currentTab : 0));
       if (dcur !== lcur) return false;
       if ((desired.stacked === true) !== (node.isStacked === true)) return false;
-      if (typeof desired.dimension === "number") {
-        if (typeof node.dimension !== "number" || Math.abs(node.dimension - desired.dimension) >= 0.01) return false;
-      }
       return desired.children.every((child, index) =>
         this.__omuxBenchTreeMatches(child, node.children![index], matched),
       );
@@ -303,7 +300,6 @@ const HOST_INJECTION = `
               desiredRoot,
               matchedLeaves: matched,
               createLeaf,
-              applyDimensions: true,
               ...(ordered ? {} : { sidedockWidth: surface.width }),
               requestResize: false,
               ...(deferHidden && surface.open === false ? { loadDeferred: false } : {}),

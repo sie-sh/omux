@@ -9,7 +9,7 @@ src/host/reconcile/
   types.ts   live-node adapter types, plan types, reconcile options
   live.ts    live-node inspection, constructors, leaf creation/activation
   plan.ts    desired-tree normalization and container matching
-  dom.ts     parent/DOM sync, dimensions, tab/container ordering, header cleanup, resize request
+  dom.ts     parent/DOM sync, split dimensions, sidedock width, tab/container ordering, header cleanup, resize request
   apply.ts   reconcileTree orchestration
   index.ts   public reconciler surface
 ```
@@ -21,7 +21,7 @@ The reconciler is shared by workspace and sidebar appliers. It is split by respo
 - **Containers before leaves.** Missing containers are created and attached alongside old children before any leaf is moved or closed, so the root and sidedocks never transiently empty.
 - **Plan matching.** Desired children are matched to live containers by leaf overlap, kind, direction/count, and index proximity. This preserves mounted views and limits DOM churn.
 - **Leaf identity over index.** Tabs are selected by leaf identity when available; index selection is the fallback.
-- **Dimensions only when defined.** `applyDimension` leaves live sizing untouched when the desired tree omits `dimension`. A tree without dimensions therefore preserves current sizing instead of resetting it to `null`.
+- **Split dimensions only.** `applyDimension` applies persisted `split` dimensions; tab-group sizing is never stored or applied, so live tab sizing stays untouched.
 - **Sidedock width is explicit.** Width is not a tree property. The applier passes `sidedockWidth` from the side wrapper; the reconciler calls `setSize` only when provided.
 - **DOM order matches the model.** `syncChildDomOrder`, `reorderTabLeaves`, and `reorderChildContainers` repair live `children` and container DOM order instead of assuming model order is visible.
 - **Stacked-tab cleanup.** Obsidian's stacked-tab update can leave stale headers in the header strip. `cleanupStaleTabHeaders` removes headers not belonging to current children.

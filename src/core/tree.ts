@@ -176,7 +176,6 @@ function parseNode(raw: unknown, sidebar: boolean): TreeNode | null {
       out.currentTab = Math.min(Math.floor(src.currentTab), children.length - 1);
     }
     if (src.stacked === true) out.stacked = true;
-    if (typeof src.dimension === "number") out.dimension = src.dimension;
     return out;
   }
   if (src.type === "split") {
@@ -210,7 +209,6 @@ function compactNode(node: TreeNode, isRoot: boolean): TreeNode | null {
       out.currentTab = Math.min(Math.floor(node.currentTab), node.children.length - 1);
     }
     if (node.stacked === true) out.stacked = true;
-    if (typeof node.dimension === "number") out.dimension = node.dimension;
     return out;
   }
   const children: Array<TreeTabsNode | TreeSplitNode> = [];
@@ -293,7 +291,6 @@ export function serializeWorkspaceTree(node: TreeNode): unknown {
     };
     if (typeof node.currentTab === "number" && node.currentTab > 0) out.currentTab = node.currentTab;
     if (node.stacked === true) out.stacked = true;
-    if (typeof node.dimension === "number") out.dimension = node.dimension;
     return out;
   }
   const out: Record<string, unknown> = {

@@ -11,7 +11,7 @@ This document records module boundaries and design decisions that are not obviou
 Workspaces and sidebar presets use the normalized `split` / `tabs` / `leaf` tree in `src/base/tree.ts` and `src/core/tree.ts`.
 
 - A `leaf` carries a stable `id`, `viewType`, optional Obsidian `viewState`, and `pinned`.
-- A `tabs` node carries ordered leaf children, `currentTab`, optional `stacked`, and optional flex `dimension`.
+- A `tabs` node carries ordered leaf children, `currentTab`, and optional `stacked`.
 - A `split` node carries `direction`, ordered child containers, and optional flex `dimension`.
 
 The tree is the persisted model. Obsidian's live workspace tree is an execution target, not the source of truth. Host adapters translate between the two.
@@ -69,8 +69,8 @@ Current migration covers: settings defaults and `autoSelectSidebarWithPane` -> `
 
 ## Sidebar model
 
-- **Versioned preset schema.** `SidebarPreset` stores `left` and `right` `SurfaceLayout` values (root tree, optional `open`, optional `width`, active leaf id). Sidedock width belongs to the side; flex `dimension` belongs to tree containers.
-- **Capture policy.** Capture may strip dimensions/open state according to sidebar settings; apply verification ignores missing optional fields where policy allows.
+- **Versioned preset schema.** `SidebarPreset` stores `left` and `right` `SurfaceLayout` values (root tree, optional `open`, optional `width`, active leaf id). Sidedock width belongs to the side; flex `dimension` belongs to split containers, not tab groups.
+- **Capture policy.** Capture may strip width/open state according to sidebar settings; apply verification ignores missing optional fields where policy allows.
 - **Stable leaf identity.** Preset leaves persist stable IDs and view type only (no plugin `viewState`). `ObsidianHost.bindSidebarLeavesByOccurrence` maps target IDs onto live leaves by stable ID first, then view-type occurrence; host apply matches bound leaves by stable ID. The mobile drawer keeps the existing binding path.
 - **Session pane cache.** `LeafCache` is keyed by stable leaf ID and lives only in `SidebarRuntime`; it stores ephemeral/cursor state, DOM scroll snapshots, native leaf history, and file-explorer expansion/scroll. It is restored onto matched or moved pane leaves without entering `data.json`.
 - **Host apply.** `applySidebarPreset` compares each canonical side tree against its matched live leaves. Unchanged sides skip `reconcileTree`; changed sides reconcile in place (including the mobile drawer), skip and report a view type whose creator fails while retrying the rest of the tree, restore focus/cache/history, and verify represented leaves, no extras, and open state before returning. Resize requests and native layout saves run only when structure, open state, or width changed.

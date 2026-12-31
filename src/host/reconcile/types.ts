@@ -48,7 +48,6 @@ export interface ReconcileTreeOptions {
   matchedLeaves?: Map<DesiredLeaf, WorkspaceLeaf>;
   createLeaf: (tabs: unknown, index: number, desired: DesiredLeaf) => Promise<WorkspaceLeaf>;
   onMovedLeaf?: (leaf: WorkspaceLeaf) => void;
-  applyDimensions?: boolean;
   sidedockWidth?: number;
   /** Load the current leaf of each tabs group after reconcile. Default true. */
   loadDeferred?: boolean;

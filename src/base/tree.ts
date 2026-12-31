@@ -19,7 +19,6 @@ export interface TreeTabsNode {
   children: TreeLeafNode[];
   currentTab?: number;
   stacked?: boolean;
-  dimension?: number;
 }
 
 export interface TreeSplitNode {

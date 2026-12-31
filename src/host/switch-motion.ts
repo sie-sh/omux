@@ -70,7 +70,7 @@ function collectMainTabs(workspace: Workspace, root: HTMLElement): MotionTabsNod
 /**
  * Scopes switch-time motion work to one main-workspace apply:
  * smooth tab scrolling becomes instant, transient stacked geometry/visibility updates are deferred,
- * tab-header WAAPI add/remove animations finish immediately, and all hooks restore in release().
+ * and all hooks restore in release().
  */
 export function beginSwitchMotionGuards(workspace: Workspace): SwitchMotionGuard {
   const root = mainRootElement(workspace);
@@ -78,7 +78,6 @@ export function beginSwitchMotionGuards(workspace: Workspace): SwitchMotionGuard
     return { finalize() {}, release() {} };
   }
   const restores: Array<() => void> = [];
-  const trackedAnimations: Animation[] = [];
   const originalTabs: {
     updateSlidingTabs?: AnyMethod;
     onContainerScroll?: AnyMethod;
@@ -86,7 +85,6 @@ export function beginSwitchMotionGuards(workspace: Workspace): SwitchMotionGuard
   } = {};
   let suppressedGeometry = 0;
   let smoothedToInstant = 0;
-  let suppressedAnimations = 0;
   let finalized = false;
 
   const patch = (owner: Record<string, unknown> | null, name: string, wrap: (original: AnyMethod) => AnyMethod): void => {
@@ -131,22 +129,6 @@ export function beginSwitchMotionGuards(workspace: Workspace): SwitchMotionGuard
       }
     }
     return Reflect.apply(original, this, args);
-  });
-
-  const header = root.querySelector<HTMLElement>(".workspace-tab-header") ?? root;
-  const animateOwner = findMethodOwner(header, "animate");
-  patch(animateOwner, "animate", (original) => function finishHeaderAnimation(this: unknown, ...args: unknown[]): unknown {
-    const animation = Reflect.apply(original, this, args) as Animation | undefined;
-    if (isInMain(this) && this.matches(".workspace-tab-header, .workspace-tab-header *") && animation && typeof animation.finish === "function") {
-      trackedAnimations.push(animation);
-      suppressedAnimations += 1;
-      try {
-        animation.finish();
-      } catch {
-        try { animation.cancel(); } catch { /* optional animation cleanup */ }
-      }
-    }
-    return animation;
   });
 
   const tabsAtStart = collectMainTabs(workspace, root);
@@ -210,21 +192,12 @@ export function beginSwitchMotionGuards(workspace: Workspace): SwitchMotionGuard
     debugLog("motion", "switch guard finalized", () => ({
       smoothedToInstant,
       suppressedGeometry,
-      suppressedAnimations,
-      trackedAnimations: trackedAnimations.length,
     }));
   };
 
   return {
     finalize,
     release() {
-      for (const animation of trackedAnimations) {
-        try {
-          if (animation.playState !== "finished" && animation.playState !== "idle") animation.finish();
-        } catch {
-          try { animation.cancel(); } catch { /* optional animation cleanup */ }
-        }
-      }
       for (let index = restores.length - 1; index >= 0; index -= 1) restores[index]?.();
     },
   };

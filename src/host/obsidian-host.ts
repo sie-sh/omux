@@ -99,7 +99,6 @@ function workspaceTreeShape(node: TreeNode): unknown {
       "tabs",
       node.currentTab ?? 0,
       node.stacked === true,
-      node.dimension ?? null,
       node.children.map(workspaceTreeShape),
     ];
   }
@@ -886,9 +885,6 @@ export class ObsidianHost {
       if (desiredCurrent !== liveCurrent) return false;
       const liveStacked = !!(node.isStacked !== undefined ? node.isStacked : node.stacked);
       if ((desired.stacked === true) !== liveStacked) return false;
-      if (typeof desired.dimension === "number") {
-        if (typeof node.dimension !== "number" || Math.abs(node.dimension - desired.dimension) >= 0.01) return false;
-      }
       return desired.children.every((child, index) =>
         this.sidebarTreeMatches(child, node.children![index], matched),
       );
@@ -1003,7 +999,6 @@ export class ObsidianHost {
                 desiredRoot,
                 matchedLeaves: matched,
                 createLeaf,
-                applyDimensions: true,
                 sidedockWidth: surface.width,
                 requestResize: false,
               });

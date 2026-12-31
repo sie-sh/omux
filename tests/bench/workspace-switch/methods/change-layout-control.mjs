@@ -29,7 +29,6 @@ export default async function changeLayoutControl(api) {
       const tabs = { id: node.id, type: "tabs", children };
       if (Number.isInteger(node.currentTab) && node.currentTab > 0) tabs.currentTab = node.currentTab;
       if (node.stacked === true) tabs.stacked = true;
-      if (typeof node.dimension === "number") tabs.dimension = node.dimension;
       return tabs;
     }
     if (node.type === "split") {
