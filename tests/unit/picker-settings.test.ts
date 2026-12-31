@@ -3,7 +3,7 @@ import {
   availablePickerActions,
   isPickerActionAvailable,
 } from "../../src/picker/picker-actions";
-import { orderPickerMatches } from "../../src/picker/picker-suggestions";
+import { basePickerHeading, orderPickerMatches } from "../../src/picker/picker-suggestions";
 import {
   PICKER_MODE_META,
   creationForMode,
@@ -58,6 +58,12 @@ describe("picker and settings contracts", () => {
           { item: first, match: { score: 0, matches: [] } },
           { item: space, match: { score: 0, matches: [] } },
         ];
+        expect(basePickerHeading({ kind: "workspace", label: "Alpha", workspaceName: "Alpha" }, false)).toBe("Workspaces");
+        expect(basePickerHeading({ kind: "tab", label: "Note", workspaceName: "Alpha" }, true)).toBe("Workspaces > Alpha");
+        expect(basePickerHeading({ kind: "preset", label: "Calm", presetName: "Calm" }, false)).toBe("Sidebar");
+        expect(basePickerHeading({ kind: "pane", label: "Outline", presetName: "Calm" }, true)).toBe("Sidebar > Calm");
+        expect(basePickerHeading({ kind: "action", label: "Open", group: "workspace" }, true)).toBe("Commands > Workspace");
+        expect(basePickerHeading({ kind: "availablePane", label: "Outline" }, true)).toBe("Panes");
         const ordered = orderPickerMatches(
           matches,
           all,

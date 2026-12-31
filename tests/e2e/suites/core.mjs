@@ -243,12 +243,29 @@ export async function run(ctx) {
         .some((el) => el.classList.contains("suggestion-item") || !!el.closest(".suggestion-item"));
       const commandRows = modal?.querySelectorAll(".suggestion-item.omux-action-row").length ?? 0;
       const paneRows = modal?.querySelectorAll(".suggestion-item.omux-pane-row").length ?? 0;
+      const firstSpace = p.workspaces.names[0] ?? "";
+      const firstPreset = p.sidebars.presetNames[0] ?? "";
       const input = modal?.querySelector(".prompt-input");
-      input.value = p.workspaces.names[0] ?? "";
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      await wait(90);
-      const searchHeadings = Array.from(modal?.querySelectorAll(".omux-action-group-row") ?? []).map((el) => el.textContent ?? "");
-      return { headings, selectableHeadings, commandRows, paneRows, searchHeadings };
+      const headingsAfter = async (value) => {
+        input.value = value;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        await wait(90);
+        return Array.from(modal?.querySelectorAll(".omux-action-group-row") ?? []).map((el) => el.textContent ?? "");
+      };
+      const searchHeadings = await headingsAfter(firstSpace);
+      const presetSearchHeadings = await headingsAfter(firstPreset);
+      const byWorkspace = p.workspaces.names.map((name) => ({
+        name,
+        titles: p.workspaces.getTabEntries(name).map((entry) => entry.tab.title),
+      }));
+      const repeatedTitle = byWorkspace
+        .flatMap(({ titles }) => titles)
+        .find((title) => byWorkspace.filter(({ titles }) => titles.includes(title)).length > 1);
+      const multiHeadings = await headingsAfter(repeatedTitle ?? firstSpace);
+      return {
+        headings, selectableHeadings, commandRows, paneRows, searchHeadings,
+        presetSearchHeadings, multiHeadings, firstSpace, firstPreset,
+      };
     `);
     assert.deepEqual(headings.headings, [
       "Workspaces", "Sidebar", "Commands > General", "Commands > Picker", "Commands > Workspace", "Commands > Sidebar", "Panes",
@@ -256,7 +273,11 @@ export async function run(ctx) {
     assert.equal(headings.selectableHeadings, false);
     assert.ok(headings.commandRows > 0);
     assert.ok(headings.paneRows > 0);
-    assert.deepEqual(headings.searchHeadings, ["Workspaces"]);
+    assert.deepEqual(headings.searchHeadings, [`Workspaces > ${headings.firstSpace}`]);
+    assert.deepEqual(headings.presetSearchHeadings, [`Sidebar > ${headings.firstPreset}`]);
+    assert.ok(headings.multiHeadings.length >= 2, `expected matches across spaces: ${JSON.stringify(headings.multiHeadings)}`);
+    assert.ok(headings.multiHeadings.every((heading) => heading.startsWith("Workspaces > ")));
+    assert.equal(new Set(headings.multiHeadings).size, headings.multiHeadings.length);
 
     const commandResult = await actionEval("commands.ribbonDefaults", `
       const p = app.plugins.plugins.omux;

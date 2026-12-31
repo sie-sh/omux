@@ -14,7 +14,7 @@ import { availablePickerActions, isPickerActionAvailable, type PickerAction } fr
 import {
   creationForMode, emptyStateForMode, PICKER_MODE_META, placeholderForMode, symbolTransition,
 } from "./picker-modes";
-import { suggestPickerItems } from "./picker-suggestions";
+import { basePickerHeading, suggestPickerItems } from "./picker-suggestions";
 import type {
   ChooserLike, PickerAvailableActions, PickerCurrentMode, PickerHint, PickerInternals,
   PickerModeKey, PickerSortMode, PickItem, UnifiedPickerOptions,
@@ -391,17 +391,10 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     return out;
   }
 
-  private baseSectionHeading(item: PickItem): string | undefined {
-    if (item.kind === "workspace" || item.kind === "tab") return "Workspaces";
-    if (item.kind === "preset" || item.kind === "pane") return "Sidebar";
-    if (item.kind === "action") return this.commandGroupHeading(item.group);
-    return item.kind === "availablePane" ? "Panes" : undefined;
-  }
-
-  private headingFor(mode: PickerCurrentMode, item: PickItem): string | undefined {
+  private headingFor(mode: PickerCurrentMode, item: PickItem, searching = false): string | undefined {
     if (mode === "actions") return item.group ? this.commandGroupHeading(item.group) : undefined;
     if (mode === "tabs") return item.workspaceName;
-    return mode === "base" ? this.baseSectionHeading(item) : undefined;
+    return mode === "base" ? basePickerHeading(item, searching) : undefined;
   }
 
   /**
@@ -470,9 +463,10 @@ export class UnifiedPickerModal extends FuzzySuggestModal<PickItem> {
     const mode = this.currentMode();
     const all = this.buildItems();
     if (mode === "actions" || mode === "tabs" || mode === "base") {
+      const searching = query.trim().length > 0;
       return suggestPickerItems(
         all, query, () => super.getSuggestions(query),
-        (item) => this.itemKey(item), (item) => this.headingFor(mode, item),
+        (item) => this.itemKey(item), (item) => this.headingFor(mode, item, searching),
       );
     }
     const matches = super.getSuggestions(query);
