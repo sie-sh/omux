@@ -1,6 +1,6 @@
 # Space actions sprint
 
-> **Status: implemented (uncommitted).** Adds optional "Go to Space 1–9" commands and improves Move Tab to Space so it moves the currently focused tab to a chosen space and opens/focuses it there.
+> **Status: implemented and committed (`c85306f`; release metadata `34dfb8e`).** Adds optional "Go to Space 1–9" commands and improves Move Tab to Space so it moves the currently focused tab to a chosen space and opens/focuses it there.
 
 ## Thesis
 

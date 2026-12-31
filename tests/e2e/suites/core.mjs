@@ -229,7 +229,10 @@ export async function run(ctx) {
       return n > 0 ? n : null;
     }, 5000, "picker suggestions"));
     assert.ok(count > 0);
-    await action("picker.close", () => evalJs(`document.querySelector(".modal-close-button")?.click(); return true;`));
+    await action("picker.close", () => evalJs(`
+      document.querySelector(".prompt-input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true, cancelable: true }));
+      return true;
+    `));
     await sleep(100);
 
     const headings = await actionEval("picker.baseHeadings", `
@@ -262,6 +265,8 @@ export async function run(ctx) {
         .flatMap(({ titles }) => titles)
         .find((title) => byWorkspace.filter(({ titles }) => titles.includes(title)).length > 1);
       const multiHeadings = await headingsAfter(repeatedTitle ?? firstSpace);
+      input?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true, cancelable: true }));
+      await wait(80);
       return {
         headings, selectableHeadings, commandRows, paneRows, searchHeadings,
         presetSearchHeadings, multiHeadings, firstSpace, firstPreset,
@@ -313,6 +318,414 @@ export async function run(ctx) {
     assert.equal(commandResult.toggled, true);
     assert.equal(commandResult.restored, false);
     await assertLiveConsistency(ctx, { focus: "any" }, "picker.commands");
+  });
+
+  await time("space jumps: dynamic names, picker exclusion, static HUD, and no-ops", async () => {
+    const defaults = await actionEval("goto.defaults", `
+      const p = app.plugins.plugins.omux;
+      const ids = Array.from({ length: 9 }, (_, i) => "omux:space:goto-" + (i + 1));
+      return {
+        enabled: p.getCommandActionEnabled("space:goto"),
+        registered: ids.map((id) => ({ id, present: !!app.commands.commands[id], name: app.commands.commands[id]?.name ?? null })),
+        moveEnabled: p.getCommandActionEnabled("space:move-tab"),
+        moveName: app.commands.commands["omux:space:move-tab"]?.name ?? null,
+      };
+    `);
+    assert.equal(defaults.enabled, false);
+    assert.ok(defaults.registered.every((entry) => entry.present === false && entry.name === null));
+    assert.equal(defaults.moveEnabled, true);
+    assert.ok(defaults.moveName.endsWith("Workspaces > Tab > Move Tab to Space…"));
+
+    const dynamic = await actionEval("goto.dynamicNames", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const ids = Array.from({ length: 9 }, (_, i) => "omux:space:goto-" + (i + 1));
+      const snapshot = () => {
+        const names = p.workspaces.names.slice();
+        return {
+          order: names,
+          commands: ids.map((id) => ({ id, name: app.commands.commands[id]?.name ?? null })),
+          expected: Array.from({ length: 9 }, (_, i) => names[i]
+            ? "Omux: Workspaces > Go to Space " + (i + 1) + " - " + names[i]
+            : "Omux: Workspaces > Go to Space " + (i + 1)),
+        };
+      };
+      const original = p.workspaces.activeName;
+      await p.setCommandActionEnabled("space:goto", true);
+      const enabled = snapshot();
+      await p.workspaces.create("goto-temp");
+      const created = snapshot();
+      await p.workspaces.rename("goto-renamed", "goto-temp");
+      const renamed = snapshot();
+      const index = p.workspaces.names.indexOf("goto-renamed");
+      const neighbor = p.workspaces.names[index - 1];
+      await p.workspaces.reorder("goto-renamed", neighbor);
+      const reordered = snapshot();
+      await p.workspaces.reorder("goto-renamed", neighbor);
+      const restoreOrder = snapshot();
+      await p.workspaces.load(original);
+      await p.workspaces.delete("goto-renamed");
+      const deleted = snapshot();
+      p.openActionsPicker();
+      await wait(100);
+      const modal = Array.from(document.querySelectorAll(".modal-container")).at(-1);
+      const actionLabels = Array.from(modal?.querySelectorAll(".omux-action-row") ?? []).map((el) => el.textContent ?? "");
+      const hasGotoRow = actionLabels.some((label) => label.includes("Go to Space"));
+      modal?.querySelector(".prompt-input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true, cancelable: true }));
+      await wait(80);
+      return { original, enabled, created, renamed, reordered, restoreOrder, deleted, hasGotoRow, actionRows: actionLabels.length };
+    `);
+    for (const [label, snap] of [
+      ["enabled", dynamic.enabled],
+      ["created", dynamic.created],
+      ["renamed", dynamic.renamed],
+      ["reordered", dynamic.reordered],
+      ["restored", dynamic.restoreOrder],
+      ["deleted", dynamic.deleted],
+    ]) {
+      assert.equal(snap.commands.length, 9, `${label}: 9 command ids`);
+      for (let i = 0; i < 9; i += 1) {
+        assert.equal(snap.commands[i].name, snap.expected[i], `${label}: slot ${i + 1} name`);
+      }
+    }
+    assert.equal(dynamic.enabled.order.length, 8);
+    assert.equal(dynamic.created.order.length, 9);
+    assert.equal(dynamic.created.order[8], "goto-temp");
+    assert.match(dynamic.created.commands[8].name, /Go to Space 9 - goto-temp$/);
+    assert.ok(dynamic.renamed.order.includes("goto-renamed"));
+    assert.notDeepEqual(dynamic.reordered.order, dynamic.renamed.order);
+    assert.deepEqual(dynamic.restoreOrder.order, dynamic.renamed.order);
+    assert.deepEqual(dynamic.deleted.order, dynamic.enabled.order);
+    assert.equal(dynamic.deleted.commands[8].name, "Omux: Workspaces > Go to Space 9");
+    assert.equal(dynamic.hasGotoRow, false);
+    assert.ok(dynamic.actionRows > 0);
+    await assertLiveConsistency(ctx, { focus: "any" }, "goto.dynamic");
+
+    const jump = await actionEval("goto.jumpHud", `
+      const p = app.plugins.plugins.omux;
+      const waitUntil = async (fn, ms = 3000) => {
+        const end = performance.now() + ms;
+        while (performance.now() < end) {
+          if (fn()) return true;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return false;
+      };
+      const names = p.workspaces.names.slice();
+      const active = p.workspaces.activeName;
+      const slot = names.findIndex((name) => name !== active) + 1;
+      const target = names[slot - 1];
+      app.commands.executeCommandById("omux:space:goto-" + slot);
+      const switched = await waitUntil(() => p.workspaces.activeName === target);
+      const hud = document.querySelector(".omux-navigation-hud");
+      const track = hud?.querySelector(".omux-navigation-hud-track");
+      return {
+        slot, target, switched,
+        visible: !!hud?.classList.contains("is-visible"),
+        title: hud?.querySelector(".omux-navigation-hud-title")?.textContent ?? "",
+        currentLabel: hud?.querySelector(".omux-navigation-hud-current .omux-navigation-hud-label")?.textContent ?? "",
+        currentOrder: hud?.querySelector(".omux-navigation-hud-current .omux-navigation-hud-order")?.textContent ?? "",
+        animating: !!track?.classList.contains("is-animating"),
+        transform: track?.style.transform ?? "",
+      };
+    `);
+    assert.equal(jump.switched, true);
+    assert.equal(jump.visible, true);
+    assert.equal(jump.title, "Open · Space");
+    assert.equal(jump.currentLabel, jump.target);
+    assert.equal(jump.currentOrder, `${jump.slot}.`);
+    assert.equal(jump.animating, false);
+    assert.equal(jump.transform, "");
+
+    const noops = await actionEval("goto.noops", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const waitUntil = async (fn, ms = 3000) => {
+        const end = performance.now() + ms;
+        while (performance.now() < end) {
+          if (fn()) return true;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return false;
+      };
+      const hud = document.querySelector(".omux-navigation-hud");
+      const hidden = await waitUntil(() => !hud?.classList.contains("is-visible"), 1600);
+      const active = p.workspaces.activeName;
+      const activeSlot = p.workspaces.names.indexOf(active) + 1;
+      app.commands.executeCommandById("omux:space:goto-" + activeSlot);
+      await wait(100);
+      const activeNoop = { active: p.workspaces.activeName, visible: !!hud?.classList.contains("is-visible") };
+      app.commands.executeCommandById("omux:space:goto-9");
+      await wait(100);
+      const emptyNoop = { active: p.workspaces.activeName, visible: !!hud?.classList.contains("is-visible") };
+      return { hidden, active, activeSlot, activeNoop, emptyNoop };
+    `);
+    assert.equal(noops.hidden, true);
+    assert.equal(noops.activeNoop.active, noops.active);
+    assert.equal(noops.activeNoop.visible, false);
+    assert.equal(noops.emptyNoop.active, noops.active);
+    assert.equal(noops.emptyNoop.visible, false);
+
+    const hudOff = await actionEval("goto.hudSettingOff", `
+      const p = app.plugins.plugins.omux;
+      const waitUntil = async (fn, ms = 3000) => {
+        const end = performance.now() + ms;
+        while (performance.now() < end) {
+          if (fn()) return true;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return false;
+      };
+      const hud = document.querySelector(".omux-navigation-hud");
+      await waitUntil(() => !hud?.classList.contains("is-visible"), 1600);
+      await p.setNavigationHudEnabled(false);
+      const active = p.workspaces.activeName;
+      const names = p.workspaces.names.slice();
+      const slot = names.findIndex((name) => name !== active) + 1;
+      const target = names[slot - 1];
+      app.commands.executeCommandById("omux:space:goto-" + slot);
+      const switched = await waitUntil(() => p.workspaces.activeName === target);
+      const visible = !!hud?.classList.contains("is-visible");
+      await p.setNavigationHudEnabled(true);
+      return { slot, target, switched, visible };
+    `);
+    assert.equal(hudOff.switched, true);
+    assert.equal(hudOff.visible, false);
+
+    const restored = await actionEval("goto.restore", `
+      const p = app.plugins.plugins.omux;
+      const ids = Array.from({ length: 9 }, (_, i) => "omux:space:goto-" + (i + 1));
+      await p.workspaces.load(${JSON.stringify(dynamic.original)});
+      await p.setCommandActionEnabled("space:goto", false);
+      return {
+        active: p.workspaces.activeName,
+        enabled: p.getCommandActionEnabled("space:goto"),
+        registered: ids.map((id) => !!app.commands.commands[id]),
+      };
+    `);
+    assert.equal(restored.active, dynamic.original);
+    assert.equal(restored.enabled, false);
+    assert.ok(restored.registered.every((present) => present === false));
+    await assertLiveConsistency(ctx, { focus: "any" }, "goto.restore");
+  });
+
+  await time("move tab: picker previews, background move, and focused target flow", async () => {
+    const setup = await actionEval("moveTab.setup", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const waitTabs = async (name, count, ms = 3000) => {
+        const end = performance.now() + ms;
+        while (performance.now() < end) {
+          if (p.workspaces.getTabEntries(name).length === count) return true;
+          await wait(50);
+        }
+        return false;
+      };
+      const notes = app.vault.getMarkdownFiles().sort((a, b) => a.path.localeCompare(b.path));
+      if (notes.length < 4) throw new Error("need at least four notes");
+      const picked = notes.slice(0, 4);
+      const original = p.workspaces.activeName;
+      const originalNames = p.workspaces.names.slice();
+      await p.workspaces.create("e2e-move-target");
+      let leaf = app.workspace.getLeaf("tab");
+      await leaf.openFile(picked[0], { active: true });
+      await wait(400);
+      const targetSaved = await waitTabs("e2e-move-target", 1);
+      await p.workspaces.create("e2e-move-source");
+      leaf = app.workspace.getLeaf("tab");
+      await leaf.openFile(picked[1], { active: true });
+      leaf = app.workspace.getLeaf("tab");
+      await leaf.openFile(picked[2], { active: true });
+      leaf = app.workspace.getLeaf("tab");
+      await leaf.openFile(picked[3], { active: true });
+      await wait(400);
+      const sourceSaved = await waitTabs("e2e-move-source", 3);
+      return {
+        original, originalNames,
+        notes: picked.map((note) => note.basename),
+        targetSaved, sourceSaved,
+        targetTitles: p.workspaces.getTabEntries("e2e-move-target").map((entry) => entry.tab.title),
+        sourceTitles: p.workspaces.getTabEntries("e2e-move-source").map((entry) => entry.tab.title),
+        activeLeafFile: app.workspace.getActiveFile()?.basename ?? null,
+      };
+    `);
+    assert.equal(setup.targetSaved, true);
+    assert.equal(setup.sourceSaved, true);
+    assert.deepEqual(setup.targetTitles, [setup.notes[0]]);
+    assert.deepEqual(setup.sourceTitles, setup.notes.slice(1));
+    assert.equal(setup.activeLeafFile, setup.notes[3]);
+
+    const background = await actionEval("moveTab.background", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const waitUntil = async (fn, ms = 3000) => {
+        const end = performance.now() + ms;
+        while (performance.now() < end) {
+          if (fn()) return true;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return false;
+      };
+      p.moveCurrentTabToSpace();
+      await wait(100);
+      const modal = Array.from(document.querySelectorAll(".modal-container")).at(-1);
+      const rows = Array.from(modal?.querySelectorAll(".suggestion-item.omux-workspace-row") ?? []);
+      const rowInfo = (row) => ({
+        title: row.querySelector(".omux-workspace-title")?.textContent?.trim() ?? "",
+        tabs: Array.from(row.querySelectorAll(".omux-workspace-tab")).map((el) => el.textContent ?? ""),
+        close: row.querySelectorAll(".omux-workspace-close").length,
+        activeBadges: row.querySelectorAll(".omux-workspace-title .flair.mod-pop").length,
+      });
+      const rowInfos = rows.map(rowInfo);
+      const targetRow = rowInfos.find((row) => row.title === "e2e-move-target") ?? null;
+      const sourceRowPresent = rowInfos.some((row) => row.title === "e2e-move-source");
+      const input = modal?.querySelector(".prompt-input");
+      const placeholder = input?.placeholder ?? "";
+      input.value = "e2e-move-target";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(120);
+      const hintText = (document.querySelector(".prompt-instructions")?.textContent ?? "") + " " + (modal?.textContent ?? "");
+      input.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "Enter", code: "Enter", keyCode: 13, which: 13,
+        ctrlKey: true, metaKey: false, altKey: false, shiftKey: false,
+        bubbles: true, cancelable: true,
+      }));
+      const moved = await waitUntil(() =>
+        p.workspaces.getTabEntries("e2e-move-target").length === 2
+        && p.workspaces.getTabEntries("e2e-move-source").length === 2);
+      const modalClosed = await waitUntil(() => !document.querySelector(".prompt-input"), 1000);
+      return {
+        rowCount: rowInfos.length,
+        targetRow,
+        sourceRowPresent,
+        placeholder,
+        hintText,
+        moved,
+        modalClosed,
+        active: p.workspaces.activeName,
+        targetTitles: p.workspaces.getTabEntries("e2e-move-target").map((entry) => entry.tab.title),
+        sourceTitles: p.workspaces.getTabEntries("e2e-move-source").map((entry) => entry.tab.title),
+      };
+    `);
+    assert.ok(background.rowCount > 1);
+    assert.equal(background.sourceRowPresent, false);
+    assert.deepEqual(background.targetRow, {
+      title: "e2e-move-target",
+      tabs: [setup.notes[0]],
+      close: 0,
+      activeBadges: 0,
+    });
+    assert.equal(background.placeholder, "Move focused tab to space…");
+    assert.match(background.hintText, /move in background/);
+    assert.equal(background.moved, true);
+    assert.equal(background.modalClosed, true);
+    assert.equal(background.active, "e2e-move-source");
+    assert.deepEqual(background.targetTitles, [setup.notes[0], setup.notes[3]]);
+    assert.deepEqual(background.sourceTitles, [setup.notes[1], setup.notes[2]]);
+    await assertLiveConsistency(ctx, { focus: "any" }, "moveTab.background");
+
+    const foreground = await actionEval("moveTab.foreground", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const waitUntil = async (fn, ms = 3000) => {
+        const end = performance.now() + ms;
+        while (performance.now() < end) {
+          if (fn()) return true;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return false;
+      };
+      p.moveCurrentTabToSpace();
+      await wait(100);
+      const modal = Array.from(document.querySelectorAll(".modal-container")).at(-1);
+      const input = modal?.querySelector(".prompt-input");
+      input.value = "e2e-move-target";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(120);
+      input.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "Enter", code: "Enter", keyCode: 13, which: 13,
+        ctrlKey: false, metaKey: false, altKey: false, shiftKey: false,
+        bubbles: true, cancelable: true,
+      }));
+      const moved = await waitUntil(() =>
+        p.workspaces.activeName === "e2e-move-target"
+        && p.workspaces.names.includes("e2e-move-source")
+        && p.workspaces.getTabEntries("e2e-move-target").length === 3);
+      const activeFile = app.workspace.getActiveFile()?.basename ?? null;
+      return {
+        moved,
+        active: p.workspaces.activeName,
+        names: p.workspaces.names,
+        targetTitles: p.workspaces.getTabEntries("e2e-move-target").map((entry) => entry.tab.title),
+        sourceTitles: p.workspaces.getTabEntries("e2e-move-source").map((entry) => entry.tab.title),
+        activeFile,
+      };
+    `);
+    assert.equal(foreground.moved, true);
+    assert.equal(foreground.active, "e2e-move-target");
+    assert.ok(foreground.names.includes("e2e-move-source"));
+    assert.deepEqual(foreground.targetTitles, [setup.notes[0], setup.notes[3], setup.notes[1]]);
+    assert.deepEqual(foreground.sourceTitles, [setup.notes[2]]);
+    assert.equal(foreground.activeFile, setup.notes[1]);
+    await assertLiveConsistency(ctx, { focus: "any", expectedActiveWorkspace: "e2e-move-target" }, "moveTab.foreground");
+
+    const backgroundEmpty = await actionEval("moveTab.backgroundEmptyFallback", `
+      const p = app.plugins.plugins.omux;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const waitUntil = async (fn, ms = 3000) => {
+        const end = performance.now() + ms;
+        while (performance.now() < end) {
+          if (fn()) return true;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return false;
+      };
+      await p.workspaces.load("e2e-move-source");
+      const sourceActive = p.workspaces.activeName;
+      p.moveCurrentTabToSpace();
+      await wait(100);
+      const modal = Array.from(document.querySelectorAll(".modal-container")).at(-1);
+      const input = modal?.querySelector(".prompt-input");
+      input.value = "e2e-move-target";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(120);
+      input.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "Enter", code: "Enter", keyCode: 13, which: 13,
+        ctrlKey: true, metaKey: false, altKey: false, shiftKey: false,
+        bubbles: true, cancelable: true,
+      }));
+      const moved = await waitUntil(() =>
+        p.workspaces.activeName === "e2e-move-target"
+        && !p.workspaces.names.includes("e2e-move-source")
+        && p.workspaces.getTabEntries("e2e-move-target").length === 4);
+      const activeFile = app.workspace.getActiveFile()?.basename ?? null;
+      return {
+        sourceActive,
+        moved,
+        active: p.workspaces.activeName,
+        targetTitles: p.workspaces.getTabEntries("e2e-move-target").map((entry) => entry.tab.title),
+        activeFile,
+      };
+    `);
+    assert.equal(backgroundEmpty.sourceActive, "e2e-move-source");
+    assert.equal(backgroundEmpty.moved, true);
+    assert.equal(backgroundEmpty.active, "e2e-move-target");
+    assert.deepEqual(backgroundEmpty.targetTitles, [
+      setup.notes[0], setup.notes[3], setup.notes[1], setup.notes[2],
+    ]);
+    assert.equal(backgroundEmpty.activeFile, setup.notes[2]);
+
+    const cleanup = await actionEval("moveTab.cleanup", `
+      const p = app.plugins.plugins.omux;
+      await p.workspaces.load(${JSON.stringify(setup.original)});
+      for (const name of ["e2e-move-target", "e2e-move-source"]) {
+        if (p.workspaces.names.includes(name)) await p.workspaces.delete(name);
+      }
+      return { active: p.workspaces.activeName, names: p.workspaces.names };
+    `);
+    assert.equal(cleanup.active, setup.original);
+    assert.deepEqual(cleanup.names, setup.originalNames);
+    await assertLiveConsistency(ctx, { focus: "any" }, "moveTab.cleanup");
   });
 
   await time("navigation, settings, and native mirror smoke", async () => {

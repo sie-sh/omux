@@ -8,7 +8,10 @@ import { fixtureFiles, generateFixture } from "../support/fixtures.mjs";
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const ELECTRON = fs.existsSync("/usr/lib/electron43/electron") ? "/usr/lib/electron43/electron" : "electron";
 const APP_ASAR = "/usr/lib/obsidian/app.asar";
-const OBSIDIAN_CLI = "/usr/bin/obsidian";
+const PACKAGED_OBSIDIAN = process.env.OMUX_OBSIDIAN_BIN
+  || (fs.existsSync("/opt/Obsidian/obsidian") ? "/opt/Obsidian/obsidian" : "");
+const OBSIDIAN_CLI = process.env.OMUX_OBSIDIAN_CLI
+  || (fs.existsSync("/usr/bin/obsidian") ? "/usr/bin/obsidian" : PACKAGED_OBSIDIAN);
 const VAULT_ID = "0123456789abcdef";
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -68,7 +71,11 @@ export async function createE2EHarness(options = {}) {
     ? options.launchArgs.filter((arg) => typeof arg === "string" && arg.length > 0)
     : [];
   const logFd = fs.openSync(logPath, "a");
-  const child = spawn(ELECTRON, [APP_ASAR, `--user-data-dir=${profile}`, ...platformArgs, ...extraLaunchArgs], {
+  const launchCommand = PACKAGED_OBSIDIAN || ELECTRON;
+  const launchArgs = PACKAGED_OBSIDIAN
+    ? [`--user-data-dir=${profile}`, ...platformArgs, ...extraLaunchArgs]
+    : [APP_ASAR, `--user-data-dir=${profile}`, ...platformArgs, ...extraLaunchArgs];
+  const child = spawn(launchCommand, launchArgs, {
     env: childEnv,
     detached: true,
     stdio: ["ignore", logFd, logFd],
@@ -89,7 +96,7 @@ export async function createE2EHarness(options = {}) {
   }
 
   function evalJs(body) {
-    const code = `(async()=>{ ${body} })()`;
+    const code = `(async()=>{ if (typeof activeWindow !== "undefined" && typeof window !== "undefined" && activeWindow !== window) activeWindow = window; ${body} })()`;
     const out = cli(["eval", `code=${code}`]);
     if (/^Error:/.test(out)) throw new Error(out);
     const idx = out.lastIndexOf("=> ");
@@ -218,6 +225,16 @@ export async function createE2EHarness(options = {}) {
   const socket = path.join(rt, ".obsidian-cli.sock");
   await waitFor(() => fs.existsSync(socket), 30000, "Obsidian CLI socket");
   await sleep(400);
+  try {
+    const trusted = evalJs(`
+      const button = Array.from(document.querySelectorAll("button"))
+        .find((el) => (el.textContent ?? "").includes("Trust author and enable plugins"));
+      if (!button) return false;
+      button.click();
+      return true;
+    `);
+    if (trusted === true || trusted === "true") await sleep(2500);
+  } catch {}
   try {
     const mode = cli(["plugins:restrict"]);
     if (mode === "on") {

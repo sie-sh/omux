@@ -1,10 +1,10 @@
 ---
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Vim Motions devops, testing, and agent-tooling reference
 
-> **Historical snapshot.** The Omux comparison below was captured at commit `688ef8e`. Its statements about Omux's then-stale `development.md`, missing test/config typechecks, and non-self-building E2E are superseded: current commands and test layout are in [Development and testing](../architecture/development.md), and `verify:fast`, `check:tests`, `check:config`, self-building `test:e2e`, failure diagnostics, `artifacts/e2e-timings.log`, and `tests/flaky-inventory.md` are implemented. The Vim Motions reference findings and adoption checklist remain useful background.
+> **Historical snapshot.** The Omux comparison below was captured at commit `688ef8e`. Its statements about Omux's then-stale `development.md`, missing test/config typechecks, and non-self-building E2E are superseded: current commands and test layout are in [Development and testing](../architecture/development.md), and `verify:fast`, `check:tests`, `check:config`, self-building `test:e2e`, failure diagnostics, `artifacts/e2e-timings.log`, and `tests/flaky-inventory.md` are implemented. Build artifacts `main.js` and `styles.css` are now tracked and committed before pushes for BRAT installs (commit `1d799e0`), and the manifest platform flag has since changed from the snapshot’s values. The Vim Motions reference findings and adoption checklist remain useful background.
 
 Practical study of `ref/motions` (Vim Motions) for Omux. Shorthand used below: `ref/motions/...`
 means the sibling reference checkout; `omux/...` means this repository root.
