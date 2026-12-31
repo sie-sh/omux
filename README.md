@@ -11,25 +11,14 @@ Omux keeps its own workspace and sidebar-preset state in plugin `data.json`, rec
 - **Unified picker** — one modal for go-anywhere navigation, Omux actions, workspaces, sidebar presets, individual panes, and available sidebar panes.
 - **Navigation HUD** — immediate feedback while cycling workspaces or sidebar presets.
 - **Global search routing** — opens Search in the most recent preset containing a Search pane.
-- **Mobile support** — workspace switching and a reserved mobile sidebar preset.
 - **Settings** — close-on-empty behavior, Unique Sidebar Panes, Capture Open Sidebars, Save Sidebar Width, Navigation HUD/minimal status bar, ribbon/command actions, picker keybinds and symbols, debug logging, error-bundle export, and reset.
+
+This release is desktop-only; mobile support is being tested before it is enabled.
 
 ## Installation
 
-1. Build the plugin:
-
-   ```sh
-   bun install
-   bun run build
-   ```
-
-2. Copy `main.js`, `manifest.json`, and `styles.css` into your vault's `.obsidian/plugins/omux/` directory, or run (the script defaults to a vault path and accepts an explicit target):
-
-   ```sh
-   bun run install:vault /path/to/vault
-   ```
-
-3. Enable **Omux** in Obsidian's Community Plugins settings.
+Install **BRAT** from Obsidian's Community Plugins, then use **Add Beta Plugin** with
+`sie-sh/omux` and enable **Omux**.
 
 ## Documentation
 
@@ -40,4 +29,4 @@ Omux keeps its own workspace and sidebar-preset state in plugin `data.json`, rec
 
 ## License
 
-0BSD
+[0BSD](LICENSE)

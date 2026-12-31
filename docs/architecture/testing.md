@@ -113,5 +113,4 @@ Keep fake objects identity-preserving and small; give them explicit failure knob
 ## Limits
 
 Runtime interop checks guard optional/private Obsidian methods at the host boundary; they cannot
-guarantee future Obsidian behavior. Live E2E is the source of truth for that behavior. `old/` is
-historical reference only; current tests have no imports from it.
+guarantee future Obsidian behavior. Live E2E is the source of truth for that behavior.

@@ -69,7 +69,7 @@ At the end of first-wave integration, `src` stood at **9,983 lines** against the
 
 - Worktree agents work **only** in the worktree path named in their spec and only in the base commit recorded by the orchestrator. Do not edit the main checkout.
 - Never merge, rebase, push, prune worktrees, create other worktrees, or delete branches.
-- Do not touch live Obsidian, `~/o/sisi2`, `~/o/obsidian-vault`, or existing user profiles. Use isolated temporary vaults/profile/runtime directories and clean up child processes and temp directories.
+- Do not touch live Obsidian or existing personal vaults/profiles. Use isolated temporary vaults/profile/runtime directories and clean up child processes and temp directories.
 - Setup in a fresh worktree if needed: `bun install --frozen-lockfile` (or a node_modules symlink), `bun run build`.
 - Commit one focused commit on the lane branch with only owned files. The worktree must have no unrelated untracked files after finishing.
 - The orchestrator reviews the diff, runs gates, and merges conditionally. Rejected lanes stay unmerged and get concrete fix requests.

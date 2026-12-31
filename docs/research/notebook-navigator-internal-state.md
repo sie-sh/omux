@@ -9,12 +9,12 @@ updated: 2026-12-30
 Research for Omux sidebar preset capture/apply. Source inspected, not the compiled `main.js`.
 
 - Repository: https://github.com/johansan/notebook-navigator
-- Clone: `/home/sisi/src/obsidian/ref/notebook-navigator`
+- Clone: `ref/notebook-navigator` (sibling reference checkout)
 - Commit: `4741e03ad567fd6260c07bf8568c94fb33965a3e` (2026-12-19)
 - Plugin version: `3.6.2` (`manifest.json:1-5`)
 - Public API version: `2.0.0` (`src/api/version.ts:29-36`)
 
-Notation: `src/...` paths are relative to the Notebook Navigator clone root. Paths prefixed with `omux:` are relative to `/home/sisi/src/obsidian/omux`.
+Notation: `src/...` paths are relative to the Notebook Navigator clone root. Paths prefixed with `omux:` are relative to this repository root.
 
 ---
 

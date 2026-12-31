@@ -10,6 +10,7 @@ node_modules/
 
 # Generated plugin bundle
 main.js
+styles.css
 *.map
 
 # Obsidian local state
@@ -22,7 +23,7 @@ artifacts/
 .compliance/
 
 # Machine-specific local scripts
-scripts/deploy.sh
+scripts/
 
 # BEGIN agent worktrees
 .agent/worktrees/

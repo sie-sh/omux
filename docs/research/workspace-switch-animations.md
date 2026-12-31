@@ -16,8 +16,8 @@ Research for the isolated headless harness in `tests/bench/workspace-switch/`.
 **Scope and method (read-only):**
 
 - Installed renderer inspected from `/usr/lib/obsidian/obsidian.asar` (archive `package.json`: `obsidian-dev` version `1.15.1`). The renderer is `obsidian.asar!/app.js` and `obsidian.asar!/app.css`; `/usr/lib/obsidian/app.asar` is the small Electron entry and contains no workspace/tab animation code (searched). Offsets below are character offsets in the unpacked `app.js`/`app.css`; minified files are single-line, so also search for the quoted code anchors.
-- Static API/typings evidence from `node_modules/obsidian/obsidian.d.ts` (1.16 declarations), `/home/sisi/src/obsidian/ref/obsidian-typings`, and `/home/sisi/src/obsidian/ref/obsidian-developer-docs`.
-- Reference plugin patterns from `/home/sisi/src/obsidian/ref/motions` and `/home/sisi/src/obsidian/ref/notebook-navigator`.
+- Static API/typings evidence from `node_modules/obsidian/obsidian.d.ts` (1.16 declarations), `ref/obsidian-typings`, and `ref/obsidian-developer-docs`.
+- Reference plugin patterns from `ref/motions` and `ref/notebook-navigator`.
 - Local benchmark evidence from `artifacts/workspace-switch/workspace-switch-2026-12-22T23-45-06-334Z.json` (one baseline sample; illustrative only, generated before a later renderer edit).
 - No live vault/profile was touched and no harness/source/test file was modified. Confidence is marked **High** (direct source evidence), **Medium** (source plus inference), or **Low** (unverified runtime behavior).
 
@@ -289,13 +289,13 @@ No reference plugin in `ref/` implements a full named-workspace switch; the refe
    - It does **not** suppress transitions, reuse leaves, or handle stacked tabs specially.
    - Since `Workspace.changeLayout` (~2528257) calls `clearLayout()` (detaches root/left/right/floating container elements, unloads components, opens all leaves null) and then `setLayout()` (deserializes all leaves/tabs, creates new DOM, loads visible deferred views, selects active leaf), this is a high-churn control method for the harness, not a minimal-churn example (**High**).
 
-2. **`motions` plugin (`/home/sisi/src/obsidian/ref/motions`):**
+2. **`motions` plugin (`ref/motions`):**
    - `src/workspace/global-defaults.ts:84-102`: finds an existing leaf showing the target file by iterating all leaves; if found, calls `app.workspace.setActiveLeaf(targetLeaf, {focus:true})`; only otherwise creates/reuses via `getLeaf(false)` and `openFile`. This avoids unnecessary leaf creation/setViewState.
    - `src/workspace/navigate.ts:174-180`: thin wrapper around `setActiveLeaf`.
    - `src/workspace/global-defaults.ts:220-222`: for editor scroll uses `container.scrollTo({top, behavior:"auto"})`, explicitly avoiding smooth scrolling. (Useful precedent for stacked scroll handling.)
    - No custom stacked-tab or transition-class code.
 
-3. **`notebook-navigator` plugin (`/home/sisi/src/obsidian/ref/notebook-navigator`):**
+3. **`notebook-navigator` plugin (`ref/notebook-navigator`):**
    - `src/services/workspace/WorkspaceCoordinator.ts:46-108`: reuses existing leaf if found; `workspace.revealLeaf(existingLeaf)` and/or `setActiveLeaf(existingLeaf, {focus:...})`; only creates a leaf when none exists; comments that when splitting it chooses a new separate leaf so file views stay intact.
    - `src/hooks/useFileOpener.ts:148-170`: if leaf already displays the file, calls `await revealLeaf(leaf)` then `setActiveLeaf(leaf, {focus: active})`; otherwise `leaf.openFile(...)`. (`revealLeaf` will trigger `selectTab` + `is-flashing` if the target tab differs; plugin does not suppress it.)
    - `src/services/workspace/FolderNoteSidebarService.ts:160-170`: reveal existing leaf, then `setActiveLeaf(previousActiveLeaf, {focus:false})` to restore focus; has an explicit sidebar-open suppression timer (`SIDEBAR_OPEN_SUPPRESSION_MS = 1000`, lines 25-32) but not a transition suppression.

@@ -5,11 +5,11 @@ Pointers and working tricks for the Omux repo. Feature behavior and authoritativ
 ## Verification and headless Obsidian
 
 - Primary live drive/verification: isolated headless Obsidian through the Obsidian CLI, `bun run test:e2e` (self-building: runs `bun run build` first, then core/startup `run.mjs` + fault `run-faults.mjs`; canonical seed-1 fixture; temporary vault/profile/runtime dir; failure artifacts under `artifacts/e2e-failures/`; clean up after). Workspace stress E2E is non-blocking: `bun run test:e2e:stress` (`tests/e2e/run-stress.mjs`). Fault-only: `bun tests/e2e/run-faults.mjs`.
-- Never touch the user's running Obsidian or `~/o/sisi2` / `~/o/obsidian-vault`.
+- Never touch the user's running Obsidian or any personal/live vault or profile.
 - Headless flags: `--ozone-platform=headless --disable-gpu`; Electron env must include `ELECTRON_IS_DEV=0` and `ELECTRON_FORCE_IS_PACKAGED=true` so the Obsidian CLI wrapper shares the single-instance lock.
 - The E2E launcher is `tests/e2e/harness.mjs`; it uses `/usr/bin/obsidian`, `/usr/lib/obsidian/app.asar`, and the temp profile setup. Reuse it rather than inventing another launcher.
 - Fast checks before E2E: `bun run verify:fast` (build + `check:tests` + `check:config` + pure unit tests). `bun run check` typechecks `src/`; `check:tests` typechecks `tests/unit` + `tests/e2e/diagnostics.ts` (`@types/bun`); `check:config` checks `esbuild.config.mjs` (`checkJs`); `bun run test` is pure unit tests; `bun run test:e2e` builds fresh `main.js` then runs the isolated Obsidian suite (~25 s).
-- Unit tests under `tests/unit/` import source modules directly where possible (no Obsidian runtime); E2E tests use `actionEval`/`evalJs` to reach `app.plugins.plugins.omux` and internals. `old/` is reference-only and ignored by the unit path pattern.
+- Unit tests under `tests/unit/` import source modules directly where possible (no Obsidian runtime); E2E tests use `actionEval`/`evalJs` to reach `app.plugins.plugins.omux` and internals.
 - Benchmark/trace runs: `bun run bench` (`tests/bench/run.mjs`), the main-workspace visual-churn harness `tests/bench/workspace-switch/` (contract in its `README.md`; findings in `docs/research/workspace-switch-strategies.md`), and the sidebar strategy/stress harness `tests/bench/sidebar-switch/` (findings in `docs/research/sidebar-switch-strategies.md`). Build first if source changed. Test-suite regression/proof map: `docs/sprint/26.12.30 test-suite/regression-matrix.md`.
 - Shared fixture generator: `tests/support/fixtures.mjs` feeds E2E/benchmark suites; preserve default behavior when changing it. Timing output goes to `artifacts/` and `artifacts/e2e-timings.log` (ignored by Git).
 - Debugging a session: debug logging is a setting; errors/error context are kept even when debug logging is off. `p.getErrorBundle()` returns the session error bundle JSON; session log files live under the plugin directory (`sessions/`). Check error bundles in E2E assertions when investigating failures.
@@ -33,10 +33,10 @@ Full playbook: `docs/architecture/testing.md`; portable thesis: `docs/research/t
 
 ## Reference material and tooling tricks
 
-- Local reference repos under `/home/sisi/src/obsidian/ref/`: `obsidian-api`, `obsidian-developer-docs`, `obsidian-typings`, `motions`, `notebook-navigator`. Use freely for API patterns and source comparisons; they are not part of this repo.
+- Local reference repos under the sibling `ref/` directory: `obsidian-api`, `obsidian-developer-docs`, `obsidian-typings`, `motions`, `notebook-navigator`. Use freely for API patterns and source comparisons; they are not part of this repo.
 - Obsidian declarations: `node_modules/obsidian/obsidian.d.ts`; installed app for source/UI evidence: `/usr/lib/obsidian/app.asar` (read-only). Unofficial/internal typings are in the reference repos.
 - All undocumented/private Obsidian API access is isolated in `src/host/` (host adapter/interop/reconcile/motion/pane-state). Keep new private access there, guard it with runtime checks, and document it in `docs/research/obsidian-api-support.md`.
-- `main.js` is generated and ignored; edit TypeScript under `src/` and run `bun run build`/`verify:fast`. `styles.css` and `manifest.json` are tracked runtime files.
+- `main.js` and root `styles.css` are generated and ignored; edit TypeScript/CSS under `src/` and run `bun run build`/`verify:fast`. `manifest.json` is tracked; the build copies `src/styles.css` to root `styles.css`.
 - Shared domain types live in `src/base/{tree,data,pane-state,picker-ids}.ts`; serialization lives in `src/core/tree.ts`, `src/core/workspaces.ts`, `src/core/sidebars.ts`; persistence schema/migration lives in `src/core/migration.ts`. Data changes must preserve existing schema/migration and not break the fixture format.
 
 ## Working constraints

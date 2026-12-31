@@ -15,15 +15,15 @@ updated: 2026-12-30
 
 ## Identity and environment
 
-- Repo: `/home/sisi/src/obsidian/omux` (main checkout; no separate worktree required yet).
+- Repo: main checkout (no separate worktree required yet).
 - Branch: `main`; HEAD at baton write: `84966de` (`test: verify oracle consistency after quiet startup reload`).
 - Production `src/` is unchanged since `fb06731`; the test rewrite landed in `21e2def`..`84966de` (docs-only final baton commit follows).
 - No live services or servers. Live E2E uses isolated temp vault/profile/runtime dirs and must
-  never touch the running Obsidian, `~/o/sisi2`, or `~/o/obsidian-vault`.
+  never touch the running Obsidian or personal/live vaults or profiles.
 - No env files or credentials needed. `scripts/deploy.sh` is local-only; never use deploy/test
   scripts against live vaults for this rewrite.
-- References: ignored `ref/` contains cloned comparable plugins; ignored `old/` is historical
-  reference only. `src/` and `tests/` are the active codebase.
+- References: ignored `ref/` contains cloned comparable plugins. `src/` and `tests/` are the
+  active codebase.
 
 ## Current state
 

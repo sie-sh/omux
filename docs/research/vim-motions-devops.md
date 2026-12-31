@@ -6,7 +6,8 @@ updated: 2026-12-30
 
 > **Historical snapshot.** The Omux comparison below was captured at commit `688ef8e`. Its statements about Omux's then-stale `development.md`, missing test/config typechecks, and non-self-building E2E are superseded: current commands and test layout are in [Development and testing](../architecture/development.md), and `verify:fast`, `check:tests`, `check:config`, self-building `test:e2e`, failure diagnostics, `artifacts/e2e-timings.log`, and `tests/flaky-inventory.md` are implemented. The Vim Motions reference findings and adoption checklist remain useful background.
 
-Practical study of `/home/sisi/src/obsidian/ref/motions` (Vim Motions) for Omux. Shorthand used below: `ref/motions/...` means `/home/sisi/src/obsidian/ref/motions/...`; `omux/...` means `/home/sisi/src/obsidian/omux/...`.
+Practical study of `ref/motions` (Vim Motions) for Omux. Shorthand used below: `ref/motions/...`
+means the sibling reference checkout; `omux/...` means this repository root.
 
 ## 1. Provenance and scope
 
@@ -15,7 +16,7 @@ Practical study of `/home/sisi/src/obsidian/ref/motions` (Vim Motions) for Omux.
 | Reference repo | `https://github.com/saberzero1/motions.git` (`origin` verified) |
 | Reference HEAD | `93edb6f35ab22fd189f3d04c67df91055f6d9d2d`, 2026-11-30, `docs(ci): build the docs site with quartz-community/action (#268)` |
 | Reference size | 1,033 tracked files; 592-line / 127 KB `AGENTS.md`; 45 docs pages; 160 `.test.ts` unit files; 271 `.e2e.ts` specs (269 sharded); 32 Neovim golden JSON files |
-| Prior seed study | `/home/sisi/.omp/agent/sessions/-src-omux/2026-12-21T00-50-53-497Z_01a29614-77b9-73fc-912d-9dc2f3dc3756/VimMotionsStudy.md` |
+| Prior seed study | Local untracked agent session note |
 | Omux snapshot inspected | HEAD `688ef8e` (`docs: separate general agent context from sprint delegation`), working tree with local `tests/support/fixtures.mjs` modification and untracked `tests/bench/workspace-switch/` |
 | Method | Read-only file/config/git inspection on 2026-12-22. No dependency install, no test/bench/coverage runs, no network, no live Obsidian/vault access. |
 
@@ -224,9 +225,9 @@ Agent-relevant behavior encoded there: verify commands and gate rationale; read 
 | Unit tests | 7 `.test.ts` files / 23 tests using `bun:test` `describe`/`test`, importing `src/**` directly; no runtime mocks needed; `old/` excluded | Good runner choice; add negative-control/vacuity rules and coverage for storage/fault lanes |
 | E2E harness (`omux/tests/e2e/harness.mjs`, `run.mjs`) | Custom isolated headless Obsidian CLI: temp `vault/profile/rt/home`, copies `manifest.json`/`main.js`/`styles.css`, generated seeded fixture (`mulberry32` in `tests/support/fixtures.mjs`), Electron `app.asar` launch with `--ozone-platform=headless --disable-gpu`, `ELECTRON_IS_DEV=0`, `ELECTRON_FORCE_IS_PACKAGED=true`, CLI `eval`/`command`, timing artifacts (`artifacts/e2e-timings-*.json`, `.log`), kills process group + deletes temp on success, keeps temp on failure | Keep this harness; add failure screenshots/DOM/error-bundle artifacts; build-before-e2e fix; split 1,604-line `core.mjs` later |
 | E2E coverage | 34 cases in `tests/e2e/suites/core.mjs` + 3 in `startup.mjs` with `node:assert/strict`, generated fixture, fault injection (sidebar apply failure and partial failure), persistence/mirror assertions, model+DOM/scroll/focus checks | Good practical coverage; single fail-fast assertion script means rest of suite stops; no flake inventory/negative-control record yet |
-| Smoke/bench | `tests/smoke/run.mjs` duplicates launcher and defaults to live `~/o/sisi2` backup/workspace paths (`OMUX_OLD_DATA`/`OMUX_OLD_WORKSPACES`); `tests/smoke/migration-old.mjs`; `tests/bench/run.mjs` deterministic seed 1 (8 workspaces/6 tabs/3 presets/12 notes), median/p95 `load`/`select` + errors → artifacts; `tests/bench/workspace-switch/` is local untracked work | Make smoke fixture/env-only and reuse harness; keep bench manual, not a gate |
+| Smoke/bench | `tests/smoke/run.mjs` duplicates launcher and defaults to live-vault backup/workspace paths (`OMUX_OLD_DATA`/`OMUX_OLD_WORKSPACES`); `tests/smoke/migration-old.mjs`; `tests/bench/run.mjs` deterministic seed 1 (8 workspaces/6 tabs/3 presets/12 notes), median/p95 `load`/`select` + errors → artifacts; `tests/bench/workspace-switch/` is local untracked work | Make smoke fixture/env-only and reuse harness; keep bench manual, not a gate |
 | Docs | 16 lean markdown docs; `AGENTS.md` accurate (~5 KB) with isolation rules, docs map, ref/private-API boundary; `docs/sprint/refactor2/*` defines lanes, ownership, merge review, completion report, and test-first lane 04 | Fix stale `docs/architecture/development.md` (lines 8-9, 28, 32-34, 51, 55); update `docs/sprint/refactor2/rewrite/testing.md` status; add a small routing/testing section instead of copying 127 KB |
-| Build/dev | `esbuild.config.mjs`: dev watch only, no `__DEV__`, no dev copy; production minify/sourcemap off; `build` runs `tsc`; `main.js` ignored; `styles.css`/`manifest.json` tracked; `scripts/install-to-vault.sh` defaults to live `/home/sisi/o/obsidian-vault`, `deploy.sh` to `/home/sisi/o/sisi2` + `~/o/obsidian-vault` | Keep zero runtime deps; add test build mode or at least ensure e2e builds; do not use deploy scripts in tests |
+| Build/dev | `esbuild.config.mjs`: dev watch only, no `__DEV__`, no dev copy; production minify/sourcemap off; `build` runs `tsc`; `main.js` ignored; `src/styles.css` source copied to root `styles.css` at build; `manifest.json` tracked; local install/deploy scripts target live vault paths and are ignored | Keep zero runtime deps; add test build mode or at least ensure e2e builds; do not use deploy scripts in tests |
 | Platform/deps | Zero runtime deps; devDeps 4 (`@types/node`, `esbuild`, `obsidian`, `typescript`); `manifest.json` `isDesktopOnly: false`, `minAppVersion: 1.16.0`; `bun.lock` tracked 9.2 KB; `.npmrc` `tag-version-prefix=""`; versions.json one entry | Align ES2021 lib; document mobile/WebView floor; no release/changelog automation yet |
 
 ### 5.2 Side-by-side summary
@@ -247,7 +248,7 @@ Agent-relevant behavior encoded there: verify commands and gate rationale; read 
    - Change `omux/package.json`: `"test:e2e": "bun run build && bun tests/e2e/run.mjs"` (or add `"build:test"` esbuild mode with non-minified output/sourcemap if debugging needs it). This mirrors `ref/motions`' `test:e2e` and eliminates the stale-`main.js` trap.
    - Update `omux/docs/architecture/development.md` to the real commands (`build`, `verify:fast`, `test:e2e`, `bench`, `install:vault`), remove `test:sidebar`/`tests/sidebar/`, describe unit tests as `bun:test` importing `src/**` directly, and remove the stale "zero registered tests" limit. *(Done; current layout is in that doc.)*
    - Update `docs/sprint/refactor2/rewrite/testing.md` "Current status"/remaining work so it does not claim the tests/sidebar layout or older suite shape.
-2. **Make smoke isolation-safe.** `tests/smoke/run.mjs` currently defaults `OMUX_OLD_DATA` to `/home/sisi/o/sisi2/...` and `OMUX_OLD_WORKSPACES` to a live vault. Require explicit fixture paths (or copy a sanitized old-data fixture into the repo) and reuse `createE2EHarness` setup instead of duplicating launch code. Add a `test:smoke` script only if it can run from tracked fixtures.
+2. **Make smoke isolation-safe.** `tests/smoke/run.mjs` currently defaults `OMUX_OLD_DATA` and `OMUX_OLD_WORKSPACES` to live-vault paths. Require explicit fixture paths (or copy a sanitized old-data fixture into the repo) and reuse `createE2EHarness` setup instead of duplicating launch code. Add a `test:smoke` script only if it can run from tracked fixtures.
 3. **Close the test/config typecheck hole.**
    - Add a `tsconfig.tests.json` (or `.json`) covering `tests/unit/**/*.ts` with Bun types (e.g. add `@types/bun` devDependency, or another type-only route if no new dep is desired) and a `tsconfig.config.json` with `allowJs`/`checkJs` for `esbuild.config.mjs` and scripts/tests as cleaned; wire `typecheck:tests`/`typecheck:config` into `verify:fast`.
    - Align `omux/tsconfig.json` `lib` to `["ES2021", "DOM"]` to match `esbuild.config.mjs` target `es2021`; consider `noUnusedLocals` after measuring current errors.
@@ -287,7 +288,7 @@ Agent-relevant behavior encoded there: verify commands and gate rationale; read 
 - Read the assigned lane/spec (`docs/sprint/refactor2/...`) and the relevant `omux/AGENTS.md` sections; check whether local docs conflict with source/tests and report the discrepancy rather than trusting stale docs.
 - Find callers/exports (`lsp`/grep) and the existing tests for the module; identify real failure paths and invariants (model vs DOM, persistence/mirror, focus, cleanup).
 - Decide evidence before editing: for a bug/issue, write a failing test first that asserts correct behavior and would fail for the right reason; for a behavior change, know the negative control/sabotage you will run.
-- Check isolation: use temp vault/profile/runtime only; never touch live Obsidian, `~/o/sisi2`, or `~/o/obsidian-vault`; note current `main.js` freshness for E2E.
+- Check isolation: use temp vault/profile/runtime only; never touch live Obsidian or personal vaults/profiles; note current `main.js` freshness for E2E.
 
 **Implementation**
 
@@ -309,14 +310,14 @@ Agent-relevant behavior encoded there: verify commands and gate rationale; read 
 
 ### Most useful source files
 
-**Reference (`/home/sisi/src/obsidian/ref/motions/`)**
+**Reference (`ref/motions/`)**
 
 - Gates/build: `package.json`, `eslint.config.mts`, `.ast-grep/rules/*.yml`, `sgconfig.yml`, `knip.jsonc`, `tsconfig.json`, `tsconfig.test.json`, `tsconfig.config.json`, `esbuild.config.mjs`, `vitest.config.ts`, `justfile`.
 - Tests: `test/unit/setup.ts`, `test/unit/__mocks__/obsidian.ts`, `test/unit/spec-shape-guards.test.ts`, `test/helpers.ts`, `wdio.conf.mts`, `test/neovim/{test-wrapper,deviations,test-definitions}.ts`, `test/neovim/golden-data/*.json`, `test/flaky-inventory.md`, `test/fixtures/test-plugins.json`, `test/fixtures/nvim/init.lua`, `scripts/report-e2e-failures.mjs`, `scripts/report-latency.mjs`, `scripts/fetch-test-plugins.sh`.
 - CI/release/docs: `.github/workflows/{lint,e2e,e2e-stress,release,docs,docker-e2e-runner}.yml`, `.github/docker/e2e-runner/Dockerfile`, `version-bump.mjs`, `CHANGELOG.md` (top), `quartz.config.yaml`, `.github/ISSUE_TEMPLATE/bug_report.yml`, `flake.nix`.
 - Agent playbooks: `AGENTS.md` (sections at lines 9, 84, 210, 271, 335, 403, 427), `CONTRIBUTING.md` (lines 25, 42, 53, 73, 84, 95, 709, 717, 786, 856, 902), `.agents/skills/{negative-control,issue-repro,release,update-docs}/SKILL.md`.
 
-**Omux (`/home/sisi/src/obsidian/omux/`)**
+**Omux (repo root)**
 
 - Rules/commands/build: `AGENTS.md`, `package.json`, `tsconfig.json`, `esbuild.config.mjs`, `manifest.json`, `versions.json`, `.npmrc`, `.gitignore`, `scripts/install-to-vault.sh`, `scripts/deploy.sh`.
 - Tests/harness: `tests/e2e/harness.mjs`, `tests/e2e/run.mjs`, `tests/e2e/suites/core.mjs`, `tests/e2e/suites/startup.mjs`, `tests/unit/*.test.ts`, `tests/support/fixtures.mjs`, `tests/bench/run.mjs`, `tests/smoke/run.mjs`, `old/old-tests/`.
@@ -337,7 +338,7 @@ Agent-relevant behavior encoded there: verify commands and gate rationale; read 
 - Omux E2E isolation: `omux/tests/e2e/harness.mjs:9-11` — Electron 43, `/usr/lib/obsidian/app.asar`, `/usr/bin/obsidian`; lines 30-64 temp dirs + generated fixture + `--ozone-platform=headless --disable-gpu`; lines 207-212 cleanup kills process group and removes temp unless kept; `run.mjs` writes timing JSON/log and keeps temp on failure.
 - Omux current test runner: `omux/package.json:19` — `"test": "bun test --path-ignore-patterns='old/**' tests/unit"`; `omux/tests/unit/core.test.ts:1` imports `{ describe, expect, test } from "bun:test"` and `src/core/*` directly.
 - Omux stale docs at capture: `omux/docs/architecture/development.md:8-9,28,32,51,55` referenced nonexistent `test:sidebar`, `tests/sidebar/`, built-`main.js` unit tests, and zero registered Bun tests; `omux/package.json` has no `test:sidebar` and `verify` = `verify:fast`. Since updated in the current tree.
-- Omux smoke default live path: `omux/tests/smoke/run.mjs` top constants `OLD_DATA = ... "/home/sisi/o/sisi2/..."`, `OLD_WORKSPACES = ... "/home/sisi/o/sisi2/.obsidian/workspaces.json"`.
+- Omux smoke default live paths: `omux/tests/smoke/run.mjs` pointed at a live vault's data and workspaces files. (The smoke scripts were later removed.)
 
 ### What was not inspected or run
 

@@ -2,6 +2,7 @@
   "name": "omux",
   "version": "0.1.0",
   "description": "Tmux-like Obsidian workspace and sidebar-preset multiplexer",
+  "author": "seace",
   "main": "main.js",
   "type": "module",
   "scripts": {
@@ -10,9 +11,7 @@
     "check": "tsc --noEmit -skipLibCheck",
     "check:tests": "tsc -p tsconfig.tests.json --noEmit -skipLibCheck",
     "check:config": "tsc -p tsconfig.config.json --noEmit -skipLibCheck",
-    "test": "bun test --path-ignore-patterns='old/**' tests/unit",
-    "install:vault": "bash scripts/install-to-vault.sh",
-    "deploy": "bash scripts/deploy.sh",
+    "test": "bun test tests/unit",
     "test:e2e": "bun run build && bun tests/e2e/run.mjs && OMUX_SKIP_BUILD=1 bun tests/e2e/run-faults.mjs",
     "test:e2e:stress": "bun tests/e2e/run-stress.mjs",
     "bench": "bun tests/bench/run.mjs",

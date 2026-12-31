@@ -10,14 +10,13 @@ updated: 2026-12-30
 bun run check        # tsc --noEmit on src/
 bun run check:tests  # tsc --noEmit on tests/unit + tests/e2e/diagnostics.ts (bun:test types)
 bun run check:config # tsc --noEmit/checkJs on esbuild.config.mjs
-bun run build        # check + esbuild production bundle -> main.js
+bun run build        # check + esbuild bundle -> main.js; copies src/styles.css -> styles.css
 bun run test         # bun test tests/unit
 bun run verify:fast  # build + check:tests + check:config + test
 bun run test:e2e     # build, then core/startup (run.mjs) + fault (run-faults.mjs) live Obsidian gate
 bun run test:e2e:stress # non-blocking high-volume workspace switch stress suite
 bun run verify       # alias for verify:fast
 bun run bench        # manual benchmark harness (tests/bench/run.mjs)
-bun run install:vault [vault] # copy built plugin into $VAULT/.obsidian/plugins/omux/
 ```
 
 `test:e2e` always rebuilds `main.js` first, so it cannot run against a stale bundle. `check:tests` runs with `@types/bun` for `bun:test`; `check:config` uses `allowJs`/`checkJs` for the root build config. Tests and config are in separate tsconfigs (`tsconfig.tests.json`, `tsconfig.config.json`) from `src/` (`tsconfig.json`).
@@ -38,7 +37,6 @@ tests/
   e2e/      isolated headless Obsidian harness, suites, and failure diagnostics
   support/  canonical fixture, live consistency oracle, fake seams, grouped-case helper
   bench/    manual benchmark harnesses (run, workspace-switch, sidebar-switch)
-old/        reference-only earlier tests, excluded from unit runs
 ```
 
 - `tests/unit/` uses `bun:test` (`describe`/`test`/`expect`) across 12 contract files / 57 tests: model and migration contracts, planner and seeded invariants, storage/backup/mirror failure classes, coordinator/lane/cache/cycle state, picker/settings, diagnostics/logging, transitions, sidebar controller, and live-oracle negative controls. Cases share `tests/support/fakes.ts` and `tests/support/cases.ts`.
@@ -57,5 +55,4 @@ live in [Testing guide](testing.md). The portable version for other projects is
 `docs/sprint/26.12.30 test-suite/README.md`.
 
 Runtime interop checks guard optional/private Obsidian methods at the host boundary; they cannot
-guarantee future Obsidian behavior. Live E2E is the source of truth. `old/` is historical reference
-only; current tests have no imports from it.
+guarantee future Obsidian behavior. Live E2E is the source of truth.

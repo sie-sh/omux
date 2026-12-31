@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "minAppVersion": "1.16.0",
   "description": "Tmux-like workspace and sidebar-preset multiplexer for Obsidian.",
-  "author": "omux",
-  "isDesktopOnly": false
+  "author": "seace",
+  "authorUrl": "https://github.com/sie-sh/omux",
+  "isDesktopOnly": true
 }

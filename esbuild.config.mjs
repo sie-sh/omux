@@ -1,4 +1,5 @@
 import esbuild from "esbuild";
+import fs from "node:fs";
 import process from "process";
 import { builtinModules } from "node:module";
 
@@ -9,6 +10,12 @@ if you want to view the source, please visit the github repository of this plugi
 `;
 
 const prod = process.argv[2] === "production";
+const STYLES_SRC = "src/styles.css";
+const STYLES_OUT = "styles.css";
+
+function copyStyles() {
+  fs.copyFileSync(STYLES_SRC, STYLES_OUT);
+}
 
 const context = await esbuild.context({
   banner: { js: banner },
@@ -41,7 +48,10 @@ const context = await esbuild.context({
 
 if (prod) {
   await context.rebuild();
+  copyStyles();
   process.exit(0);
 } else {
+  copyStyles();
+  fs.watchFile(STYLES_SRC, { interval: 200 }, () => copyStyles());
   await context.watch();
 }
